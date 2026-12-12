@@ -71,10 +71,16 @@ fn every_token_literal_of_the_product_resolves_in_every_palette() {
     let mut files = Vec::new();
     rust_files(&root.join("app/src"), &mut files);
     rust_files(&root.join("crates"), &mut files);
+    // Palette tables contain custom-property names as data; they are not product lookup sites.
     files.retain(|path| !path.ends_with("dc-tokens/src/generated.rs"));
+    files.retain(|path| !path.ends_with("dc-tokens/src/system24.rs"));
     // The theme engine reads the custom properties that user stylesheets set and alias (old variable names, theme
     // knobs such as `--background-image`): names from those stylesheets, not palette tokens the product draws with.
-    files.retain(|path| !path.components().any(|part| part.as_os_str() == "dc-themes"));
+    files.retain(|path| {
+        !path
+            .components()
+            .any(|part| part.as_os_str() == "dc-themes")
+    });
     assert!(files.len() > 200, "the scan found {} files", files.len());
 
     // The families are the palette's own first segments, so a new family is checked without a list to keep up.
@@ -91,6 +97,11 @@ fn every_token_literal_of_the_product_resolves_in_every_palette() {
                 continue;
             }
             checked += 1;
+            assert!(
+                dc_tokens::system24_color(&name).is_some(),
+                "System24 has no value for {name} in {}",
+                path.display()
+            );
             for theme in THEMES {
                 if !theme.has(&name) {
                     unknown.insert(format!("{name} ({theme:?}) in {}", path.display()));

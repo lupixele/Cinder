@@ -2,6 +2,7 @@
 
 mod emoji;
 mod generated;
+mod system24;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Theme {
@@ -42,6 +43,18 @@ impl Theme {
             unknown(name)
         })
     }
+}
+
+/// Native System24's resolved token, falling back to the Midnight palette it extends.
+///
+/// This is a static Rust table, not a runtime CSS compilation path. Explicit CSS, client-theme,
+/// plugin, and accessibility overrides remain the caller's responsibility and take precedence.
+pub fn system24_color(name: &str) -> Option<u32> {
+    system24::OVERRIDES
+        .binary_search_by(|(key, _)| (*key).cmp(name))
+        .ok()
+        .map(|index| system24::OVERRIDES[index].1)
+        .or_else(|| Theme::Midnight.get(name))
 }
 
 /// What an unknown token resolves to outside debug builds.
@@ -147,8 +160,20 @@ pub fn emoji_prefix(text: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Theme, UNKNOWN_TOKEN, emoji_asset_key, emoji_file, emoji_prefix, first_unknown, unknown,
+        emoji_asset_key, emoji_file, emoji_prefix, first_unknown, system24_color, unknown, Theme,
+        UNKNOWN_TOKEN,
     };
+
+    #[test]
+    fn system24_uses_native_overrides_and_midnight_inheritance() {
+        assert_eq!(system24_color("--background-base-low"), Some(0x141414ff));
+        assert_eq!(system24_color("--brand-360"), Some(0xb589d6ff));
+        assert_eq!(
+            system24_color("--background-surface-low"),
+            Theme::Midnight.get("--background-surface-low")
+        );
+        assert_eq!(system24_color("--no-such-token"), None);
+    }
 
     /// The release path of `color` for a name no palette has: transparent, and warned about only the first time.
     #[test]
@@ -169,11 +194,9 @@ mod tests {
 
     #[test]
     fn emoji_names_resolve() {
-        assert!(
-            super::emoji_data::NAMES
-                .windows(2)
-                .all(|pair| pair[0].0 < pair[1].0)
-        );
+        assert!(super::emoji_data::NAMES
+            .windows(2)
+            .all(|pair| pair[0].0 < pair[1].0));
         assert_eq!(
             super::emoji_by_name("joy").map(|emoji| emoji.surrogates),
             Some("\u{1f602}")
