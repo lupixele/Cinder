@@ -448,16 +448,6 @@ pub(in crate::ui) fn frame_border_overlay(over: BorderOver) -> gpui::Div {
         .right_0()
 }
 
-/// `.custom-theme-background .panels_pog62O { border-color: var(--app-frame-border) }`: the user panel's border while
-/// a colour theme is on, `--border-muted` otherwise.
-pub(in crate::ui) fn panels_border() -> &'static str {
-    if active().is_some() {
-        "--app-frame-border"
-    } else {
-        "--border-muted"
-    }
-}
-
 /// `.custom-theme-background .menu_M3qk4j{border:1px solid var(--border-strong)}` (stylesheet 952007): a menu's
 /// border while a colour theme is on, `--border-subtle` (`.menu_M3qk4j`) otherwise.
 pub(in crate::ui) fn menu_border() -> &'static str {
@@ -1197,7 +1187,7 @@ impl Root {
         let title_h = if crate::ui::plugin_hooks::collapsible_ui::title_bar_collapsed() {
             0.
         } else {
-            32.
+            super::super::system24::titlebar_height()
         };
         let rail_w = if crate::ui::plugin_hooks::collapsible_ui::guild_bar_collapsed() {
             0.
@@ -1831,28 +1821,28 @@ mod tests {
     #[test]
     fn enter_login_theme_clears_client_theme_and_suspends_overrides() {
         let token = "--background-base-lower";
-        let default_darker = rgba(Theme::Darker.color(token));
+        let native_default = rgba(dc_tokens::system24_color(token).expect("System24 token"));
 
         // Activate a light client theme preset (Mint Apple = preset 0) and light palette.
         crate::ui::leave_login_theme();
         set_theme(Theme::Light);
         show_preset(Some(0));
         assert!(active().is_some());
-        assert_ne!(color(token), default_darker);
+        assert_eq!(color(token), native_default);
 
-        // Entering login resets theme to Darker, clears the active client theme, and suppresses overlays.
+        // Entering login clears the active client theme and restores native System24 tokens.
         crate::ui::enter_login_theme();
         assert_eq!(theme(), Theme::Darker);
         assert!(active().is_none());
-        assert_eq!(color(token), default_darker);
+        assert_eq!(color(token), native_default);
 
-        // Even if an overlay is set while suspended, login stays on the default Darker palette.
+        // Even if an overlay is set while suspended, login stays on the native System24 palette.
         show_preset(Some(0));
-        assert_eq!(color(token), default_darker);
+        assert_eq!(color(token), native_default);
 
         // Leaving login re-enables overlays cleanly, then restore default state for other tests.
         crate::ui::leave_login_theme();
-        assert_ne!(color(token), default_darker);
+        assert_eq!(color(token), native_default);
         reset_for_login();
         set_theme(Theme::Darker);
     }

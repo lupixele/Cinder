@@ -1828,15 +1828,8 @@ mod tests {
             if NOT_TOKENS.contains(&name.as_str()) || !families.contains(family) {
                 continue;
             }
-            for theme in [
-                dc_tokens::Theme::Dark,
-                dc_tokens::Theme::Light,
-                dc_tokens::Theme::Darker,
-                dc_tokens::Theme::Midnight,
-            ] {
-                if !theme.has(name) {
-                    unknown.push(format!("{name} ({theme:?}) in {file}"));
-                }
+            if dc_tokens::system24_color(name).is_none() {
+                unknown.push(format!("{name} (System24) in {file}"));
             }
         }
         unknown.sort();

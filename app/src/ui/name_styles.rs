@@ -412,6 +412,46 @@ fn default_faces() -> &'static Mutex<HashMap<u16, FontState>> {
     FACES.get_or_init(Mutex::default)
 }
 
+/// Embedded DM Mono face at `weight` when System24 is the default UI font, so raster effects match
+/// `plan.font`'s glyph IDs instead of mixing DM Mono glyph IDs with `gg sans` outlines.
+fn system24_default_face(weight: FontWeight) -> Arc<Loaded> {
+    static FACES: OnceLock<[Arc<Loaded>; 3]> = OnceLock::new();
+    let faces = FACES.get_or_init(|| {
+        let make = |weight: u16, bytes: &[u8]| {
+            Arc::new(Loaded::from_bytes(
+                super::system24::FONT_FAMILY.into(),
+                FontFace {
+                    family: super::system24::FONT_FAMILY,
+                    weight,
+                    letter_spacing_em: 0.,
+                    hash: "system24-dm-mono",
+                },
+                None,
+                bytes.to_vec(),
+            ))
+        };
+        [
+            make(
+                300,
+                include_bytes!("../../assets/fonts/dm-mono/DMMono-Light.ttf"),
+            ),
+            make(
+                400,
+                include_bytes!("../../assets/fonts/dm-mono/DMMono-Regular.ttf"),
+            ),
+            make(
+                500,
+                include_bytes!("../../assets/fonts/dm-mono/DMMono-Medium.ttf"),
+            ),
+        ]
+    });
+    match weight.0 as u16 {
+        0..=349 => faces[0].clone(),
+        350..=449 => faces[1].clone(),
+        _ => faces[2].clone(),
+    }
+}
+
 /// gg sans at `weight` for an effect on the normal font; starts the read the first time and answers once it is done.
 fn default_face(weight: FontWeight, cx: &mut App) -> Option<Arc<Loaded>> {
     let (hash, weight) = default_hash(weight.0);
@@ -1344,7 +1384,13 @@ impl Element for NameText {
         let wants_effect = shown != Shown::Plain && raster::needs_image(effect);
         let face = loaded(font).or_else(|| {
             (font.face().is_none() && wants_effect)
-                .then(|| default_face(inherited.font_weight, cx))
+                .then(|| {
+                    if plan.font.family == super::system24::FONT_FAMILY {
+                        Some(system24_default_face(plan.font.weight))
+                    } else {
+                        default_face(inherited.font_weight, cx)
+                    }
+                })
                 .flatten()
         });
         let effect_shown =
@@ -1463,8 +1509,11 @@ impl Element for NameText {
                 (_, _, Some(resting)) => Some((resting.clone(), 0, false)),
                 _ => None,
             };
-            if let Some((picked, at, keep_ticking)) = picked {
-                let _ = window.paint_image(target, target, Corners::default(), picked, at, false);
+            if let Some((picked, at, keep_ticking)) = picked
+                && window
+                    .paint_image(target, target, Corners::default(), picked, at, false)
+                    .is_ok()
+            {
                 drawn = true;
                 if keep_ticking {
                     if cfg!(feature = "capture") {
@@ -1548,6 +1597,9 @@ impl NameText {
         window: &Window,
     ) -> Option<raster::Spec> {
         let glyphs = face_glyphs(plan, window.text_system())?;
+        if glyphs.is_empty() {
+            return None;
+        }
         let zero = shape("0", &plan.font, plan.font_size, Hsla::black(), window).width;
         Some(raster::Spec {
             // Loaded lazily off the UI thread inside `image()` only on a raster cache miss.

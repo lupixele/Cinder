@@ -463,7 +463,10 @@ pub(crate) fn style_of(kind: Kind) -> StyleRefinement {
     let style = StyleRefinement::default();
     match kind {
         // `title_LnjVAX`: the bar across the window.
-        Kind::Titlebar => style.flex_none().w_full().h(px(32.)),
+        Kind::Titlebar => style
+            .flex_none()
+            .w_full()
+            .h(px(super::system24::titlebar_height())),
         // `wrapper_5dqHTG` of the server rail.
         Kind::Rail => style.flex_none().w(px(72.)).h_full(),
         // The channel list and the direct message list, default 303 wide.
@@ -712,8 +715,8 @@ pub(crate) fn hidden(part: &str) -> bool {
 }
 
 impl Regions {
-    /// The composer as a region laid out at its measured height (the form overlaps the list by 16px, which the
-    /// region's box does not include), or `None` when the composer is drawn inline.
+    /// The composer as a region laid out at its measured height. Stock Discord overlaps the list by 16px;
+    /// System24's separate input panel occupies its full height. `None` means the composer is drawn inline.
     pub(crate) fn place_composer(&self) -> Option<AnyElement> {
         let view = self.views.get(Kind::Composer as usize)?;
         if !enabled(Kind::Composer) {
@@ -726,7 +729,12 @@ impl Regions {
             COMPOSER_GUESS
         };
         self.composer.used.set(height);
-        let style = style_of(Kind::Composer).h(px(height - 16.));
+        let overlap = if super::theme_layout().is_some() {
+            0.
+        } else {
+            16.
+        };
+        let style = style_of(Kind::Composer).h(px((height - overlap).max(0.)));
         let id = view.entity_id();
         MOUNTED.with(|mounted| mounted.borrow_mut().insert(id));
         Some(AnyView::from(view.clone()).cached(style).into_any_element())

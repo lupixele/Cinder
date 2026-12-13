@@ -1005,7 +1005,7 @@ impl Root {
                         .py(px(1.))
                         .border_1()
                         .border_color(palette.token("--border-muted"))
-                        .rounded(px(8.))
+                        .rounded(px(if super::theme_layout().is_some() { 0. } else { 8. }))
                         .bg(palette.pill_background(false))
                         .hover(move |this| this.bg(hover))
                 })
@@ -1889,7 +1889,7 @@ impl Root {
             .cursor_pointer()
             .h(px(metrics.height))
             .p(px(metrics.pad))
-            .rounded(px(8.))
+            .rounded(px(if super::theme_layout().is_some() { 0. } else { 8. }))
             .bg(overlay)
             .hover(move |this| this.bg(hover))
             // `--shadow-low` on the first of several cards.
@@ -2077,7 +2077,7 @@ impl Root {
                 .id(SharedString::from(format!("{place}-wishlist")))
                 .parity("dm-profile-wishlist")
                 .p(px(pad))
-                .rounded(px(8.))
+                .rounded(px(if super::theme_layout().is_some() { 0. } else { 8. }))
                 .bg(palette.token("--user-profile-overlay-background"))
                 .flex()
                 .flex_col()
@@ -2668,6 +2668,7 @@ impl Root {
             super::profile_frames::FrameSurface::Sidebar,
             window_height,
         );
+        let unrounded = super::theme_layout().is_some();
         let card = div()
             .id("dm-profile-card")
             .parity("dm-profile-card")
@@ -2681,9 +2682,9 @@ impl Root {
             .flex()
             .flex_col()
             .p(px(2.))
-            .rounded(px(8.))
+            .rounded(px(if unrounded { 0. } else { 8. }))
             // `box-shadow: var(--shadow-border)`: a 1px ring outside the card, `unset` on a framed one.
-            .when(!framed, |card| {
+            .when(!framed && !unrounded, |card| {
                 card.shadow(vec![super::shadow_border_in(light_ring)])
             })
             // `linear-gradient(primary 105px, secondary calc(100% - 72px))`.
@@ -2697,7 +2698,7 @@ impl Root {
                     .flex_1()
                     .min_h(px(0.))
                     .relative()
-                    .rounded(px(6.))
+                    .rounded(px(if unrounded { 0. } else { 6. }))
                     .overflow_hidden()
                     .bg(palette.overlay)
                     .flex()
@@ -2726,7 +2727,10 @@ impl Root {
             .w(px(320. + 2. * margins.side))
             .h_full()
             .p(px(8.))
-            .bg(color("--background-base-lower"))
+            .bg(super::theme_layout().map_or_else(
+                || color("--background-base-lower"),
+                super::theme_panel_fill,
+            ))
             .flex()
             .justify_center()
             .child(framed_card)

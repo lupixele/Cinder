@@ -109,20 +109,11 @@ impl StyleColor {
     }
 }
 
-/// Resolves `style.selection` for the active theme. Dark, Darker and Midnight keep the measured `#093da7` highlight
-/// unchanged (~8.5:1 against `#f3f3f4`). Because editors paint glyphs in their own run colours rather than swapping
-/// to white `HighlightText` as Chromium on Windows does, Light uses `--blue-230` (`#b8d7ff`, ~9.1:1 on `#2e2e34`) for
-/// dark text while preserving the dark highlight for light-on-dark surfaces (e.g. white text or dark themed profiles).
+/// System24 selects with `--accent-3`; selected glyphs are repainted in `--text-0`.
 fn resolve_selection(style: &EditorStyle) -> Hsla {
     match style.selection {
-        StyleColor::LightToken { light, dark } => {
-            if crate::ui::theme() == dc_tokens::Theme::Light && style.text.resolve().l < 0.5 {
-                crate::ui::color(light).into()
-            } else {
-                dark
-            }
-        }
-        other => other.resolve(),
+        StyleColor::Fixed(color) => color,
+        _ => crate::ui::color("--accent-3").into(),
     }
 }
 
@@ -1592,7 +1583,7 @@ fn styled_runs(
                 font.style = gpui::FontStyle::Italic;
             }
             if flag & mp::CODE != 0 {
-                font.family = "gg sans mono".into();
+                font.family = crate::ui::MONO.into();
             }
             if flag & mp::UNDERLINE != 0 {
                 underline = true;
@@ -1668,8 +1659,7 @@ fn baseline_shift(window: &Window, style: &EditorStyle, font: &Font, size: Pixel
     ((ascent - descent) - (small_ascent - small_descent)) / 2.
 }
 
-/// `gg mono`, the `--font-code` the preview's code uses; the font file calls itself `gg sans mono`.
-const CODE_FONT: &str = "gg sans mono";
+const CODE_FONT: &str = crate::ui::MONO;
 /// `font-size: 85%` of `.inlineCode_nsjAhz` and `.codeLine_nsjAhz`.
 const CODE_SCALE: f32 = 0.85;
 /// `.subtext_nsjAhz` and `.before_subtext_nsjAhz`: `font-size: 13px`.
@@ -2096,9 +2086,20 @@ impl Element for EditorElement {
             }
         }
         let tops = laid.paragraph_tops();
-        for (index, (line, _)) in laid.lines.iter().enumerate() {
+        let selected_text = crate::ui::color("--text-0");
+        for (index, (line, start)) in laid.lines.iter().enumerate() {
             let origin = bounds.origin + point(px(0.), tops[index]);
-            line.paint(origin, px(style.line_height), window, cx);
+            let base = laid.shown_offset(*start);
+            let from = laid.shown_offset(selection.start).saturating_sub(base);
+            let to = laid.shown_offset(selection.end).saturating_sub(base);
+            line.paint_selected(
+                origin,
+                px(style.line_height),
+                &(from..to),
+                selected_text.into(),
+                window,
+                cx,
+            );
         }
         paint_squiggles(&laid, &marks, bounds.origin, &style, window);
         // Blink paints no caret over a range selection.
@@ -2321,7 +2322,7 @@ mod blink_tests {
     }
 
     #[test]
-    fn token_backed_editor_style_follows_theme_changes() {
+    fn token_backed_editor_style_uses_system24_tokens() {
         struct RestoreTheme(dc_tokens::Theme);
         impl Drop for RestoreTheme {
             fn drop(&mut self) {
@@ -2329,7 +2330,7 @@ mod blink_tests {
             }
         }
         let _restore = RestoreTheme(crate::ui::theme());
-        let dark_selection: Hsla = gpui::rgba(0x093d_a7ff).into();
+        let system_selection: Hsla = gpui::rgba(0xa679_c6ff).into();
         let code_family = SharedString::from("Consolas");
 
         crate::ui::set_theme(dc_tokens::Theme::Darker);
@@ -2342,7 +2343,7 @@ mod blink_tests {
             placeholder_italic: false,
             selection: StyleColor::LightToken {
                 light: "--blue-230",
-                dark: dark_selection,
+                dark: system_selection,
             },
             caret: StyleColor::Token("--text-default"),
         };
@@ -2350,7 +2351,7 @@ mod blink_tests {
         let dark_styled = styled_runs(0, "hello", None, &style);
         let dark_code = code_line_runs(0, 5, None, &code_family, &style);
         let dark_text: Hsla = crate::ui::color("--text-default").into();
-        let dark_bg: Hsla = crate::ui::color("--channeltextarea-background").into();
+        let dark_bg: Hsla = crate::ui::color("--background-base-low").into();
         assert_eq!(dark_runs[0].color, dark_text);
         assert_eq!(dark_styled[0].color, dark_text);
         assert_eq!(dark_code[0].color, dark_text);
@@ -2364,7 +2365,7 @@ mod blink_tests {
             dc_tokens::Theme::Midnight,
         ] {
             crate::ui::set_theme(dark_theme);
-            assert_eq!(resolve_selection(&style), dark_selection);
+            assert_eq!(resolve_selection(&style), system_selection);
         }
 
         crate::ui::set_theme(dc_tokens::Theme::Light);
@@ -2372,9 +2373,8 @@ mod blink_tests {
         let light_styled = styled_runs(0, "hello", None, &style);
         let light_code = code_line_runs(0, 5, None, &code_family, &style);
         let light_text: Hsla = crate::ui::color("--text-default").into();
-        let light_bg: Hsla = crate::ui::color("--channeltextarea-background").into();
+        let light_bg: Hsla = crate::ui::color("--background-base-low").into();
         let light_placeholder: Hsla = crate::ui::color("--channel-text-area-placeholder").into();
-        let light_selection: Hsla = crate::ui::color("--blue-230").into();
         let resolved_selection = resolve_selection(&style);
         let white_on_dark = EditorStyle {
             font: gpui::font("Arial"),
@@ -2388,16 +2388,17 @@ mod blink_tests {
         };
         let white_selection = resolve_selection(&white_on_dark);
 
-        assert_ne!(dark_text, light_text);
+        assert_eq!(dark_text, light_text);
         assert_eq!(light_runs[0].color, light_text);
         assert_eq!(light_styled[0].color, light_text);
         assert_eq!(light_code[0].color, light_text);
         assert_eq!(style.placeholder.resolve(), light_placeholder);
         assert_eq!(style.caret.resolve(), light_text);
         assert!(contrast_ratio(light_text, light_bg) >= 4.5);
-        assert_eq!(resolved_selection, light_selection);
-        assert!(contrast_ratio(light_text, resolved_selection) >= 4.5);
-        assert_eq!(white_selection, dark_selection);
+        assert_eq!(resolved_selection, system_selection);
+        let selected_text: Hsla = crate::ui::color("--text-0").into();
+        assert!(contrast_ratio(selected_text, resolved_selection) >= 4.5);
+        assert_eq!(white_selection, system_selection);
     }
 }
 

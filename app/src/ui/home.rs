@@ -297,8 +297,12 @@ impl Root {
         let requests = self.home_badge_count();
         // Hovered, the tile takes the selected colors and a 20px pill, as the rail's guild tiles do.
         let row_key = "home";
-        // `nd` (module 396655): the chosen in-app icon instead of Clyde, once it is not the default one.
-        let glyph: AnyElement = match self.rail_app_icon() {
+        // System24's `custom-dms-icon: off` keeps Discord's centered home glyph instead of app artwork.
+        let app_icon = super::theme_layout()
+            .is_none()
+            .then(|| self.rail_app_icon())
+            .flatten();
+        let glyph: AnyElement = match app_icon {
             Some(picture) => {
                 let source = RailIconSource(picture);
                 img(move |window: &mut gpui::Window, cx: &mut gpui::App| {
@@ -310,7 +314,11 @@ impl Root {
                 .into_any_element()
             }
             None => svg()
-                .path(crate::branding::home_path())
+                .path(if super::theme_layout().is_some() {
+                    "icons/home.svg"
+                } else {
+                    crate::branding::home_path()
+                })
                 .size(px(24.))
                 .flex_none()
                 .text_color(motion::rail::tile_foreground(row_key, selected))
@@ -1439,20 +1447,26 @@ impl Root {
                     // `scroller_Bce46W::-webkit-scrollbar-track { margin-bottom: 16px }` (+4px clear above user panel).
                     .child(self.dm_scroll.bar_with_bottom(20.)),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .h((self.user_panel_height.unwrap_or(px(58.)) - px(8.)).max(px(0.))),
+            .when(super::theme_layout().is_none(), |this| {
+                this.child(
+                    div()
+                        .flex_none()
+                        .h((self.user_panel_height.unwrap_or(px(58.)) - px(8.)).max(px(0.))),
+                )
+            })
+            .children(
+                (super::settings::client_theme::active().is_none()
+                    && super::theme_layout().is_none())
+                .then(|| {
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right(px(1.))
+                        .bottom_0()
+                        .h(px(8.))
+                        .bg(color("--background-base-lowest"))
+                }),
             )
-            .children(super::settings::client_theme::active().is_none().then(|| {
-                div()
-                    .absolute()
-                    .left_0()
-                    .right(px(1.))
-                    .bottom_0()
-                    .h(px(8.))
-                    .bg(color("--background-base-lowest"))
-            }))
     }
 
     /// `FriendsStore.isInitialized()` (module 595623): true from the session's own `CONNECTION_OPEN`. A READY replayed
@@ -1488,6 +1502,54 @@ impl Root {
         self.friends_fall_back_to_add(cx);
         let people = self.friends_people(window, cx);
         let wide = f32::from(window.viewport_size().width) > 1200.;
+        let layout = super::theme_layout();
+        let header = match layout {
+            Some(layout) => super::theme_panel(layout, self.friends_header(cx), Some("friends"))
+                .flex_none()
+                .flex()
+                .flex_col()
+                .mb(px(layout.gap))
+                .into_any_element(),
+            None => self.friends_header(cx).into_any_element(),
+        };
+        let people_column = div()
+            .parity("people-column")
+            .flex_1()
+            .min_w(px(0.))
+            .when(layout.is_none(), |this| this.overflow_hidden())
+            .flex()
+            .flex_col()
+            .child(people);
+        let list_panel = match layout {
+            Some(layout) => super::theme_panel(layout, people_column, Some("list"))
+                .flex_1()
+                .min_w(px(0.))
+                .h_full()
+                .flex()
+                .flex_col()
+                .into_any_element(),
+            None => people_column.into_any_element(),
+        };
+        let activity_panel = wide.then(|| {
+            let col = self.active_now_column(cx);
+            match layout {
+                Some(layout) => div()
+                    .flex_none()
+                    .h_full()
+                    .flex()
+                    .flex_row()
+                    .child(div().flex_none().w(px(layout.gap)).h_full())
+                    .child(
+                        super::theme_panel(layout, col, Some("activity"))
+                            .flex_none()
+                            .h_full()
+                            .flex()
+                            .flex_col(),
+                    )
+                    .into_any_element(),
+                None => col,
+            }
+        });
         div()
             .flex()
             .flex_col()
@@ -1498,7 +1560,7 @@ impl Root {
             .child(super::settings::client_theme::frame_border_row(
                 super::settings::client_theme::BorderOver::Chat,
             ))
-            .child(self.friends_header(cx))
+            .child(header)
             .child(
                 div()
                     .flex()
@@ -1506,20 +1568,11 @@ impl Root {
                     .w_full()
                     .min_w(px(0.))
                     .min_h(px(0.))
-                    .bg(color("--background-base-lower"))
+                    .when(layout.is_none(), |row| row.bg(color("--background-base-lower")))
                     // `peopleColumn_zrUwGA` is `flex: 1 1 auto`, `nowPlayingColumn_zrUwGA` `flex: 0 1 30%` between 360 and
                     // 420 wide and `display: none` at a window of 1200 or less (599618's stylesheet).
-                    .child(
-                        div()
-                            .parity("people-column")
-                            .flex_1()
-                            .min_w(px(0.))
-                            .overflow_hidden()
-                            .flex()
-                            .flex_col()
-                            .child(people),
-                    )
-                    .when(wide, |row| row.child(self.active_now_column(cx))),
+                    .child(list_panel)
+                    .children(activity_panel),
             )
             .into_any_element()
     }

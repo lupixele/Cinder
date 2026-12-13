@@ -183,6 +183,20 @@ pub(in crate::ui) fn config() -> Option<Cfg> {
     crate::plugins::with(read_in)
 }
 
+fn scaled_tab_height(scale: f32) -> f32 {
+    (28.0 * (scale.clamp(60.0, 200.0) / 100.0))
+        .round()
+        .max(40.0)
+}
+
+fn bookmark_height(show_bookmark_bar: bool) -> f32 {
+    if show_bookmark_bar { 36.0 } else { 0.0 }
+}
+
+pub(in crate::ui) fn top_chrome_height(config: &Cfg) -> f32 {
+    scaled_tab_height(config.tab_height_scale) + bookmark_height(config.show_bookmark_bar)
+}
+
 fn save_to_storage(account_id: Id) {
     if cfg!(test) {
         return;
@@ -618,7 +632,7 @@ impl Root {
             let st = c.borrow();
             (st.tabs.clone(), st.active_tab_id, st.bookmarks.clone())
         });
-        let tab_h = (28.0 * (cfg.tab_height_scale.clamp(60.0, 200.0) / 100.0)).round();
+        let tab_h = scaled_tab_height(cfg.tab_height_scale);
         let base_w = if cfg.wider_tabs_and_bookmarks {
             190.0
         } else {
@@ -660,8 +674,10 @@ impl Root {
             div()
                 .id("channel-tabs-new")
                 .h(px(tab_h))
-                .w(px(26.))
-                .rounded(px(6.))
+                .w(px(40.))
+                .rounded(px(0.))
+                .border_2()
+                .border_color(color("--border-light"))
                 .flex()
                 .flex_none()
                 .items_center()
@@ -734,18 +750,17 @@ impl Root {
             .id("channel-tabs-container")
             .w_full()
             .bg(color("--background-base-lowest"))
-            .border_b_1()
-            .border_color(color("--background-mod-subtle"))
+            .border_0()
             .flex()
             .flex_col()
             .child(
                 div()
                     .w_full()
                     .px(px(8.))
-                    .py(px(4.))
+                    .py_0()
                     .flex()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(px(8.))
                     .child(
                         div()
                             .id("channel-tabs-strip")
@@ -754,7 +769,7 @@ impl Root {
                             .overflow_x_scroll()
                             .flex()
                             .items_center()
-                            .gap(px(4.))
+                            .gap(px(8.))
                             .children(tabs.iter().enumerate().map(|(idx, tab)| {
                                 let tid = tab.id;
                                 let selected = Some(tid) == active_id;
@@ -792,37 +807,32 @@ impl Root {
                                     .w(px(width))
                                     .when(expand_hover, |s| s.hover(|h| h.w(px(tab_w))))
                                     .px(px(8.))
-                                    .rounded(px(6.))
+                                    .rounded(px(0.))
+                                    .border_2()
+                                    .border_color(color(if selected {
+                                        "--border-hover"
+                                    } else {
+                                        "--border-light"
+                                    }))
                                     .flex_none()
                                     .flex()
                                     .items_center()
                                     .gap(px(6.))
                                     .cursor_pointer()
-                                    .bg(color(if selected && cfg.anim_selected_bg {
-                                        "--background-surface-high"
-                                    } else {
+                                    .bg(color(if selected {
                                         "--background-base-lower"
+                                    } else {
+                                        "--background-base-lowest"
                                     }))
-                                    .when(
-                                        (selected && cfg.anim_selected_border)
-                                            || (tab.cached_mention && cfg.anim_mention_glow),
-                                        |d| {
-                                            d.border_1().border_color(color(
-                                                if tab.cached_mention && cfg.anim_mention_glow {
-                                                    "--status-danger"
-                                                } else {
-                                                    "--border-subtle"
-                                                },
-                                            ))
-                                        },
-                                    )
-                                    .when(cfg.anim_hover, |d| {
-                                        d.hover(|s| s.bg(color("--background-mod-subtle")))
-                                    })
+                                    .hover(|style| style.border_color(color("--border-hover")))
                                     .when(!cfg.tab_number_right, |row| {
                                         row.children(num_slot.take())
                                     })
-                                    .child(icon(icon_name, 14., "--channels-default"))
+                                    .child(icon(
+                                        icon_name,
+                                        14.,
+                                        if selected { "--text-2" } else { "--text-4" },
+                                    ))
                                     .children(dm_status)
                                     .when(!compact, |row| {
                                         row.child(
@@ -832,14 +842,14 @@ impl Root {
                                                 .truncate()
                                                 .text_size(px(12.))
                                                 .font_weight(FontWeight(if selected {
-                                                    600.
-                                                } else {
                                                     500.
+                                                } else {
+                                                    300.
                                                 }))
                                                 .text_color(color(if selected {
-                                                    "--text-strong"
+                                                    "--text-1"
                                                 } else {
-                                                    "--text-default"
+                                                    "--text-4"
                                                 }))
                                                 .child(name),
                                         )
@@ -918,7 +928,7 @@ impl Root {
                                 .cursor_pointer()
                                 .flex()
                                 .items_center()
-                                .gap(px(4.))
+                                .gap(px(8.))
                                 .hover(|s| s.bg(color("--background-mod-subtle")))
                                 .child(icon(
                                     if cur_bookmarked {
@@ -969,7 +979,7 @@ impl Root {
                                     .cursor_pointer()
                                     .flex()
                                     .items_center()
-                                    .gap(px(4.))
+                                    .gap(px(8.))
                                     .text_size(px(11.))
                                     .text_color(color("--text-default"))
                                     .child(bm.name.clone())
@@ -1077,5 +1087,23 @@ mod tests {
         assert!(cfg.show_bookmark_bar);
         assert_eq!(cfg.close_tab_keybind, "CTRL+W");
         assert_eq!(cfg.number_key_switch_count, 3);
+    }
+
+    #[test]
+    fn top_chrome_includes_scaled_tabs_and_optional_bookmarks() {
+        assert_eq!(scaled_tab_height(60.0), 40.0);
+        assert_eq!(scaled_tab_height(100.0), 40.0);
+        assert_eq!(scaled_tab_height(200.0), 56.0);
+        assert_eq!(bookmark_height(false), 0.0);
+        assert_eq!(bookmark_height(true), 36.0);
+
+        let mut state = State::default();
+        state.set_enabled(ID, true);
+        let mut config = read_in(&state).unwrap();
+        assert_eq!(top_chrome_height(&config), 76.0);
+        config.show_bookmark_bar = false;
+        assert_eq!(top_chrome_height(&config), 40.0);
+        config.tab_height_scale = 200.0;
+        assert_eq!(top_chrome_height(&config), 56.0);
     }
 }

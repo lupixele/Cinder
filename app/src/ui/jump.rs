@@ -1012,7 +1012,7 @@ impl Root {
                 .absolute()
                 .inset_0()
                 .rounded_r(px(4.))
-                .border_l(px(2.))
+                .border_l(px(super::system24::DIVIDER_THICKNESS))
                 .border_color(brand)
                 .bg(edge)
                 .into_any_element(),

@@ -1,4 +1,4 @@
-﻿//! Avatar artwork with the source's transparent SVG masks and size table (97808/778712).
+//! Avatar artwork with the source's transparent SVG masks and size table (97808/778712).
 use super::{Root, color, gif_tiles};
 use crate::parity::Parity;
 use dc_state::{Id, User, collectibles::AvatarDecoration};
@@ -25,27 +25,26 @@ pub(super) enum Size {
 
 impl Size {
     fn geometry(self) -> Geometry {
-        // Module 778712 size table (`SIZE_16`, `SIZE_20`, `SIZE_24`, `SIZE_32`, `SIZE_40`, `SIZE_72`, `SIZE_80`, `SIZE_96`,
-        // `SIZE_120`).
-        let (base, status, stroke, offset) = match self {
-            Self::Small16 => (16., 6., 2., 0.),
-            Self::Small20 => (20., 6., 2., 0.),
-            Self::Small24 => (24., 8., 3., 0.),
-            Self::Member => (32., 10., 3., 0.),
-            Self::Chat => (40., 12., 4., 0.),
-            Self::PanelTile => (72., 16., 6., 4.),
-            Self::Profile => (80., 16., 6., 4.),
-            Self::ModalCompact => (96., 20., 8., 6.),
-            Self::Modal => (120., 24., 8., 8.),
+        let base = match self {
+            Self::Small16 => 16.,
+            Self::Small20 => 20.,
+            Self::Small24 => 24.,
+            Self::Member => 32.,
+            Self::Chat => 40.,
+            Self::PanelTile => 72.,
+            Self::Profile => 80.,
+            Self::ModalCompact => 96.,
+            Self::Modal => 120.,
         };
+        let inset: f32 = base / 10.;
+        // System24's status extends 4px past the avatar, beyond the decoration on small sizes.
+        let canvas_inset = inset.max(4.);
         Geometry {
             base,
             art: base * 1.2,
-            inset: base / 10.,
-            status,
-            offset,
-            center: base - offset - status / 2.,
-            hole: status / 2. + stroke,
+            inset,
+            canvas: base + 2. * canvas_inset,
+            canvas_inset,
         }
     }
 }
@@ -55,10 +54,8 @@ struct Geometry {
     base: f32,
     art: f32,
     inset: f32,
-    status: f32,
-    offset: f32,
-    center: f32,
-    hole: f32,
+    canvas: f32,
+    canvas_inset: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -71,14 +68,13 @@ struct CanvasGrid {
 }
 
 impl Geometry {
-    /// Pixel-aligned canvas enclosing the avatar and its 1.2x decoration overhang at `scale`.
+    /// Pixel-aligned canvas enclosing the avatar, its decoration, and System24's status overhang.
     /// Snapping the avatar to exact device pixels (`base_px`) and padding each side by an integer
-    /// pixel count (`pad_px >= inset * scale`) keeps both CPU composition and GPU painting 1:1
-    /// with screen pixels, avoiding double-bilinear blur on fractional sizes like 32px (`38.4px` art).
+    /// pixel count keeps both CPU composition and GPU painting 1:1 with screen pixels.
     fn canvas_grid(&self, scale: f32) -> CanvasGrid {
         let scale = scale.max(0.5);
         let base_px = (self.base * scale).round().max(1.) as u32;
-        let pad_px = (self.inset * scale).ceil() as u32;
+        let pad_px = (self.canvas_inset * scale).ceil() as u32;
         let canvas_px = base_px + 2 * pad_px;
         CanvasGrid {
             base_px,
@@ -153,12 +149,11 @@ impl Status {
     /// `--icon-status-*` tokens, which are lighter.
     fn token(self) -> &'static str {
         match self {
-            Self::Online | Self::Mobile | Self::Typing => "--green-new-38",
-            Self::Idle => "--yellow-new-30",
-            Self::Dnd => "--red-new-46",
-            Self::Offline | Self::Hidden => "--neutral-34",
-            // `PLATFORM_TWITCH` of module 935154 `A`.
-            Self::Streaming => "--platform-twitch",
+            Self::Online | Self::Mobile | Self::Typing => "--online",
+            Self::Idle => "--idle",
+            Self::Dnd => "--dnd",
+            Self::Offline | Self::Hidden => "--offline",
+            Self::Streaming => "--streaming",
         }
     }
     fn cutout_tag(self) -> &'static str {
@@ -166,7 +161,7 @@ impl Status {
             Self::Hidden => "none",
             Self::Mobile => "mobile",
             Self::Typing => "typing",
-            _ => "round",
+            _ => "square",
         }
     }
 }
@@ -288,8 +283,7 @@ impl Cache {
                 false
             }
         });
-        self.touched
-            .retain(|key, _| self.frames.contains_key(key));
+        self.touched.retain(|key, _| self.frames.contains_key(key));
         let images: HashSet<_> = self
             .frames
             .values()
@@ -309,7 +303,13 @@ impl Cache {
         hover_dim: bool,
     ) -> Option<PaintedFrame> {
         let decoration_id = decoration.map(Image::id);
-        let key = (user, spec.size, scope, spec.status != Status::Hidden, hover_dim);
+        let key = (
+            user,
+            spec.size,
+            scope,
+            spec.status != Status::Hidden,
+            hover_dim,
+        );
         self.touched.insert(key, Instant::now());
         if let Some(frame) = self.frames.get(&key)
             && frame.avatar == avatar.id()
@@ -343,26 +343,6 @@ impl Cache {
     }
 }
 
-fn circle(x: f32, y: f32, center_x: f32, center_y: f32, radius: f32, feather: f32) -> f32 {
-    ((radius - (x - center_x).hypot(y - center_y)) / feather + 0.5).clamp(0., 1.)
-}
-
-/// Coverage of a triangle given clockwise or counterclockwise: the smallest signed distance to its edges.
-fn triangle(x: f32, y: f32, points: [(f32, f32); 3], feather: f32) -> f32 {
-    let area = (points[1].0 - points[0].0) * (points[2].1 - points[0].1)
-        - (points[1].1 - points[0].1) * (points[2].0 - points[0].0);
-    let sign = area.signum();
-    let mut inside = f32::MAX;
-    for edge in 0..3 {
-        let (ax, ay) = points[edge];
-        let (bx, by) = points[(edge + 1) % 3];
-        let length = (bx - ax).hypot(by - ay);
-        let distance = sign * ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / length;
-        inside = inside.min(distance);
-    }
-    (inside / feather + 0.5).clamp(0., 1.)
-}
-
 fn rounded_rect(
     x: f32,
     y: f32,
@@ -376,66 +356,22 @@ fn rounded_rect(
     (0.5 - distance / feather).clamp(0., 1.)
 }
 
-fn status_cutout(x: f32, y: f32, spec: Spec, decoration: bool, feather: f32) -> f32 {
-    let g = spec.size.geometry();
+fn status_cutout(x: f32, y: f32, spec: Spec, _decoration: bool, feather: f32) -> f32 {
+    let geometry = spec.size.geometry();
     if spec.status == Status::Hidden {
         return 0.;
     }
-    if spec.status == Status::Typing {
-        // Module 573435 `k` / `F` (`svg-mask-avatar-status-typing-*` / `svg-mask-avatar-decoration-status-typing-*`).
-        let stroke = g.hole - g.status / 2.;
-        let expand = (2.5 * g.status - g.status + 2. * stroke) / 2.;
-        let left = g.base - g.status - expand - g.offset;
-        let top = g.base - g.status - stroke - g.offset;
-        let width = 2.5 * g.status + 2. * stroke;
-        let height = g.status + 2. * stroke;
-        return rounded_rect(x, y, [left, top, width, height], height / 2., feather);
-    }
-    if spec.status != Status::Mobile {
-        return circle(x, y, g.center, g.center, g.hole, feather);
-    }
-    // Module 573435 `B` / `V`: avatar and decoration masks share the physical box but decoration scales rx/ry by 1.2
-    // inside its 1.2x viewBox.
-    let stroke = g.hole - g.status / 2.;
-    let radius = (1.5 * g.status + 2. * stroke) * 0.2 * if decoration { 1.2 } else { 1. };
-    rounded_rect(
-        x,
-        y,
-        [
-            g.center - g.hole,
-            g.center - g.status - stroke,
-            g.status + 2. * stroke,
-            g.status * 1.5 + 2. * stroke,
-        ],
-        radius,
-        feather,
-    )
+    // System24's 8px indicator and 2px border occupy a 12px outer square at right/bottom: -4px.
+    let left = geometry.base - 8.;
+    rounded_rect(x, y, [left, left, 12., 12.], 0., feather)
 }
 
 fn status_mask(x: f32, y: f32, status: Status, feather: f32) -> f32 {
-    // The mobile glyph is 10x15; the remaining masks use a 10x10 box.
-    if status == Status::Mobile {
-        let shell = rounded_rect(x, y, [0., 0., 10., 15.], 1.875, feather);
-        let screen = rounded_rect(x, y, [1.25, 2.5, 7.5, 7.5], 0., feather);
-        let button = circle(x, y, 5., 12.5, 1.25, feather);
-        return shell * (1. - screen) * (1. - button);
+    if status == Status::Hidden {
+        0.
+    } else {
+        rounded_rect(x, y, [0., 0., 10., 10.], 0., feather)
     }
-    if matches!(status, Status::Hidden | Status::Typing) {
-        return 0.;
-    }
-    let disk = circle(x, y, 5., 5., 5., feather);
-    let hole = match status {
-        Status::Online | Status::Mobile | Status::Typing | Status::Hidden => 0.,
-        // `svg-mask-status-streaming`: the disk without the play triangle (0.35,0.25 0.783,0.5 0.35,0.75).
-        Status::Streaming => triangle(x, y, [(3.5, 2.5), (7.830_127_5, 5.), (3.5, 7.5)], feather),
-        Status::Offline => circle(x, y, 5., 5., 2.5, feather),
-        Status::Idle => circle(x, y, 2.5, 2.5, 3.75, feather),
-        Status::Dnd => {
-            let closest_x = x.clamp(2.5, 7.5);
-            circle(x, y, closest_x, 5., 1.25, feather)
-        }
-    };
-    disk * (1. - hole)
 }
 
 fn over(base: &mut [f32; 4], pixel: Rgba<u8>, coverage: f32) {
@@ -466,9 +402,10 @@ fn compose_with_hover(
             (feather, base_px, art_px)
         }
         None => {
-            let feather = geometry.art / spec.pixels as f32;
+            let feather = geometry.canvas / spec.pixels as f32;
             let side = (geometry.base / feather).round().max(1.) as u32;
-            (feather, side, spec.pixels)
+            let art_px = (geometry.art / feather).round().max(1.) as u32;
+            (feather, side, art_px)
         }
     };
     // The file is scaled to the pixels the avatar covers first, with a sharp filter, so the composition samples it
@@ -495,18 +432,15 @@ fn compose_with_hover(
             Some(pad) => {
                 let ax = (px_x as f32 - pad as f32 + 0.5) * feather;
                 let ay = (px_y as f32 - pad as f32 + 0.5) * feather;
-                let pixel = (px_x >= pad
-                    && px_x < pad + side
-                    && px_y >= pad
-                    && px_y < pad + side)
+                let pixel = (px_x >= pad && px_x < pad + side && px_y >= pad && px_y < pad + side)
                     .then(|| *avatar.get_pixel(px_x - pad, px_y - pad));
                 (ax, ay, ax + geometry.inset, ay + geometry.inset, pixel)
             }
             None => {
                 let x = (px_x as f32 + 0.5) * feather;
                 let y = (px_y as f32 + 0.5) * feather;
-                let ax = x - geometry.inset;
-                let ay = y - geometry.inset;
+                let ax = x - geometry.canvas_inset;
+                let ay = y - geometry.canvas_inset;
                 let pixel = image::imageops::sample_bilinear(
                     avatar,
                     ax / geometry.base,
@@ -521,21 +455,25 @@ fn compose_with_hover(
             over(
                 &mut output,
                 pixel,
-                circle(
-                    ax,
-                    ay,
-                    geometry.base / 2.,
-                    geometry.base / 2.,
-                    geometry.base / 2.,
-                    feather,
-                ) * cutout,
+                rounded_rect(ax, ay, [0., 0., geometry.base, geometry.base], 0., feather) * cutout,
             );
         }
         if let Some(ring) = spec.ring {
-            let half = geometry.base / 2.;
-            let outer = circle(ax, ay, half, half, half, feather);
-            let backing_inner = circle(ax, ay, half, half, (half - 3.).max(0.), feather);
-            let ring_inner = circle(ax, ay, half, half, (half - 2.).max(0.), feather);
+            let outer = rounded_rect(ax, ay, [0., 0., geometry.base, geometry.base], 0., feather);
+            let backing_inner = rounded_rect(
+                ax,
+                ay,
+                [3., 3., geometry.base - 6., geometry.base - 6.],
+                0.,
+                feather,
+            );
+            let ring_inner = rounded_rect(
+                ax,
+                ay,
+                [2., 2., geometry.base - 4., geometry.base - 4.],
+                0.,
+                feather,
+            );
             over(
                 &mut output,
                 Rgba(ring.backing),
@@ -548,19 +486,11 @@ fn compose_with_hover(
             );
         }
         if hover_dim {
-            // `.overlay_WRLIGC:after` (`--opacity-black-40` = alpha 102/255): applied strictly on the
-            // masked avatar circle BELOW the avatar decoration and status badge cutout.
+            // The dimming layer stays below the decoration and square status badge.
             over(
                 &mut output,
                 Rgba([0, 0, 0, 102]),
-                circle(
-                    ax,
-                    ay,
-                    geometry.base / 2.,
-                    geometry.base / 2.,
-                    geometry.base / 2.,
-                    feather,
-                ) * cutout,
+                rounded_rect(ax, ay, [0., 0., geometry.base, geometry.base], 0., feather) * cutout,
             );
         }
         if dx >= 0.
@@ -577,13 +507,10 @@ fn compose_with_hover(
                 1. - status_cutout(ax, ay, spec, true, feather),
             );
         }
-        let origin = geometry.center - geometry.status / 2.;
-        let origin_y = if spec.status == Status::Mobile {
-            geometry.center - geometry.status
-        } else {
-            origin
-        };
-        let to_mask = 10. / geometry.status;
+        // Keep the 8px fill inside the 12px cutout's 2px border, centered at base - 2.
+        let origin = geometry.base - 6.;
+        let origin_y = origin;
+        let to_mask = 10. / 8.;
         over(
             &mut output,
             Rgba(spec.tint),
@@ -1021,7 +948,10 @@ impl Root {
                     if self.channel == Some(channel.id) {
                         users.insert((recipient.id, Size::Profile));
                     }
-                    members.push((recipient.id, self.equipped_decoration_in(recipient, None).cloned()));
+                    members.push((
+                        recipient.id,
+                        self.equipped_decoration_in(recipient, None).cloned(),
+                    ));
                 }
             }
             for &id in self.stores.relationships.keys() {
@@ -1257,7 +1187,10 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let decor = super::plugin_hooks::decor_decoration(user.id);
-        let equipped = decor.is_none().then(|| self.equipped_decoration(user)).flatten();
+        let equipped = decor
+            .is_none()
+            .then(|| self.equipped_decoration(user))
+            .flatten();
         if decor.is_none() && equipped.is_none() {
             return None;
         }
@@ -1274,8 +1207,7 @@ impl Root {
             }
             None => equipped.and_then(|deco| self.decoration_static_image(deco, cdn_side, cx)),
         };
-        let visible =
-            super::motion::window_visible() && !super::voice_video::is_fake_unfocused();
+        let visible = super::motion::window_visible() && !super::voice_video::is_fake_unfocused();
         let want_anim = should_animate_decoration(
             super::motion::window_active(),
             visible,
@@ -1299,9 +1231,7 @@ impl Root {
                 .borrow()
                 .has_frame_for(&tile_key, img, (pixels, pixels), true)
         });
-        let anim_layer = if want_anim
-            && let Some(anim_img) = anim_deco
-        {
+        let anim_layer = if want_anim && let Some(anim_img) = anim_deco {
             Some(
                 div()
                     .absolute()
@@ -1446,8 +1376,7 @@ impl Root {
             }
             None => equipped.and_then(|deco| self.decoration_static_image(deco, cdn_side, cx)),
         };
-        let visible =
-            super::motion::window_visible() && !super::voice_video::is_fake_unfocused();
+        let visible = super::motion::window_visible() && !super::voice_video::is_fake_unfocused();
         let want_anim_deco = should_animate_decoration(
             super::motion::window_active(),
             visible,
@@ -1514,9 +1443,12 @@ impl Root {
             deco_pixels
         );
         let deco_anim_ready = anim_deco.as_ref().is_some_and(|img| {
-            self.gif_tiles
-                .borrow()
-                .has_frame_for(&deco_tile_key, img, (deco_pixels, deco_pixels), true)
+            self.gif_tiles.borrow().has_frame_for(
+                &deco_tile_key,
+                img,
+                (deco_pixels, deco_pixels),
+                true,
+            )
         });
         let base_decoration = if deco_anim_ready {
             None
@@ -1536,9 +1468,7 @@ impl Root {
             tint,
             ring: None,
         };
-        let deco_animation_layer = if want_anim_deco
-            && let Some(anim_img) = anim_deco
-        {
+        let deco_animation_layer = if want_anim_deco && let Some(anim_img) = anim_deco {
             let post: Option<gif_tiles::Post> = (status != Status::Hidden).then(|| {
                 Arc::new(move |frame| mask_decoration_frame(frame, spec_for_deco))
                     as gif_tiles::Post
@@ -1546,9 +1476,9 @@ impl Root {
             Some(
                 div()
                     .absolute()
-                    .left(px(-geometry.inset))
-                    .top(px(-geometry.inset))
-                    .size(px(geometry.art))
+                    .left(px(-geometry.canvas_inset))
+                    .top(px(-geometry.canvas_inset))
+                    .size(px(geometry.canvas))
                     // Keep alpha > 0 before frame 0 arrives so GPUI canvas visibility probing runs at once.
                     .opacity(if deco_anim_ready { 1. } else { 0.004 })
                     .child(self.media_tile_weak(
@@ -1832,7 +1762,11 @@ impl Cache {
         true
     }
 
-    pub(super) fn retain_at_for_test(&mut self, users: &HashSet<(Id, Size)>, now: Instant) -> usize {
+    pub(super) fn retain_at_for_test(
+        &mut self,
+        users: &HashSet<(Id, Size)>,
+        now: Instant,
+    ) -> usize {
         self.retain_at(users, now).len()
     }
 
@@ -1852,7 +1786,10 @@ mod tests {
     #[test]
     fn offline_member_rows_dim_unless_selected_and_drop_the_status() {
         assert!(member_row_dimmed("offline", false));
-        assert!(!member_row_dimmed("offline", true), "a selected row is never dimmed");
+        assert!(
+            !member_row_dimmed("offline", true),
+            "a selected row is never dimmed"
+        );
         for status in ["online", "idle", "dnd", "invisible", HIDDEN_STATUS] {
             assert!(!member_row_dimmed(status, false), "{status} is not dimmed");
         }
@@ -1885,12 +1822,13 @@ mod tests {
 
     #[test]
     fn the_small_sizes_follow_the_size_table() {
-        // Module 778712: `SIZE_16` and `SIZE_20` have a 6 px status, a 2 px stroke and no offset.
         for (size, base) in [(Size::Small16, 16.), (Size::Small20, 20.)] {
-            let g = size.geometry();
-            assert_eq!((g.base, g.status, g.offset), (base, 6., 0.));
-            assert_eq!(g.hole, 3. + 2.);
-            assert_eq!(g.center, base - 3.);
+            let geometry = size.geometry();
+            assert_eq!(geometry.base, base);
+            assert_eq!(geometry.art, base * 1.2);
+            assert_eq!(geometry.inset, base / 10.);
+            assert_eq!(geometry.canvas_inset, 4.);
+            assert_eq!(geometry.canvas, base + 8.);
         }
     }
 
@@ -1900,7 +1838,10 @@ mod tests {
         let mut touched = HashMap::new();
         // 100 rows painted one second apart; at t=200s the newest KEEP_RECENT survive however old they are.
         for row in 0..100u64 {
-            touched.insert((row, Size::Member, "member", true, false), start + Duration::from_secs(row));
+            touched.insert(
+                (row, Size::Member, "member", true, false),
+                start + Duration::from_secs(row),
+            );
         }
         let now = start + Duration::from_secs(200);
         let gone: HashSet<_> = idle_keys(&touched, now).into_iter().collect();
@@ -1981,29 +1922,12 @@ mod tests {
     #[test]
     fn size_table_matches_778712_geometry() {
         let chat = Size::Chat.geometry();
-        assert_eq!(
-            (chat.base, chat.art, chat.inset, chat.status, chat.offset, chat.center, chat.hole),
-            (40., 48., 4., 12., 0., 34., 10.)
-        );
+        assert_eq!((chat.base, chat.art, chat.inset), (40., 48., 4.));
         let tile = Size::PanelTile.geometry();
-        assert_eq!(
-            (tile.base, tile.art, tile.inset, tile.status, tile.offset, tile.center, tile.hole),
-            (72., 86.4, 72. / 10., 16., 4., 60., 14.)
-        );
+        assert_eq!((tile.base, tile.art), (72., 86.4));
         assert!((tile.inset - 7.2).abs() < 1e-5);
         let compact = Size::ModalCompact.geometry();
-        assert_eq!(
-            (
-                compact.base,
-                compact.art,
-                compact.inset,
-                compact.status,
-                compact.offset,
-                compact.center,
-                compact.hole,
-            ),
-            (96., 96. * 1.2, 96. / 10., 20., 6., 80., 18.)
-        );
+        assert!((compact.base - 96.).abs() < f32::EPSILON);
         assert!((compact.art - 115.2).abs() < 1e-4);
         assert!((compact.inset - 9.6).abs() < 1e-5);
     }
@@ -2011,10 +1935,10 @@ mod tests {
     #[test]
     fn mask_decoration_frame_cuts_status_holes_cleanly_for_animated_frames() {
         for (size, status, px_side, check_zero) in [
-            (Size::Modal, Status::Dnd, 144, (112, 112)),
-            (Size::ModalCompact, Status::Dnd, 115, (89, 89)),
-            (Size::Chat, Status::Mobile, 48, (38, 34)),
-            (Size::Member, Status::Typing, 384, (240, 290)),
+            (Size::Modal, Status::Dnd, 144, (129, 129)),
+            (Size::ModalCompact, Status::Dnd, 115, (102, 102)),
+            (Size::Chat, Status::Mobile, 48, (40, 40)),
+            (Size::Member, Status::Typing, 384, (312, 312)),
         ] {
             let src = RgbaImage::from_pixel(px_side, px_side, Rgba([120, 200, 255, 255]));
             let masked = mask_decoration_frame(
@@ -2028,7 +1952,11 @@ mod tests {
                     ring: None,
                 },
             );
-            assert_eq!(masked.get_pixel(check_zero.0, check_zero.1)[3], 0, "{size:?}");
+            assert_eq!(
+                masked.get_pixel(check_zero.0, check_zero.1)[3],
+                0,
+                "{size:?}"
+            );
             assert_eq!(masked.get_pixel(1, 1)[3], 255, "{size:?}");
         }
         let hidden = RgbaImage::from_pixel(48, 48, Rgba([10, 20, 30, 255]));
@@ -2114,11 +2042,11 @@ mod tests {
             },
         );
         assert_eq!(rendered.get_pixel(2, 2).0, [10, 200, 150, 255]);
-        assert_eq!(rendered.get_pixel(30, 30)[3], 0);
+        assert_eq!(rendered.get_pixel(38, 38)[3], 0);
     }
 
     #[test]
-    fn mobile_masks_preserve_screen_button_and_the_taller_transparent_ring() {
+    fn every_status_uses_a_square_system24_badge() {
         let avatar = RgbaImage::from_pixel(32, 32, Rgba([255, 0, 0, 255]));
         let decoration = RgbaImage::from_pixel(32, 32, Rgba([0, 255, 0, 255]));
         assert!(Status::parse("online", true) == Status::Mobile);
@@ -2135,62 +2063,123 @@ mod tests {
         assert!(!is_stream(
             &serde_json::json!({"type": 0, "url": "https://twitch.tv/a"})
         ));
-        // The play mark is cut out of the disk; the disk's edge stays.
-        assert!(status_mask(5.0, 5.0, Status::Streaming, 0.1) < 0.01);
-        assert!(status_mask(1.5, 5.0, Status::Streaming, 0.1) > 0.99);
-        for size in [Size::Member, Size::Profile, Size::Modal] {
-            let g = size.geometry();
-            let spec = Spec {
-                size,
-                pixels: (g.art * 10.).round() as u32,
-                pad_pixels: None,
-                status: Status::Mobile,
-                tint: [0, 0, 255, 255],
-                ring: None,
-            };
-            let rendered = compose(&avatar, Some(&decoration), spec);
-            let at = |x: f32, y: f32| {
-                rendered.get_pixel(((x + g.inset) * 10.) as u32, ((y + g.inset) * 10.) as u32)
-            };
-            let left = g.center - g.status / 2.;
-            let top = g.center - g.status;
-            assert_eq!(at(left + g.status / 2., top + g.status * 0.6)[3], 0);
-            assert_eq!(at(left + g.status / 2., top + g.status * 1.25)[3], 0);
-            assert_eq!(
-                at(left + g.status / 2., top + g.status * 0.125).0,
-                [0, 0, 255, 255]
-            );
-            assert_eq!(at(left - 1., top + g.status / 2.)[3], 0);
+        for status in [
+            Status::Online,
+            Status::Mobile,
+            Status::Idle,
+            Status::Dnd,
+            Status::Offline,
+            Status::Streaming,
+            Status::Typing,
+        ] {
+            assert_eq!(status_mask(5., 5., status, 0.01), 1.);
+            assert_eq!(status_mask(-1., 5., status, 0.01), 0.);
+            for size in [Size::Member, Size::Profile, Size::Modal] {
+                let geometry = size.geometry();
+                let spec = Spec {
+                    size,
+                    pixels: (geometry.canvas * 10.).round() as u32,
+                    pad_pixels: None,
+                    status,
+                    tint: [0, 0, 255, 255],
+                    ring: None,
+                };
+                let rendered = compose(&avatar, Some(&decoration), spec);
+                let at = |x: f32, y: f32| {
+                    rendered.get_pixel(
+                        ((x + geometry.canvas_inset) * 10.) as u32,
+                        ((y + geometry.canvas_inset) * 10.) as u32,
+                    )
+                };
+                assert_eq!(at(geometry.base + 3., geometry.base + 3.)[3], 0);
+                assert_eq!(at(geometry.base, geometry.base).0, [0, 0, 255, 255]);
+                assert_eq!(
+                    at(geometry.base - 9., geometry.base - 9.).0,
+                    [0, 255, 0, 255]
+                );
+            }
         }
-        let spec = Spec {
+        let hidden = Spec {
             size: Size::Member,
-            pixels: 384,
+            pixels: 400,
             pad_pixels: None,
-            status: Status::Mobile,
-            tint: [0, 0, 255, 255],
+            status: Status::Hidden,
+            tint: [0, 0, 0, 255],
             ring: None,
         };
-        assert_eq!(status_cutout(20.4, 15.4, spec, false, 0.01), 1.);
-        assert_eq!(status_cutout(20.4, 15.4, spec, true, 0.01), 0.);
+        assert_eq!(status_cutout(29., 29., hidden, false, 0.01), 0.);
     }
 
     #[test]
-    fn avatar_and_decoration_leave_a_transparent_status_ring_and_glyph_holes() {
+    fn square_badges_stay_aligned_at_every_size_and_fractional_scale() {
+        let avatar = RgbaImage::from_pixel(32, 32, Rgba([255, 0, 0, 255]));
+        for size in [
+            Size::Small16,
+            Size::Small20,
+            Size::Small24,
+            Size::Member,
+            Size::Chat,
+            Size::PanelTile,
+            Size::Profile,
+            Size::ModalCompact,
+            Size::Modal,
+        ] {
+            let geometry = size.geometry();
+            for scale in [1., 1.25, 1.5, 2.] {
+                let pixels = (geometry.canvas * scale).round() as u32;
+                let actual_scale = pixels as f32 / geometry.canvas;
+                let rendered = compose(
+                    &avatar,
+                    None,
+                    Spec {
+                        size,
+                        pixels,
+                        pad_pixels: None,
+                        status: Status::Online,
+                        tint: [0, 0, 255, 255],
+                        ring: None,
+                    },
+                );
+                let at = |x: f32, y: f32| {
+                    let pixel_x = ((x + geometry.canvas_inset) * actual_scale).round() as u32;
+                    let pixel_y = ((y + geometry.canvas_inset) * actual_scale).round() as u32;
+                    rendered.get_pixel(pixel_x, pixel_y)
+                };
+                assert_eq!(
+                    at(geometry.base, geometry.base + 3.)[3],
+                    0,
+                    "{size:?} at {scale}x border"
+                );
+                assert_eq!(
+                    at(geometry.base, geometry.base).0,
+                    [0, 0, 255, 255],
+                    "{size:?} at {scale}x"
+                );
+                assert_eq!(
+                    at(geometry.base - 9., geometry.base / 2.)[3],
+                    255,
+                    "{size:?} at {scale}x"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn avatar_and_decoration_have_square_coverage_and_a_solid_status_center() {
         let avatar = RgbaImage::from_pixel(32, 32, Rgba([255, 0, 0, 255]));
         let decoration = RgbaImage::from_pixel(32, 32, Rgba([0, 255, 0, 255]));
         let spec = Spec {
             size: Size::Member,
-            pixels: 384,
+            pixels: 400,
             pad_pixels: None,
             status: Status::Dnd,
             tint: [0, 0, 255, 255],
             ring: None,
         };
         let rendered = compose(&avatar, Some(&decoration), spec);
-        assert_eq!(rendered.get_pixel(302, 302)[3], 0); // DND bar.
-        assert_eq!(rendered.get_pixel(302, 242)[3], 0); // Clear ring over the underlying row.
-        assert_eq!(rendered.get_pixel(302, 262).0, [0, 0, 255, 255]);
-        assert_eq!(rendered.get_pixel(1, 1).0, [0, 255, 0, 255]);
+        assert_eq!(rendered.get_pixel(382, 382)[3], 0);
+        assert_eq!(rendered.get_pixel(352, 352).0, [0, 0, 255, 255]);
+        assert_eq!(rendered.get_pixel(10, 10).0, [0, 255, 0, 255]);
         let undecorated = compose(
             &avatar,
             None,
@@ -2200,48 +2189,40 @@ mod tests {
             },
         );
         assert_eq!(undecorated.get_pixel(1, 1)[3], 0);
+        assert_eq!(undecorated.get_pixel(40, 40).0, [255, 0, 0, 255]);
         assert_eq!(undecorated.get_pixel(192, 192).0, [255, 0, 0, 255]);
-        assert_eq!(status_mask(5., 5., Status::Offline, 0.1), 0.);
+        assert_eq!(status_mask(5., 5., Status::Offline, 0.1), 1.);
         assert_eq!(status_mask(5., 5., Status::Hidden, 0.1), 0.);
         assert!(Status::parse(HIDDEN_STATUS, true) == Status::Hidden);
-        assert_eq!(status_mask(2.5, 2.5, Status::Idle, 0.1), 0.);
+        assert_eq!(status_mask(2.5, 2.5, Status::Idle, 0.1), 1.);
     }
 
     #[test]
-    fn status_dots_take_the_raw_status_colours_in_every_theme() {
-        // The fills of the `svg-mask-status-*` rects in the pinned DOM dumps.
+    fn status_squares_use_system24_status_colors() {
         let expected = [
-            (Status::Online, 0x45a366ff),
-            (Status::Mobile, 0x45a366ff),
-            (Status::Idle, 0xffc04eff),
-            (Status::Dnd, 0xda3e44ff),
-            (Status::Offline, 0x84858dff),
+            (Status::Online, 0x3bb693ff),
+            (Status::Mobile, 0x3bb693ff),
+            (Status::Idle, 0xcbaa4bff),
+            (Status::Dnd, 0xdf7a9bff),
+            (Status::Offline, 0x808080ff),
+            (Status::Streaming, 0xb589d6ff),
         ];
-        for theme in [
-            dc_tokens::Theme::Dark,
-            dc_tokens::Theme::Darker,
-            dc_tokens::Theme::Midnight,
-            dc_tokens::Theme::Light,
-        ] {
-            for (status, rgba) in expected {
-                assert_eq!(theme.get(status.token()), Some(rgba), "{theme:?}");
-            }
+        for (status, expected) in expected {
+            assert_eq!(dc_tokens::system24_color(status.token()), Some(expected));
+            let rendered = compose(
+                &RgbaImage::from_pixel(32, 32, Rgba([255, 0, 0, 255])),
+                None,
+                Spec {
+                    size: Size::Member,
+                    pixels: 400,
+                    pad_pixels: None,
+                    status,
+                    tint: expected.to_be_bytes(),
+                    ring: None,
+                },
+            );
+            assert_eq!(rendered.get_pixel(352, 352).0, expected.to_be_bytes());
         }
-        // The composed dot is the tint itself, unblended: (27, 24) of the 32px avatar, above the dnd bar.
-        let avatar = RgbaImage::from_pixel(32, 32, Rgba([20, 20, 20, 255]));
-        let rendered = compose(
-            &avatar,
-            None,
-            Spec {
-                size: Size::Member,
-                pixels: 384,
-                pad_pixels: None,
-                status: Status::Dnd,
-                tint: [0xda, 0x3e, 0x44, 0xff],
-                ring: None,
-            },
-        );
-        assert_eq!(rendered.get_pixel(301, 271).0, [0xda, 0x3e, 0x44, 0xff]);
     }
 
     #[test]
@@ -2261,11 +2242,16 @@ mod tests {
             tint: [1, 2, 3, 255],
             ring: None,
         };
-        let (first, retired) = cache.frame(1, "member", &source, None, spec, false).unwrap();
+        let (first, retired) = cache
+            .frame(1, "member", &source, None, spec, false)
+            .unwrap();
         assert!(retired.is_none());
         assert!(Arc::ptr_eq(
             &first,
-            &cache.frame(1, "member", &source, None, spec, false).unwrap().0
+            &cache
+                .frame(1, "member", &source, None, spec, false)
+                .unwrap()
+                .0
         ));
         let (next, retired) = cache
             .frame(
@@ -2308,7 +2294,7 @@ mod tests {
     }
 
     #[test]
-    fn profile_mask_uses_the_source_28px_hole_in_96px_artwork() {
+    fn profile_avatar_uses_the_square_system24_badge() {
         let source = RgbaImage::from_pixel(32, 32, Rgba([255, 255, 255, 255]));
         let image = compose(
             &source,
@@ -2322,17 +2308,17 @@ mod tests {
                 ring: None,
             },
         );
-        assert_eq!(image.get_pixel(760, 630)[3], 0); // 13px from center, inside the 14px cutout.
-        assert_eq!(image.get_pixel(760, 760).0, [0, 255, 0, 255]);
+        assert_eq!(image.get_pixel(910, 910)[3], 0);
+        assert_eq!(image.get_pixel(880, 880).0, [0, 255, 0, 255]);
         assert_eq!(image.get_pixel(760, 610).0, [255, 255, 255, 255]);
     }
 
     #[test]
-    fn modal_mask_uses_the_source_40px_hole_in_144px_artwork() {
-        let g = Size::Modal.geometry();
+    fn modal_avatar_uses_the_square_system24_badge() {
+        let geometry = Size::Modal.geometry();
         assert_eq!(
-            (g.base, g.art, g.inset, g.status, g.center, g.hole),
-            (120., 144., 12., 24., 100., 20.)
+            (geometry.base, geometry.art, geometry.inset),
+            (120., 144., 12.)
         );
         let source = RgbaImage::from_pixel(32, 32, Rgba([255, 255, 255, 255]));
         let image = compose(
@@ -2347,9 +2333,8 @@ mod tests {
                 ring: None,
             },
         );
-        // Center in artwork coordinates is 12 + 100 = 112px -> 1120 at 10x; 19px above center (930) is inside the 20px hole.
-        assert_eq!(image.get_pixel(1120, 930)[3], 0);
-        assert_eq!(image.get_pixel(1120, 1120).0, [0, 255, 0, 255]);
+        assert_eq!(image.get_pixel(1350, 1350)[3], 0);
+        assert_eq!(image.get_pixel(1320, 1320).0, [0, 255, 0, 255]);
         assert_eq!(image.get_pixel(1120, 900).0, [255, 255, 255, 255]);
     }
 
@@ -2361,7 +2346,7 @@ mod tests {
             None,
             Spec {
                 size: Size::Member,
-                pixels: 384,
+                pixels: 400,
                 pad_pixels: None,
                 status: Status::Dnd,
                 tint: [240, 50, 50, 255],
@@ -2374,12 +2359,8 @@ mod tests {
         // Top rim (ax=16, ay=1 -> x=19.2, y=4.2): green speaking ring.
         let top = rendered.get_pixel(192, 42).0;
         assert!(top[1] > top[0] && top[1] > 150 && top[3] > 240, "{top:?}");
-        // Ring path inside the status cutout gap (ax=30, ay=21.8 -> x=33.2, y=25): transparent cutout.
-        assert_eq!(rendered.get_pixel(332, 250)[3], 0);
-        // DND dot upper half (ax=27, ay=24.5 -> x=30.2, y=27.7): solid red badge with no green ring over it.
-        assert_eq!(rendered.get_pixel(302, 277).0, [240, 50, 50, 255]);
-        // DND center bar (ax=27, ay=27 -> x=30.2, y=30.2): transparent bar hole, not painted over by the ring.
-        assert_eq!(rendered.get_pixel(302, 302)[3], 0);
+        assert_eq!(rendered.get_pixel(382, 382)[3], 0);
+        assert_eq!(rendered.get_pixel(352, 352).0, [240, 50, 50, 255]);
     }
 
     #[test]
@@ -2412,13 +2393,15 @@ mod tests {
         // Decoration pixel overlapping avatar interior (x=70, y=22): remains pure bright white (undimmed).
         assert_eq!(dimmed.get_pixel(70, 22).0, [255, 255, 255, 255]);
 
-        // Status indicator center (inset 8 + center 68 = 76): remains full online green (undimmed).
-        assert_eq!(dimmed.get_pixel(76, 76).0, [69, 163, 102, 255]);
+        // The square status center is inset 8 + base 80 = 88 and stays undimmed.
+        assert_eq!(dimmed.get_pixel(88, 88).0, [69, 163, 102, 255]);
     }
 
     #[test]
     fn member_avatar_canvas_grid_keeps_1x_pixels_sharp_one_to_one() {
         for size in [
+            Size::Small16,
+            Size::Small20,
             Size::Small24,
             Size::Member,
             Size::Chat,
@@ -2432,7 +2415,7 @@ mod tests {
                 let grid = g.canvas_grid(scale);
                 assert!((grid.size_logical * scale - grid.canvas_px as f32).abs() < 1e-4);
                 assert!((grid.offset_logical * scale + grid.pad_px as f32).abs() < 1e-4);
-                assert!(grid.pad_px as f32 + 1e-4 >= g.inset * scale);
+                assert!(grid.pad_px as f32 + 1e-4 >= g.canvas_inset * scale);
                 assert_eq!(grid.canvas_px, grid.base_px + 2 * grid.pad_px);
             }
         }
@@ -2467,8 +2450,8 @@ mod tests {
                 );
             }
         }
-        // Status dot center at (27, 27) in avatar coords -> (31, 31) in canvas coords.
-        assert_eq!(rendered.get_pixel(31, 31).0, [69, 163, 102, 255]);
+        // Square status center at (32, 32) in avatar coordinates -> (36, 36) on the padded canvas.
+        assert_eq!(rendered.get_pixel(36, 36).0, [69, 163, 102, 255]);
     }
     fn account(id: Id, avatar: Option<&str>) -> User {
         User {

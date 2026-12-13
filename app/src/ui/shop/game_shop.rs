@@ -32,7 +32,6 @@ const GUTTER: f32 = 8.;
 const MIN_CARD: f32 = 246.;
 const SMALL_HEIGHT: f32 = 246.;
 /// The window's title bar: the page starts under it, and the header under that.
-const TITLE_BAR: f32 = 33.;
 /// The card's border, the corner button's inset and its size.
 const BORDER: f32 = 2.;
 const CORNER: f32 = 8.;
@@ -909,7 +908,9 @@ impl Root {
             .unwrap_or_default();
         let width = Self::game_shop_width(window);
         let scrolled = -f32::from(self.shop.scroll.offset().y);
-        let viewport = f32::from(window.viewport_size().height) - TITLE_BAR - HEADER;
+        let viewport = f32::from(window.viewport_size().height)
+            - super::super::system24::titlebar_height()
+            - HEADER;
         let mut body = div()
             .relative()
             .w_full()

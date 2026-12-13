@@ -1185,37 +1185,37 @@ impl Root {
             );
         let spotify_bar = spotify_progress.map(|(elapsed, total, ratio)| {
             div()
-                .mt(px(6.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
+                .relative()
+                .mt(px(8.))
+                .h(px(22.))
+                .bg(color("--background-surface-high"))
                 .child(
                     div()
-                        .text_size(px(11.))
-                        .line_height(px(14.))
-                        .text_color(color("--text-muted"))
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .bottom_0()
+                        .w(gpui::relative(ratio))
+                        .bg(color("--background-accent")),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(6.))
+                        .top_0()
+                        .text_size(px(16.))
+                        .line_height(px(22.))
+                        .text_color(color("--text-normal"))
                         .child(elapsed),
                 )
                 .child(
                     div()
-                        .flex_1()
-                        .h(px(4.))
-                        .rounded_full()
-                        .overflow_hidden()
-                        .bg(color("--background-mod-strong"))
-                        .child(
-                            div()
-                                .h_full()
-                                .w(gpui::relative(ratio))
-                                .rounded_full()
-                                .bg(color("--text-strong")),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .line_height(px(14.))
-                        .text_color(color("--text-muted"))
+                        .absolute()
+                        .right(px(6.))
+                        .top_0()
+                        .text_size(px(16.))
+                        .line_height(px(22.))
+                        .text_color(color("--text-normal"))
                         .child(total),
                 )
         });

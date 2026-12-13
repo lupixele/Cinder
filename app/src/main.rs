@@ -819,6 +819,10 @@ fn run() -> Result<()> {
     application()
         .with_assets(Assets { root: assets_root })
         .run(move |cx: &mut App| {
+            // System24's font is bundled so its first frame is correct without network access.
+            if let Err(error) = cx.text_system().add_fonts(fonts::system24_fonts()) {
+                tracing::warn!(%error, "DM Mono could not be registered; using font fallbacks");
+            }
             // Chromium draws this UI with grayscale antialiasing.
             cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
             // gpui's hide on typing is process-wide: it calls `SetCursor(NULL)` and every window of the process answers

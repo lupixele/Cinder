@@ -408,7 +408,7 @@ impl Root {
             let titlebar_h = if super::collapsible_ui::title_bar_collapsed() {
                 0.
             } else {
-                32.
+                super::super::system24::titlebar_height()
             };
             let panel_h = if super::collapsible_ui::user_area_detached() {
                 0.

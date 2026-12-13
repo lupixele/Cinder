@@ -1370,20 +1370,22 @@ impl Root {
                     .children(rows)
                     .child(div().flex_none().h(px(16.))),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .h(self.user_panel_height.unwrap_or(px(58.)) - px(8.)),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right(px(1.))
-                    .bottom_0()
-                    .h(px(8.))
-                    .bg(color("--background-base-lowest")),
-            )
+            .when(super::theme_layout().is_none(), |this| {
+                this.child(
+                    div()
+                        .flex_none()
+                        .h(self.user_panel_height.unwrap_or(px(58.)) - px(8.)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right(px(1.))
+                        .bottom_0()
+                        .h(px(8.))
+                        .bg(color("--background-base-lowest")),
+                )
+            })
     }
 
     /// The server breadcrumb of the channel header in the Favorites view (`guildBreadcrumbContainer_z_gUBg`, frame

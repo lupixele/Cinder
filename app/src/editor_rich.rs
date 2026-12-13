@@ -376,6 +376,118 @@ impl Line {
             }
         }
     }
+
+    /// Paints text runs once, recoloring only glyphs within `selection`.
+    pub(super) fn paint_selected(
+        &self,
+        origin: Point<Pixels>,
+        line_height: Pixels,
+        selection: &Range<usize>,
+        color: Hsla,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if selection.is_empty() {
+            return self.paint(origin, line_height, window, cx);
+        }
+        match self {
+            Line::Plain(line, shift) => {
+                let _ = line.paint_selected(
+                    origin + point(px(0.), *shift),
+                    line_height,
+                    TextAlign::Left,
+                    None,
+                    selection,
+                    color,
+                    window,
+                    cx,
+                );
+            }
+            Line::Rich(line) => {
+                for (row_ix, row) in line.rows.iter().enumerate() {
+                    for piece in &row.pieces {
+                        let at = origin + point(piece.x, line_height * row_ix as f32);
+                        match &piece.body {
+                            Body::Text(shaped, code) => {
+                                if let Some(code) = code {
+                                    paint_code_box(code, piece, at.x, at.y, window);
+                                }
+                                let at = code.map_or(at, |code| {
+                                    at + point(px(0.), code.style.shift)
+                                });
+                                let _ = shaped.paint_selected(
+                                    at,
+                                    line_height,
+                                    TextAlign::Left,
+                                    None,
+                                    selection,
+                                    piece.range.start,
+                                    color,
+                                    window,
+                                    cx,
+                                );
+                            }
+                            Body::Token(shaped, look) => {
+                                paint_token_box(look, shaped, at.x, at.y, line_height, window);
+                                let _ = shaped.paint_selected(
+                                    at + point(look.text_dx(), px(TOKEN_TOP)),
+                                    line_height,
+                                    TextAlign::Left,
+                                    None,
+                                    selection,
+                                    piece.range.start,
+                                    color,
+                                    window,
+                                    cx,
+                                );
+                            }
+                            Body::Atom { look, label } => {
+                                let image = paint_atom_decoration(
+                                    look,
+                                    at.x,
+                                    at.y,
+                                    piece.width,
+                                    line_height,
+                                    window,
+                                    cx,
+                                );
+                                if image {
+                                    continue;
+                                }
+                                let mut text_left = at.x;
+                                if let Some(pill) = &look.pill {
+                                    text_left += pill.padding_x;
+                                    if let Some((_, _, room)) = &look.icon {
+                                        text_left += *room;
+                                    }
+                                }
+                                if let Some(label) = label {
+                                    let selected = selection.start < piece.range.end
+                                        && selection.end > piece.range.start;
+                                    let label_selection = if selected {
+                                        0..label.len()
+                                    } else {
+                                        0..0
+                                    };
+                                    let _ = label.paint_selected(
+                                        point(text_left, at.y),
+                                        line_height,
+                                        TextAlign::Left,
+                                        None,
+                                        &label_selection,
+                                        0,
+                                        color,
+                                        window,
+                                        cx,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The code's box on one row, from the opening backticks (`before_inlineCode`: left border and corners) to the
@@ -447,6 +559,49 @@ fn paint_token_box(
     ));
 }
 
+fn paint_atom_decoration(
+    look: &AtomLook,
+    left: Pixels,
+    top: Pixels,
+    width: Pixels,
+    line_height: Pixels,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    if let Some((image, side)) = &look.image {
+        if let Some(data) = image.clone().use_render_image(window, cx) {
+            // `vertical-align: bottom` on the row; Chromium snaps replaced images to whole pixels.
+            let at = point(left.round(), (top + line_height - *side).round());
+            let area = Bounds::new(at, size(*side, *side));
+            let frame = crate::ui::frame_clock::frame_index(&data, window, cx);
+            let _ = window.paint_image(area, area, Corners::default(), data, frame, false);
+        }
+        return true;
+    }
+    if let Some(pill) = &look.pill {
+        window.paint_quad(
+            fill(
+                Bounds::new(point(left, top + pill.top), size(width, pill.height)),
+                pill.background,
+            )
+            .corner_radii(pill.radius),
+        );
+        if let Some((path, icon_size, _)) = &look.icon {
+            let text_left = left + pill.padding_x;
+            let at = point(text_left, top + pill.top + (pill.height - *icon_size) / 2.);
+            let _ = window.paint_svg(
+                Bounds::new(at, size(*icon_size, *icon_size)),
+                path.clone(),
+                None,
+                TransformationMatrix::unit(),
+                look.color,
+                cx,
+            );
+        }
+    }
+    false
+}
+
 #[allow(clippy::too_many_arguments)]
 fn paint_atom(
     look: &AtomLook,
@@ -458,36 +613,13 @@ fn paint_atom(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if let Some((image, side)) = &look.image {
-        if let Some(data) = image.clone().use_render_image(window, cx) {
-            // `vertical-align: bottom` on the row; Chromium snaps replaced images to whole pixels.
-            let at = point(left.round(), (top + line_height - *side).round());
-            let area = Bounds::new(at, size(*side, *side));
-            let frame = crate::ui::frame_clock::frame_index(&data, window, cx);
-            let _ = window.paint_image(area, area, Corners::default(), data, frame, false);
-        }
+    if paint_atom_decoration(look, left, top, width, line_height, window, cx) {
         return;
     }
     let mut text_left = left;
     if let Some(pill) = &look.pill {
-        window.paint_quad(
-            fill(
-                Bounds::new(point(left, top + pill.top), size(width, pill.height)),
-                pill.background,
-            )
-            .corner_radii(pill.radius),
-        );
         text_left += pill.padding_x;
-        if let Some((path, icon_size, room)) = &look.icon {
-            let at = point(text_left, top + pill.top + (pill.height - *icon_size) / 2.);
-            let _ = window.paint_svg(
-                Bounds::new(at, size(*icon_size, *icon_size)),
-                path.clone(),
-                None,
-                TransformationMatrix::unit(),
-                look.color,
-                cx,
-            );
+        if let Some((_, _, room)) = &look.icon {
             text_left += *room;
         }
     }

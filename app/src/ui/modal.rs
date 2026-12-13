@@ -780,7 +780,7 @@ impl Root {
             .top_0()
             .left_0()
             .w_full()
-            .h(px(32.))
+            .h(px(super::system24::titlebar_height()))
             .flex()
             .justify_end()
             .when(mode == SystemBar::Drag, |bar| {

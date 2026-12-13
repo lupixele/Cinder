@@ -218,14 +218,16 @@ impl Root {
         } else {
             base
         };
+        let unrounded = super::theme_layout().is_some();
+        let corner = if unrounded { 0. } else { 5. };
         let button = stop
             .group(group.clone())
             .w(px(26.))
             .h(px(24.))
             .flex()
             .items_center()
-            .when(back, |this| this.pl(px(6.)).pr(px(2.)).rounded_l(px(5.)))
-            .when(!back, |this| this.pl(px(2.)).pr(px(6.)).rounded_r(px(5.)))
+            .when(back, |this| this.pl(px(6.)).pr(px(2.)).rounded_l(px(corner)))
+            .when(!back, |this| this.pl(px(2.)).pr(px(6.)).rounded_r(px(corner)))
             .when(!enabled, |this| this.opacity(0.3))
             .when(enabled, |this| {
                 this.cursor_pointer()
@@ -254,7 +256,14 @@ impl Root {
                         })
                     }),
             );
-        let left = px(if back { 9. } else { 37. });
+        let left = px(if unrounded {
+            if back { 12. } else { 40. }
+        } else if back {
+            9.
+        } else {
+            37.
+        });
+        let top = px(if unrounded { 8. } else { 4. });
         if enabled {
             let tip = Tip::shortcut(
                 dc_intl::tr(if back { "Go back" } else { "Go forward" }),
@@ -270,14 +279,14 @@ impl Root {
             .occlude()
             .absolute()
             .left(left)
-            .top(px(4.))
+            .top(top)
             .into_any_element()
         } else {
             button
                 .occlude()
                 .absolute()
                 .left(left)
-                .top(px(4.))
+                .top(top)
                 .into_any_element()
         }
     }

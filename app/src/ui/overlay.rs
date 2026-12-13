@@ -3104,7 +3104,11 @@ fn voice_row(
 ) -> AnyElement {
     let avatar = look.size.pixels();
     let just = joined.is_some_and(|joined| joined.just_connected);
-    let opacity = voice::row_opacity(look.locked, row.speaking, just);
+    let opacity = if super::theme_layout().is_some() {
+        1.
+    } else {
+        voice::row_opacity(look.locked, row.speaking, just)
+    };
     let name_shown = voice::name_shown(look.locked || look.preview, look.names, row.speaking);
     let icons = voice_icons(row);
     let live = row.streaming;
@@ -3149,7 +3153,11 @@ fn voice_row(
             .border_1()
             .border_color(onyx("--border-subtle"))
             .bg(rgba(PILL))
-            .opacity(0.8)
+            .opacity(if super::theme_layout().is_some() {
+                1.
+            } else {
+                0.8
+            })
             .overflow_hidden();
         let base = if look.flipped {
             base.children(icon_row).child(name)

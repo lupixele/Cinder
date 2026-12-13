@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result};
 use dc_proto::pin;
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 /// `design/tokens/font-faces.json`, the essential upright UI weights required before the first paint (`gg sans`).
@@ -27,6 +28,22 @@ const DEFERRED_FACES: [&str; 10] = [
     "404896f5b47121de", // ABC Ginto Discord Nord 700 italic (the Nitro page headings)
     "f83f3e7b5185847e", // ABC Ginto Discord Nord 700 upright (the Discover hero)
 ];
+
+/// System24's UI and code faces, embedded so startup never falls back to Discord's fonts.
+pub fn system24_fonts() -> Vec<Cow<'static, [u8]>> {
+    [
+        include_bytes!("../assets/fonts/dm-mono/DMMono-Light.ttf").as_slice(),
+        include_bytes!("../assets/fonts/dm-mono/DMMono-LightItalic.ttf").as_slice(),
+        include_bytes!("../assets/fonts/dm-mono/DMMono-Regular.ttf").as_slice(),
+        include_bytes!("../assets/fonts/dm-mono/DMMono-Italic.ttf").as_slice(),
+        include_bytes!("../assets/fonts/dm-mono/DMMono-Medium.ttf").as_slice(),
+        include_bytes!("../assets/fonts/dm-mono/DMMono-MediumItalic.ttf").as_slice(),
+        include_bytes!("../assets/fonts/system24/asciid.ttf").as_slice(),
+    ]
+    .into_iter()
+    .map(Cow::Borrowed)
+    .collect()
+}
 
 /// Faces registered so far and their on-disk bytes (mapped by DirectWrite on Windows).
 static LOADED_FACES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -248,6 +265,13 @@ mod tests {
         assert_eq!(CORE_FACES.len(), 4);
         assert_eq!(DEFERRED_FACES.len(), 10);
         assert_eq!(seen.len(), 14);
+    }
+
+    #[test]
+    fn system24_faces_are_embedded_and_nonempty() {
+        let faces = system24_fonts();
+        assert_eq!(faces.len(), 7);
+        assert!(faces.iter().all(|face| face.len() > 1_000));
     }
 
     #[test]
