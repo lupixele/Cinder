@@ -212,7 +212,7 @@ enum Command {
     Speed(f32),
     Volume(f32),
     Muted(bool),
-    Stop,
+    Stop(Option<String>),
 }
 
 pub struct Engine {
@@ -306,7 +306,13 @@ impl Engine {
 
     /// Unloads the message.
     pub fn stop(&self) {
-        let _ = self.commands.send(Command::Stop);
+        let _ = self.commands.send(Command::Stop(None));
+    }
+
+    /// Drop a closed editor's audio even if its play command is still queued.
+    /// Checking the key on the worker keeps newer playback untouched.
+    pub fn stop_if_current(&self, key: String) {
+        let _ = self.commands.send(Command::Stop(Some(key)));
     }
 
     pub fn status(&self) -> Status {
@@ -651,7 +657,10 @@ impl Worker {
             }
             Command::Volume(volume) => self.volume = volume.clamp(0., 1.),
             Command::Muted(muted) => self.muted = muted,
-            Command::Stop => {
+            Command::Stop(owner) => {
+                if owner.is_some() && owner != self.key {
+                    return;
+                }
                 self.playing = false;
                 self.clip = None;
                 self.key = None;
@@ -981,6 +990,32 @@ impl Feed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unloading_an_editor_frees_its_samples_but_not_a_newer_message() {
+        let mut worker = Worker::new(true, Arc::new(Mutex::new(Status::default())));
+        let clip = Arc::new(Clip::from_samples(vec![0.25; 480]));
+        let weak = Arc::downgrade(&clip);
+        worker.apply(Command::Play {
+            key: "editor".into(),
+            clip,
+            from: 0.,
+            seq: 1,
+        });
+        worker.apply(Command::Pause);
+        assert!(weak.upgrade().is_some());
+        worker.apply(Command::Stop(Some("editor".into())));
+        assert!(weak.upgrade().is_none());
+        worker.apply(Command::Play {
+            key: "message".into(),
+            clip: Arc::new(Clip::from_samples(vec![0.; 480])),
+            from: 0.,
+            seq: 2,
+        });
+        worker.apply(Command::Stop(Some("editor".into())));
+        assert!(worker.playing);
+        assert_eq!(worker.key.as_deref(), Some("message"));
+    }
 
     /// The worker waits for commands without waking while nothing plays and no speaker is held, renders every
     /// [`TICK`] while a message plays, and wakes once to let a held speaker go.

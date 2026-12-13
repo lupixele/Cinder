@@ -742,6 +742,10 @@ impl Root {
                             div()
                                 .id("channel-browser-link-label")
                                 .flex_1()
+                                .min_w(px(0.))
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
                                 .text_size(px(16.))
                                 .line_height(px(24.))
                                 .font_weight(FontWeight(500.))
@@ -762,6 +766,7 @@ impl Root {
                             |row| {
                                 row.child(
                                     div()
+                                        .flex_none()
                                         .h(px(16.))
                                         .px(px(8.))
                                         .rounded(px(8.))

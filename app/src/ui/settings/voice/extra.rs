@@ -1046,6 +1046,7 @@ impl Root {
         if matches!(self.voice.extra.dialog, Some(Dialog::PreviewCamera)) {
             self.camera_test_stop(cx);
             self.voice.camera.open = false;
+            self.voice_sync_select_flag();
             // Closed without its button: the background it previewed is dropped.
             self.video_background_drop_pending(cx);
         }

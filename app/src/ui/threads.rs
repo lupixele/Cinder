@@ -447,6 +447,7 @@ impl Root {
                 let guild = self.guild;
                 let mentions = self.stores.read_states.mentions(id);
                 let unread = !thread.is_muted(now) && self.stores.is_unread(id);
+                let slide = super::theme_interactions::slide(super::theme_interactions::Row::Thread, id);
                 div()
                     .id(SharedString::from(format!("thread-row-{id}")))
                     .on_mouse_up(
@@ -463,18 +464,8 @@ impl Root {
                     .relative()
                     .w(px(row_width))
                     .h(px(34.))
-                    .when(unread && !selected, |this| {
-                        this.child(
-                            div()
-                                .absolute()
-                                .left(px(1.))
-                                .top(px(13.))
-                                .w(px(4.))
-                                .h(px(8.))
-                                .rounded_r(px(4.))
-                                .bg(color("--interactive-text-active")),
-                        )
-                    })
+                    .children(slide.probe())
+                    .when(unread && !selected, |this| this.child(slide.unread_dot()))
                     // `spineBorder_reDhww`: one 2px rule down the whole list, ending 24px above the last row's bottom, in
                     // `--spine-default` like the branch (`spine_reDhww`). The token is opaque, so the two can overlap.
                     .child(
@@ -500,7 +491,7 @@ impl Root {
                         ),
                     )
                     .child(
-                        div().ml(px(36.)).py(px(1.)).child(
+                        div().ml(px(36. + slide.offset)).py(px(1.)).child(
                             div()
                                 .h(px(32.))
                                 .px(px(8.))

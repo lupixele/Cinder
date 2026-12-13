@@ -7,7 +7,7 @@
 //! The native module's own ring is not in the bundle (plan section 4); this one meets the observable contract: the
 //! buffer holds `clipsLength` of the stream, a save cuts the newest window of that length.
 use std::collections::VecDeque;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 /// Milliseconds on the steady clock the buffer and the metadata timeline use (the media engine's
@@ -31,8 +31,8 @@ pub struct VideoFrame {
     /// 90 kHz ticks since the first unit, with the encoder's 32-bit wrap undone.
     pub pts: u64,
     pub keyframe: bool,
-    /// Annex B, as the encoder made it.
-    pub data: Vec<u8>,
+    /// MP4-ready sample. A save retains the same allocation while the ring continues rolling.
+    pub data: Arc<[u8]>,
     /// The parameter sets this unit carries, if it carries both.
     pub params: Option<ParameterSets>,
 }
@@ -73,7 +73,13 @@ impl VideoRing {
     }
 
     /// Adds an access unit. `timestamp` is the encoder's 90 kHz value (it wraps like an RTP timestamp).
-    pub fn push(&mut self, arrival_ms: u64, timestamp: u32, keyframe: bool, data: Vec<u8>) {
+    pub fn push(
+        &mut self,
+        arrival_ms: u64,
+        timestamp: u32,
+        keyframe: bool,
+        data: impl AsRef<[u8]>,
+    ) {
         let delta = match self.last_timestamp {
             // A step backwards (more than half the range) is a reordering or a restart: it adds nothing.
             Some(last) => {
@@ -84,7 +90,15 @@ impl VideoRing {
         };
         self.last_timestamp = Some(timestamp);
         self.pts += u64::from(delta);
-        let params = parameter_sets(&data);
+        let data = data.as_ref();
+        let (mut sps, mut pps) = (None, None);
+        let nals = dc_media::h264::nals(data).inspect(|&nal| match nal[0] & 31 {
+            dc_media::h264::NAL_SPS => sps = Some(nal.to_vec()),
+            dc_media::h264::NAL_PPS => pps = Some(nal.to_vec()),
+            _ => {}
+        });
+        let data = crate::mp4::pack_nals(data.len(), nals);
+        let params = sps.zip(pps);
         if let Some(found) = &params {
             self.last_params = Some(found.clone());
         }
@@ -103,10 +117,15 @@ impl VideoRing {
     /// from the front, never the newest one.
     pub fn evict(&mut self, now_ms: u64, length_ms: u64, max_bytes: usize) {
         let cutoff = now_ms.saturating_sub(length_ms);
+        // Arrival times follow the capture clock. In steady state the next
+        // eligible keyframe is near the front, even with a two-minute ring.
         let keep_from = self
             .frames
             .iter()
-            .rposition(|frame| frame.keyframe && frame.arrival_ms <= cutoff)
+            .take_while(|frame| frame.arrival_ms <= cutoff)
+            .enumerate()
+            .filter_map(|(i, frame)| frame.keyframe.then_some(i))
+            .last()
             .unwrap_or(0);
         self.drop_front(keep_from);
         while self.bytes > max_bytes {
@@ -161,19 +180,6 @@ impl VideoRing {
     }
 }
 
-/// The SPS and PPS of an access unit, when it holds both.
-pub fn parameter_sets(data: &[u8]) -> Option<ParameterSets> {
-    let (mut sps, mut pps) = (None, None);
-    for nal in dc_media::h264::nals(data) {
-        match nal[0] & 31 {
-            dc_media::h264::NAL_SPS => sps = Some(nal.to_vec()),
-            dc_media::h264::NAL_PPS => pps = Some(nal.to_vec()),
-            _ => {}
-        }
-    }
-    Some((sps?, pps?))
-}
-
 /// One Opus packet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AudioPacket {
@@ -222,11 +228,10 @@ impl AudioRing {
     }
 
     /// The packets that start inside `[start_ms, end_ms]`.
-    pub fn cut(&self, start_ms: u64, end_ms: u64) -> Vec<AudioPacket> {
+    pub fn cut(&self, start_ms: u64, end_ms: u64) -> Vec<&AudioPacket> {
         self.packets
             .iter()
             .filter(|packet| packet.start_ms + PACKET_MS > start_ms && packet.start_ms <= end_ms)
-            .cloned()
             .collect()
     }
 }
@@ -259,6 +264,29 @@ mod tests {
             );
         }
         ring
+    }
+
+    #[test]
+    fn packing_mixed_start_codes_retains_payloads_and_tracks_parameter_changes() {
+        let mut ring = VideoRing::default();
+        ring.push(
+            0,
+            0,
+            true,
+            [
+                0, 0, 0, 1, 9, 0x10, 0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 2, 0, 0, 0, 1, 0x06, 3, 0, 0,
+                1, 0x65, 4, 5,
+            ],
+        );
+        let unit = ring.cut(0, 100).unwrap()[0];
+        assert_eq!(unit.params, Some((vec![0x67, 1], vec![0x68, 2])));
+        assert_eq!(&*unit.data, &[0, 0, 0, 2, 6, 3, 0, 0, 0, 3, 0x65, 4, 5]);
+        assert_eq!(
+            crate::preview::annex_b(&[0x67, 1], &[0x68, 2], true, &unit.data),
+            [
+                0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2, 0, 0, 0, 1, 6, 3, 0, 0, 0, 1, 0x65, 4, 5
+            ]
+        );
     }
 
     #[test]

@@ -43,7 +43,28 @@ pub(super) fn layout() -> ThemeLayout {
         border_color: Some(0x6f6f6f33),
         background: Some(0x141414ff),
         rail_full_height: true,
+        shell: dc_themes::layout::ThemeShell {
+            divider_thickness: Some(DIVIDER_THICKNESS),
+            separate_input: true,
+            ..Default::default()
+        },
     }
+}
+
+/// Maps `origin/main`'s floating-panel frame IDs to System24's panel caption labels.
+pub(super) fn panel_label_for(id: &str) -> Option<gpui::Div> {
+    let label = match id {
+        "panel-frame-rail" => "nav",
+        "panel-frame-channels" => "channels",
+        "panel-frame-header" => "channel",
+        "panel-frame-messages" => "chat",
+        "panel-frame-members" => "members",
+        "panel-frame-friends" => "friends",
+        "panel-frame-list" => "list",
+        "panel-frame-activity" => "activity",
+        _ => return None,
+    };
+    Some(panel_label(label))
 }
 
 /// The CSS pseudo-element panel caption as a real GPUI element.

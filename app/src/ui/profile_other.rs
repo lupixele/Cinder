@@ -344,17 +344,7 @@ impl Root {
     /// `p.p({userId, content, openChannel: true})`: the message in their DM (made first when there is none), the DM
     /// opened, the popout closed.
     fn message_from_popout(&mut self, user: Id, content: String, cx: &mut Context<Self>) {
-        let existing = self
-            .stores
-            .private_channels
-            .iter()
-            .find(|channel| channel.recipients == [user])
-            .map(|channel| channel.id);
-        self.send_link_to_dm(user, content);
-        match existing {
-            Some(channel) => self.select_home(Some(channel)),
-            None => self.open_dm_after_send = true,
-        }
+        self.send_person_dm(user, content, true);
         self.profile = None;
         cx.notify();
     }

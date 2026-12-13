@@ -2069,7 +2069,7 @@ impl Render for RtcDebugWindow {
                 &video_streams,
             )
         });
-        let tips = root_entity.read(cx).tip_layer_in(Some(id));
+        let tips = root_entity.read(cx).tip_layer_in(id, false);
 
         div()
             .id("rtc-debug-window")

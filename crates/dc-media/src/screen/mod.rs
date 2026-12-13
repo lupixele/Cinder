@@ -22,6 +22,8 @@ mod capture;
 #[cfg(target_os = "linux")]
 #[path = "capture_linux.rs"]
 mod capture;
+#[cfg(target_os = "linux")]
+pub use capture::{StreamPick, claim_pick};
 #[cfg(windows)]
 mod duplication;
 #[cfg(windows)]
@@ -137,7 +139,15 @@ pub fn pick(_window: bool, _cancel: &std::sync::atomic::AtomicBool) -> Result<So
     Err(Error::Unsupported("the desktop's screen picker"))
 }
 
-/// Lets go of the last [`pick`]: the desktop's sharing ends once no share reads it.
+/// Drops a cancelled preview only if it still belongs to this picker.
+pub fn discard_pick(source: SourceId) {
+    #[cfg(target_os = "linux")]
+    capture::discard_pick(source);
+    #[cfg(not(target_os = "linux"))]
+    let _ = source;
+}
+
+/// Lets go of the last unclaimed [`pick`]. Running streams release their own selection.
 pub fn forget_pick() {
     #[cfg(target_os = "linux")]
     capture::forget_pick();
@@ -213,6 +223,9 @@ impl Worker {
     }
     pub fn finished(&self) -> bool {
         true
+    }
+    pub fn source_closed(&self) -> bool {
+        false
     }
     pub fn error(&self) -> Option<String> {
         None

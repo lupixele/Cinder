@@ -2480,7 +2480,7 @@ impl Root {
             self.profile_effect_layer(
                 "dm-profile",
                 sku,
-                super::profile_effects::Surface::profile(width, hovering),
+                super::profile_effects::Surface::dm_profile(width, hovering, user),
                 window,
                 cx,
             )

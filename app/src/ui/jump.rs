@@ -989,32 +989,33 @@ impl Root {
         let key = motion::key(&("flash", flash.channel, flash.message, flash.sequence));
         let css = if on { FADE_IN } else { FADE_OUT };
         let level = motion::value_from(key, 0., if on { 1. } else { 0. }, css);
-        let mut tint = color("--message-highlight-background-default");
+        let tint = super::message_background("--message-highlight-background-default");
         let pulse = if motion::reduced() {
             None
         } else {
             pulse_opacity(elapsed)
         };
         let overlay = pulse.unwrap_or(level);
-        tint.a *= level;
-        let mut edge = color("--message-highlight-background-default");
-        edge.a *= overlay;
         let mut brand = color("--text-brand");
         brand.a *= overlay;
+        let thickness = super::theme_layout().and_then(|layout| layout.shell.divider_thickness);
         vec![
             div()
                 .absolute()
                 .inset_0()
                 .rounded_r(px(4.))
-                .bg(tint)
+                .bg(tint.opacity(level))
                 .into_any_element(),
             div()
                 .absolute()
                 .inset_0()
                 .rounded_r(px(4.))
-                .border_l(px(super::system24::DIVIDER_THICKNESS))
-                .border_color(brand)
-                .bg(edge)
+                .when(thickness.is_none(), |bar| {
+                    bar.border_l(px(super::theme_layout().map_or(2., |_| super::system24::DIVIDER_THICKNESS)))
+                        .border_color(brand)
+                })
+                .bg(tint.opacity(overlay))
+                .children(thickness.map(|width| super::message_edge(brand, Some(width))))
                 .into_any_element(),
         ]
     }

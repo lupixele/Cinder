@@ -59,6 +59,29 @@ thread_local! {
     static HOME_DM_ROWS: std::cell::RefCell<Vec<Id>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+const HOME_LINK_HEIGHT: f32 = 40.;
+
+/// Optional rows before pinned and ordinary DMs. Painting, keyboard navigation
+/// and MessagePeek must agree on which rows take space.
+#[derive(Clone, Copy, Default)]
+pub(super) struct HomeLinks {
+    pub requests: bool,
+    pub shop: bool,
+    pub family_center: bool,
+    pub quests: bool,
+}
+
+impl HomeLinks {
+    pub(super) fn height(self) -> f32 {
+        let optional = [self.requests, self.shop, self.family_center, self.quests]
+            .into_iter()
+            .filter(|&shown| shown)
+            .count();
+        // Friends and Nitro are always present.
+        (2 + optional) as f32 * HOME_LINK_HEIGHT
+    }
+}
+
 /// The scroll handle of the home sidebar's list, shared with the code that asks which DM rows are in view.
 pub(super) fn home_sidebar_scroll() -> gpui::ScrollHandle {
     HOME_SIDEBAR_SCROLL.with(Clone::clone)
@@ -212,9 +235,11 @@ impl Root {
         self.selection.borrow_mut().clear_all();
         self.note_activity();
         self.unread_from = None;
+        self.keys.pending_live_read = None;
         self.clear_navigation_overlays();
         if let Some(channel) = channel {
             self.remember_channel(channel);
+            self.overlay_channel_selected(channel);
         }
         if let Some(channel) = channel {
             // `CHANNEL_SELECT` of module 528607: "Leave group?" for a group with blocked or ignored people.
@@ -297,8 +322,29 @@ impl Root {
         let requests = self.home_badge_count();
         // Hovered, the tile takes the selected colors and a 20px pill, as the rail's guild tiles do.
         let row_key = "home";
+        // `nd` (module 396655): the chosen in-app icon instead of Clyde, once it is not the default one.
         // System24's `custom-dms-icon: off` keeps Discord's centered home glyph instead of app artwork.
-        let app_icon = super::theme_layout()
+        let layout = super::theme_layout();
+        let shell = layout.map(|layout| layout.shell).unwrap_or_default();
+        let active = selected || motion::hovered(motion::rail::hover_key(row_key));
+        let tint = if active {
+            shell.home_selected
+        } else {
+            shell.home_color
+        }
+        .map(|packed| super::with_saturation(gpui::rgba(packed)));
+        let (background, tile_image) =
+            match layout.and_then(|_| crate::themes::home_background(super::theme())) {
+                Some(crate::themes::HomeBackground::Solid(packed)) => {
+                    (super::with_saturation(gpui::rgba(packed)), None)
+                }
+                Some(crate::themes::HomeBackground::Image(image)) => (gpui::rgba(0), Some(image)),
+                None => (
+                    motion::rail::tile_background(row_key, selected, "--background-mod-subtle"),
+                    None,
+                ),
+            };
+        let app_icon = layout
             .is_none()
             .then(|| self.rail_app_icon())
             .flatten();
@@ -313,6 +359,23 @@ impl Root {
                 .flex_none()
                 .into_any_element()
             }
+            None if shell.home_icon == dc_themes::layout::HomeIcon::Hidden
+                || (shell.home_icon == dc_themes::layout::HomeIcon::ImageOnly
+                    && tile_image.is_some()) =>
+            {
+                div().into_any_element()
+            }
+            None if shell.home_icon == dc_themes::layout::HomeIcon::Moon => {
+                let tint =
+                    tint.unwrap_or_else(|| color(if active { "--white" } else { "--icon-subtle" }));
+                let scale = if active { 0.8 } else { 1. };
+                svg()
+                    .path("icons/theme_editor_moon.svg")
+                    .size(px(shell.home_size.unwrap_or(23.4) * scale))
+                    .flex_none()
+                    .text_color(tint)
+                    .into_any_element()
+            }
             None => svg()
                 .path(if super::theme_layout().is_some() {
                     "icons/home.svg"
@@ -321,7 +384,9 @@ impl Root {
                 })
                 .size(px(24.))
                 .flex_none()
-                .text_color(motion::rail::tile_foreground(row_key, selected))
+                .text_color(
+                    tint.unwrap_or_else(|| motion::rail::tile_foreground(row_key, selected)),
+                )
                 .into_any_element(),
         };
         let glyph: AnyElement = if self.home_typing_active() {
@@ -352,11 +417,16 @@ impl Root {
                     )
                     .size(px(40.))
                     .rounded(px(12.))
-                    .bg(motion::rail::tile_background(
-                        row_key,
-                        selected,
-                        "--background-mod-subtle",
-                    ))
+                    .relative()
+                    .bg(background)
+                    .children(tile_image.map(|image| {
+                        img(image)
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size(px(40.))
+                            .rounded(px(12.))
+                    }))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -402,7 +472,7 @@ impl Root {
         div()
             .id(id)
             .flex_none()
-            .h(px(40.))
+            .h(px(HOME_LINK_HEIGHT))
             .pt(px(1.))
             .pl(px(9.))
             .child(
@@ -525,6 +595,7 @@ impl Root {
                 .stores
                 .typing_users(id, std::time::Instant::now())
                 .contains(&recipient.id);
+        let slide = super::theme_interactions::slide(super::theme_interactions::Row::Dm, id);
         let group = SharedString::from(format!("dm-row-{id}"));
         // `Pinned` (flag 2048 of the "@me" channel override, `xl` of module 816662).
         let pinned = self.stores.guild_settings.channel(0, id).flags & 2048 != 0;
@@ -586,6 +657,7 @@ impl Root {
                 .flex_none()
                 .relative()
                 .h(px(44.))
+                .children(slide.probe())
                 .pt(px(1.))
                 .pl(px(9.))
                 .cursor_pointer()
@@ -607,7 +679,7 @@ impl Root {
                         .children(peek_time)
                         .h(px(42.))
                         .w(px(self.sidebar_row_width()))
-                        .pl(px(8.))
+                        .pl(px(8. + slide.offset))
                         .pr(px(8.))
                         .rounded(px(8.))
                         .flex()
@@ -942,7 +1014,20 @@ impl Root {
         cx.notify();
     }
 
+    pub(super) fn home_links(&self) -> HomeLinks {
+        use super::plugin_hooks::{declutter, questify};
+
+        HomeLinks {
+            requests: self.stores.message_requests_entry_visible(),
+            shop: !declutter::hides_home_link("shop"),
+            family_center: self.family_center_row_shown()
+                && !declutter::hides_home_link("family-center"),
+            quests: !declutter::hides_home_link("quests") && !questify::hides_home_quests_tab(),
+        }
+    }
+
     pub(super) fn home_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let links = self.home_links();
         let shop_selected = self.shop_active();
         let quests_selected = self.quests_active();
         let requests_selected = self.message_requests_active();
@@ -1094,7 +1179,7 @@ impl Root {
                                 )),
                             )
                             // 596339 `Iy` sits after Friends; 309199 `SM`: it shows while the requests or the spam list is not empty.
-                            .children(self.stores.message_requests_entry_visible().then(|| {
+                            .children(links.requests.then(|| {
                                 self.home_link(
                                     "message-requests",
                                     "message_requests_envelope",
@@ -1271,88 +1356,72 @@ impl Root {
                                     None => row,
                                 }
                             })
-                            .children(
-                                (!super::plugin_hooks::declutter::hides_home_link("shop")).then(
-                                    || {
-                                        self.home_link(
-                                            "shop",
-                                            "home_shop",
-                                            dc_intl::tr("Shop"),
-                                            shop_selected,
-                                        )
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(|this, _, _, cx| this.open_shop(cx)))
-                                        .relative()
-                                        // `fN` of module 596339: the marketing's badge, until the Shop is
-                                        // selected or its version is dismissed (module 352373).
-                                        .when_some(
-                                            self.shop_button_badge(),
-                                            |row, label| {
-                                                row.child(
-                                                    div()
-                                                        .parity("shop-new-badge")
-                                                        .absolute()
-                                                        // The inset row's 16px end padding, plus its 8px outer gap.
-                                                        .right(px(24.))
-                                                        .top(px(12.))
-                                                        .h(px(16.))
-                                                        .px(px(8.))
-                                                        .rounded(px(8.))
-                                                        .bg(color("--badge-expressive-background"))
-                                                        .flex()
-                                                        .items_center()
-                                                        .text_size(px(12.))
-                                                        .line_height(px(16.))
-                                                        .font_weight(FontWeight(600.))
-                                                        .text_color(color(
-                                                            "--badge-expressive-text",
-                                                        ))
-                                                        .child(label),
-                                                )
-                                            },
+                            .children(links.shop.then(|| {
+                                self.home_link(
+                                    "shop",
+                                    "home_shop",
+                                    dc_intl::tr("Shop"),
+                                    shop_selected,
+                                )
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| this.open_shop(cx)))
+                                .relative()
+                                // `fN` of module 596339: the marketing's badge, until the Shop is
+                                // selected or its version is dismissed (module 352373).
+                                .when_some(
+                                    self.shop_button_badge(),
+                                    |row, label| {
+                                        row.child(
+                                            div()
+                                                .parity("shop-new-badge")
+                                                .absolute()
+                                                // The inset row's 16px end padding, plus its 8px outer gap.
+                                                .right(px(24.))
+                                                .top(px(12.))
+                                                .h(px(16.))
+                                                .px(px(8.))
+                                                .rounded(px(8.))
+                                                .bg(color("--badge-expressive-background"))
+                                                .flex()
+                                                .items_center()
+                                                .text_size(px(12.))
+                                                .line_height(px(16.))
+                                                .font_weight(FontWeight(600.))
+                                                .text_color(color("--badge-expressive-text"))
+                                                .child(label),
                                         )
                                     },
-                                ),
-                            )
+                                )
+                            }))
                             // `ID` of module 596339 after the Shop (`shouldShowFamilyCenterRow`); its close button opens module 371158.
                             // GAP: the row opens the Family Center panel of User Settings, not the `/family-center` page (`lU` of
                             // module 890623), which is not built.
-                            .children(
-                                (self.family_center_row_shown()
-                                    && !super::plugin_hooks::declutter::hides_home_link(
-                                        "family-center",
-                                    ))
-                                .then(|| {
-                                    self.home_link(
-                                        "family-center",
-                                        "roles_group",
-                                        dc_intl::t("Rkdixs"),
-                                        false,
-                                    )
-                                    .group("family-center-row")
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.open_family_center_panel(cx)
-                                    }))
-                                    .child(div().absolute().right(px(8.)).top(px(11.)).child(
-                                        self.family_center_close_button("family-center-row", cx),
-                                    ))
-                                    .relative()
-                                }),
-                            )
-                            .children(
-                                (!super::plugin_hooks::declutter::hides_home_link("quests")
-                                    && !super::plugin_hooks::questify::hides_home_quests_tab())
-                                .then(|| {
-                                    self.home_link(
-                                        "quests",
-                                        "home_quests",
-                                        dc_intl::tr("Quests"),
-                                        quests_selected,
-                                    )
-                                    .on_click(cx.listener(|this, _, _, cx| this.open_quests(cx)))
-                                }),
-                            )
+                            .children(links.family_center.then(|| {
+                                self.home_link(
+                                    "family-center",
+                                    "roles_group",
+                                    dc_intl::t("Rkdixs"),
+                                    false,
+                                )
+                                .group("family-center-row")
+                                .cursor_pointer()
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.open_family_center_panel(cx)),
+                                )
+                                .child(div().absolute().right(px(8.)).top(px(11.)).child(
+                                    self.family_center_close_button("family-center-row", cx),
+                                ))
+                                .relative()
+                            }))
+                            .children(links.quests.then(|| {
+                                self.home_link(
+                                    "quests",
+                                    "home_quests",
+                                    dc_intl::tr("Quests"),
+                                    quests_selected,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| this.open_quests(cx)))
+                            }))
                             .child(
                                 div()
                                     .flex_none()
@@ -1504,7 +1573,7 @@ impl Root {
         let wide = f32::from(window.viewport_size().width) > 1200.;
         let layout = super::theme_layout();
         let header = match layout {
-            Some(layout) => super::theme_panel(layout, self.friends_header(cx), Some("friends"))
+            Some(layout) => super::theme_panel("panel-frame-friends", layout, self.friends_header(cx))
                 .flex_none()
                 .flex()
                 .flex_col()
@@ -1521,7 +1590,7 @@ impl Root {
             .flex_col()
             .child(people);
         let list_panel = match layout {
-            Some(layout) => super::theme_panel(layout, people_column, Some("list"))
+            Some(layout) => super::theme_panel("panel-frame-list", layout, people_column)
                 .flex_1()
                 .min_w(px(0.))
                 .h_full()
@@ -1540,7 +1609,7 @@ impl Root {
                     .flex_row()
                     .child(div().flex_none().w(px(layout.gap)).h_full())
                     .child(
-                        super::theme_panel(layout, col, Some("activity"))
+                        super::theme_panel("panel-frame-activity", layout, col)
                             .flex_none()
                             .h_full()
                             .flex()

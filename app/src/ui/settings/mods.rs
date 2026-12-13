@@ -467,7 +467,7 @@ impl Root {
             .iter()
             .filter(|(id, entry)| plugins::def(id).is_none() && entry.enabled == Some(true))
             .count();
-        let master = render::plain_switch(
+        let master = render::plugin_switch(
             "mods-master".into(),
             state.master,
             |this, on| {
@@ -1265,7 +1265,7 @@ impl Root {
                 )),
             cx,
         );
-        let toggle = render::plain_switch(
+        let toggle = render::plugin_switch(
             SharedString::from(format!("plugin-switch-{id}")),
             enabled,
             move |this, on| {
@@ -1417,7 +1417,7 @@ impl Root {
             Kind::Switch { .. } => row(
                 setting.label,
                 setting.description,
-                render::plain_switch(
+                render::plugin_switch(
                     SharedString::from(format!("plugin-setting-{id}-{key}")),
                     value.as_bool().unwrap_or(false),
                     move |this, on| {
@@ -1853,7 +1853,7 @@ impl Root {
                         card = card.child(row(
                             field.label,
                             field.description,
-                            render::plain_switch(
+                            render::plugin_switch(
                                 SharedString::from(format!(
                                     "plugin-list-switch-{id}-{key}-{row_index}-{field_key}"
                                 )),

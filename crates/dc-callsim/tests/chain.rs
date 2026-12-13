@@ -66,6 +66,27 @@ fn a_stream_flows_end_to_end_and_survives_feedback_changes() {
         name == "VOICE_STATE_UPDATE" && data["user_id"] == "2002" && data["self_stream"] == true
     }));
 
+    // A live source change keeps the viewer connected. Verify both the RTP
+    // clock on the wire and the replacement pictures at the receiving end.
+    let before = sim.conn_report("b", true).unwrap();
+    assert_eq!(before.video_timestamp_rewinds, Some(0));
+    for (width, height, fps) in [(384, 216, 60), (320, 180, 30)] {
+        // The last choice must win even if an intermediate source is opening or closing.
+        assert!(sim.peer_stream_reconfigure("b", 480, 270, 30));
+        assert!(sim.peer_stream_reconfigure("b", width, height, fps));
+        wait(
+            "viewer draws the new source",
+            Duration::from_secs(10),
+            || {
+                sim.peer_summary("a", "b", "stream", Duration::from_secs(10))
+                    .is_some_and(|summary| summary.size == (width, height))
+            },
+        );
+        let after = sim.conn_report("b", true).unwrap();
+        assert_eq!(after.audio_ssrc, before.audio_ssrc);
+        assert_eq!(after.video_timestamp_rewinds, Some(0));
+    }
+
     // (b) a goes live, b watches; then the server stops all feedback and the stream keeps flowing.
     sim.peer_stream_start("a", 320, 180, 30, dc_media::sim::Content::Static);
     std::thread::sleep(Duration::from_millis(300));

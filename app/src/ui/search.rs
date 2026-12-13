@@ -790,6 +790,10 @@ impl Root {
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))
+                            .when_some(
+                                super::theme_interactions::Popup::Suggestions.surface(),
+                                |panel, surface| surface.paint(panel),
+                            )
                             .shadow(vec![super::shadow_high()])
                             .on_mouse_down_out(cx.listener(
                                 |this, event: &gpui::MouseDownEvent, window, cx| {
@@ -927,20 +931,40 @@ impl Root {
             .into_any_element()
     }
 
-    fn search_result(
+    fn search_system_line(&self, message: &Message, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if super::dm::is_system(message) {
+            Some(self.system_message(message, cx))
+        } else if super::automod_alert::is_raid_card(message) {
+            Some(self.automod_raid_line(message, cx))
+        } else if dc_state::message_kinds::presentation(message)
+            == dc_state::message_kinds::Presentation::System
+        {
+            self.kind_line(message, cx)
+        } else {
+            None
+        }
+    }
+
+    fn search_result_body(
         &self,
         message: &Message,
         card_index: usize,
         words: &[String],
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // SearchResult (36544) uses the ordinary message component (636922),
+        // including the system content from 117096. A join has no message text.
+        if let Some(line) = self.search_system_line(message, cx) {
+            return div()
+                .min_h(px(48.))
+                .py(px(8.))
+                .child(line)
+                .into_any_element();
+        }
         let avatar = self
             .images
             .get(&self.guild_avatar_source(&message.author).0)
             .cloned();
-        let target = message.clone();
-        let menu_target = message.clone();
-        let group = SharedString::from(format!("search-card-{}", message.id));
         let avatar_trigger = self.message_author_trigger(
             format!("search-avatar-{}", message.id),
             message,
@@ -963,10 +987,16 @@ impl Root {
             cx,
         );
         let prev_media_width = self.media_width_override.replace(Some(295.));
-        let prev_block_offset = self.block_offset_override.replace(
-            crate::inline::scoped_block_offset(crate::inline::SEARCH_BLOCK_OFFSET, card_index),
+        let prev_block_offset =
+            self.block_offset_override
+                .replace(crate::inline::scoped_block_offset(
+                    crate::inline::SEARCH_BLOCK_OFFSET,
+                    card_index,
+                ));
+        let prev_words = std::mem::replace(
+            &mut *self.search_highlight_words.borrow_mut(),
+            words.to_vec(),
         );
-        let prev_words = std::mem::replace(&mut *self.search_highlight_words.borrow_mut(), words.to_vec());
         let body = (!message.content.is_empty() && !self.hides_inline_media_content(message))
             .then(|| self.content_in(message, cx));
         let forwarded = self.forwarded_block(message, cx);
@@ -974,6 +1004,55 @@ impl Root {
         *self.search_highlight_words.borrow_mut() = prev_words;
         self.block_offset_override.set(prev_block_offset);
         self.media_width_override.set(prev_media_width);
+        div()
+            .relative()
+            // Empty text and unsupported media must still fit the full 40px avatar.
+            .min_h(px(58.))
+            .py(px(8.))
+            .pl(px(72.))
+            .pr(px(16.))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(16.))
+                    .top(px(10.))
+                    .size(px(40.))
+                    .child(avatar_trigger),
+            )
+            .child(
+                div()
+                    .h(px(22.))
+                    .flex()
+                    .items_center()
+                    .child(author_trigger)
+                    .child(
+                        div()
+                            .ml(px(4.))
+                            .text_size(px(12.))
+                            .font_weight(FontWeight(500.))
+                            .text_color(color("--text-muted"))
+                            .child(super::header_time(
+                                message.local_time(),
+                                chrono::Local::now(),
+                            )),
+                    ),
+            )
+            .children(body)
+            .children(forwarded)
+            .children(accessories)
+            .into_any_element()
+    }
+
+    fn search_result(
+        &self,
+        message: &Message,
+        card_index: usize,
+        words: &[String],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let target = message.clone();
+        let menu_target = message.clone();
+        let group = SharedString::from(format!("search-card-{}", message.id));
         div()
             .id(SharedString::from(format!("search-result-{}", message.id)))
             .group(group.clone())
@@ -1007,42 +1086,7 @@ impl Root {
             .bg(color("--background-surface-high"))
             .overflow_hidden()
             .hover(|style| style.bg(color("--background-surface-higher")))
-            .child(
-                div()
-                    .relative()
-                    .py(px(8.))
-                    .pl(px(72.))
-                    .pr(px(16.))
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(16.))
-                            .top(px(10.))
-                            .size(px(40.))
-                            .child(avatar_trigger),
-                    )
-                    .child(
-                        div()
-                            .h(px(22.))
-                            .flex()
-                            .items_center()
-                            .child(author_trigger)
-                            .child(
-                                div()
-                                    .ml(px(4.))
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight(500.))
-                                    .text_color(color("--text-muted"))
-                                    .child(super::header_time(
-                                        message.local_time(),
-                                        chrono::Local::now(),
-                                    )),
-                            ),
-                    )
-                    .children(body)
-                    .children(forwarded)
-                    .children(accessories),
-            )
+            .child(self.search_result_body(message, card_index, words, cx))
             // `button_36544`: Jump button, top right while hovered, matching Pinned Messages.
             .child(
                 div()
@@ -1832,6 +1876,48 @@ mod focus_tests {
             "the caret is at the end of the query"
         );
         assert!(!popout, "the search closes the filters popout");
+    }
+
+    #[gpui::test]
+    fn empty_join_results_use_the_system_line_and_source_permissions(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use serde_json::json;
+        let (root, _queue, cx) = root(cx);
+        root.update(cx, |root, cx| {
+            root.stores.dispatch("READY", &json!({
+                "user": {"id": "1", "username": "me"},
+                "guilds": [{
+                    "id": GUILD.to_string(), "properties": {"name": "Example", "owner_id": "2"},
+                    "roles": [{"id": GUILD.to_string(), "name": "@everyone", "permissions": "3072"}],
+                    "channels": [
+                        {"id":"51", "name":"general", "type":0},
+                        {"id":"52", "name":"welcome", "type":0,
+                         "permission_overwrites":[{"type":1, "id":"1", "allow":"0", "deny":"2048"}]}
+                    ]
+                }]
+            }));
+            root.guild = Some(GUILD);
+            root.channel = Some(51);
+            let mut join = dc_state::Message::from_value(&json!({
+                "id":"1581311190500000000", "channel_id":"52", "type":7,
+                "author":{"id":"40", "username":"new-member"},
+                "content":"", "timestamp":"2026-12-05T12:14:00Z"
+            })).unwrap();
+            assert!(root.search_system_line(&join, cx).is_some());
+            assert!(!root.welcome_cta_shown(&join), "the welcome channel is read-only");
+            root.channel = Some(52);
+            join.channel_id = 51;
+            assert!(root.welcome_cta_shown(&join), "the search result is writable");
+            assert!(root.search_system_line(&join, cx).is_some());
+            join.author.bot = true;
+            assert!(!root.welcome_cta_shown(&join));
+            assert!(root.search_system_line(&join, cx).is_some());
+            join.kind = dc_state::message_kinds::GUILD_BOOST;
+            assert!(root.search_system_line(&join, cx).is_some());
+            join.kind = 0;
+            assert!(root.search_system_line(&join, cx).is_none());
+        });
     }
 
     #[gpui::test]

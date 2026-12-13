@@ -122,6 +122,20 @@ impl Root {
         }
     }
 
+    /// A paste and Enter can both arrive before the next preview frame.
+    pub(super) fn finish_emoji_codes(&self, mut content: String) -> String {
+        if content.contains(':') {
+            let edits = raw_mentions(&content, |kind| match kind {
+                RawKind::Emoji(_) => self.resolve_raw(kind),
+                _ => None,
+            });
+            for (range, token) in edits.into_iter().rev() {
+                content.replace_range(range, &token);
+            }
+        }
+        content
+    }
+
     /// Module 224868 `p`: what a raw mention names, as its token.
     fn resolve_raw(&self, kind: &RawKind) -> Option<String> {
         match kind {
@@ -157,8 +171,7 @@ impl Root {
                     _ => None,
                 }
             }
-            // A custom emoji the user can use here by its name (`getDisambiguatedEmojiContext`).
-            RawKind::Emoji(name) => {
+            RawKind::Emoji(name) => crate::editor_atoms::resolve_emoji_code(name, || {
                 // FakeNitro's emoji bypass: another server's emoji is taken too, and `preSend` links it.
                 let premium = self
                     .account_premium()
@@ -177,7 +190,7 @@ impl Root {
                             emoji.animated,
                         )
                     })
-            }
+            }),
             // A channel of the server by its name, text channels first, then the other kinds, then its threads.
             RawKind::Channel(name) => {
                 let guild = self.current_guild()?;

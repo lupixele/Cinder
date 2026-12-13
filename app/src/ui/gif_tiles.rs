@@ -385,6 +385,15 @@ struct CachedLoop {
     shown: u64,
 }
 
+/// The view may reuse its last scene while a different region renders.
+/// That scene still references the old GPU tile until it takes the next
+/// frame. Keep one old frame and never advance past an unpainted one.
+#[derive(Default)]
+struct Presentation {
+    previous: Option<Arc<RenderImage>>,
+    pending: bool,
+}
+
 struct Tile {
     post: Option<Post>,
     image: Arc<gpui::Image>,
@@ -395,6 +404,8 @@ struct Tile {
     epoch: u64,
     /// Whether the code that draws it wants it to play (the setting, the pointer).
     wanted: bool,
+    /// A single presentation, regardless of the loop count in the file.
+    single_pass: Option<Presentation>,
     decoding: bool,
     failed: bool,
     poster: Option<Arc<RenderImage>>,
@@ -438,13 +449,20 @@ impl Tile {
         }
     }
 
+    fn stream_bytes(&self) -> usize {
+        (AHEAD + 2 + usize::from(self.single_pass.is_some())) * self.frame_bytes()
+    }
+
     /// The memory this tile holds or may hold: its poster, and while playing either its cached loop or stream window.
     fn bytes(&self) -> usize {
         let poster = usize::from(self.poster.is_some() || self.decoding) * self.frame_bytes();
         if let Some(cached) = &self.cached_loop {
             poster + cached.bytes
         } else if let Some(stream) = &self.stream {
-            poster + (AHEAD + 2) * self.frame_bytes() + stream.recorded_bytes
+            poster + self.stream_bytes() + stream.recorded_bytes
+        } else if self.single_pass.is_some() && self.frame.is_some() {
+            // A completed layer can hold its last frame until its authored end.
+            poster + self.frame_bytes()
         } else {
             poster
         }
@@ -579,6 +597,7 @@ impl Cache {
             generation: 0,
             epoch,
             wanted,
+            single_pass: None,
             decoding: false,
             failed: false,
             poster: None,
@@ -718,6 +737,12 @@ impl Cache {
         if let Some(cached) = tile.cached_loop.take() {
             for (_, frame) in cached.frames {
                 push_unique_retired(retired, frame);
+            }
+        }
+        if let Some(pass) = &mut tile.single_pass {
+            pass.pending = false;
+            if let Some(old) = pass.previous.take() {
+                push_unique_retired(retired, old);
             }
         }
         tile.ended = false;
@@ -909,6 +934,12 @@ impl Cache {
             }
             let play = should_play(true, focused, tile.wanted);
             if !play {
+                // Keep the bounded decoder and its last frame when an intro
+                // pauses on blur. Removing this tile still cancels the job.
+                if tile.single_pass.is_some() && !force_stop {
+                    tile.clock.playing = false;
+                    continue;
+                }
                 if !tile.wanted || force_stop {
                     if tile.is_playing() || tile.ended || tile.frame.is_some() {
                         used -= tile.bytes();
@@ -923,6 +954,12 @@ impl Cache {
                     used += tile.bytes();
                 }
                 tile.clock.playing = false;
+                continue;
+            }
+            if tile.single_pass.as_ref().is_some_and(|p| p.pending) {
+                tile.playing_now = true;
+                let wake = now + GRID;
+                work.deadline = Some(work.deadline.map_or(wake, |old| old.min(wake)));
                 continue;
             }
             if let Some(cached) = tile.cached_loop.as_mut() {
@@ -960,7 +997,7 @@ impl Cache {
                 continue;
             }
             if tile.stream.is_none() && !tile.ended {
-                let more = (AHEAD + 2) * tile.frame_bytes();
+                let more = tile.stream_bytes();
                 // Room for this tile to play comes before the posters kept off screen.
                 self.free_off_screen(&mut used, more + pending, &mut work.retired);
                 let tile = self.entries.get_mut(&key).expect("listed");
@@ -968,7 +1005,8 @@ impl Cache {
                     // No room: the poster stays until a tile leaves the screen.
                     continue;
                 }
-                let can_cache_loop = plays(tile.image.bytes()).is_none()
+                let can_cache_loop = tile.single_pass.is_none()
+                    && plays(tile.image.bytes()).is_none()
                     && frame_count(tile.image.bytes()).is_some_and(|n| {
                         n > 0
                             && n <= MAX_CACHED_LOOP_FRAMES
@@ -977,6 +1015,7 @@ impl Cache {
                 let (sender, frames) = sync_channel(AHEAD);
                 lost!(STREAMS);
                 spawn(StreamJob {
+                    single_pass: tile.single_pass.is_some(),
                     image: tile.image.clone(),
                     size: tile.size,
                     cover: tile.cover,
@@ -1049,6 +1088,10 @@ impl Cache {
                                 stream.recording = None;
                                 stream.recorded_bytes = 0;
                             }
+                        } else if let Some(pass) = &mut tile.single_pass {
+                            pass.previous = tile.frame.replace(img);
+                            pass.pending = true;
+                            break;
                         } else if let Some(old) = tile.frame.replace(img) {
                             work.retired.push(old);
                         }
@@ -1088,7 +1131,7 @@ impl Cache {
             if let Some(cached) = promoted {
                 // Dropping `tile.stream` closes the channel so the `gif-stream` decoder thread exits immediately.
                 tile.stream = None;
-                used = used.saturating_sub((AHEAD + 2) * tile.frame_bytes());
+                used = used.saturating_sub(tile.stream_bytes());
                 let more_than_one = cached.frames.len() > 1;
                 let wake = cached
                     .due
@@ -1120,7 +1163,18 @@ impl Cache {
                     }
                 }
                 tile.ended = true;
-                used = used.saturating_sub((AHEAD + 2) * tile.frame_bytes());
+                used = used.saturating_sub(tile.stream_bytes());
+                if tile.single_pass.is_some() && tile.frame.is_some() {
+                    used += tile.frame_bytes();
+                }
+                // A tick for another view can also consume End. Give the
+                // profile one last render to settle on its final appearance.
+                if let Some(pass) = &mut tile.single_pass {
+                    pass.pending = true;
+                    tile.playing_now = true;
+                    let wake = now + GRID;
+                    work.deadline = Some(work.deadline.map_or(wake, |old| old.min(wake)));
+                }
                 continue;
             }
             tile.playing_now = true;
@@ -1295,6 +1349,49 @@ impl Cache {
             && (tile.frame.is_some() || tile.poster.is_some())
     }
 
+    /// The surrounding card no longer draws this layer. Retire its last
+    /// texture on the next sweep even if the rest of the UI goes idle.
+    pub(super) fn finish_single_pass(&mut self, key: &str) {
+        self.seen.remove(key);
+        self.visible.remove(key);
+        if let Some(mut tile) = self.entries.remove(key) {
+            debug_assert!(tile.single_pass.is_some());
+            Self::stop(&mut tile, &mut self.retired);
+            self.retired.extend(tile.poster.take());
+        }
+    }
+
+    /// Preload a layer, then advance once from the poster. A profile keeps
+    /// the same key across resizes and focus changes. Keep using the size
+    /// chosen at the start of the pass so resizing cannot rewind playback.
+    pub(super) fn single_pass(
+        &mut self,
+        key: &str,
+        image: &Arc<gpui::Image>,
+        size: (u32, u32),
+        active: bool,
+    ) -> SinglePass {
+        let previous = self
+            .entries
+            .get(key)
+            .filter(|tile| tile.single_pass.is_some() && Arc::ptr_eq(&tile.image, image));
+        let starting = active && previous.is_none_or(|tile| !tile.wanted);
+        let size = previous.map_or(size, |tile| tile.size);
+        let notify = self.warm_with_wanted(key, image, size, false, active);
+        let tile = self.entries.get_mut(key).expect("registered above");
+        let pass = tile.single_pass.get_or_insert_default();
+        if active {
+            pass.pending = false;
+            self.retired.extend(pass.previous.take());
+        }
+        SinglePass {
+            frame: tile.frame.clone().or_else(|| tile.poster.clone()),
+            ended: tile.ended,
+            failed: tile.failed,
+            notify: notify || (starting && !tile.ended && !tile.failed),
+        }
+    }
+
     /// Starts decoding the tile `key` without drawing it: it counts as on screen for the next frame's decodes, so its
     /// first frame is ready before it replaces what is drawn in its place. Returns `true` when another render is needed
     /// to kick off the decode (fresh entry, image/size/fit reset, or returning on screen without a poster/in-flight decode).
@@ -1349,8 +1446,18 @@ pub(super) fn on_grid(wake: Instant, now: Instant) -> Instant {
     now + Duration::from_nanos((slots * GRID.as_nanos()) as u64)
 }
 
+/// A single pass of an animated profile layer, including its preloaded
+/// poster. The tile cache still owns and retires all textures.
+pub(super) struct SinglePass {
+    pub frame: Option<Arc<RenderImage>>,
+    pub ended: bool,
+    pub failed: bool,
+    pub notify: bool,
+}
+
 /// A decoder thread to start.
 pub(super) struct StreamJob {
+    single_pass: bool,
     image: Arc<gpui::Image>,
     size: (u32, u32),
     cover: bool,
@@ -1431,7 +1538,11 @@ fn poster(
 /// The decoder thread: frames in order, as many rounds as the file plays, blocking while `AHEAD` wait unshown. It
 /// ends when the tile drops its end of the channel.
 fn stream(job: StreamJob) {
-    let rounds = plays(job.image.bytes());
+    let rounds = if job.single_pass {
+        Some(1)
+    } else {
+        plays(job.image.bytes())
+    };
     let mut round = 0u32;
     loop {
         let Some(frames) = frames_of(&job.image) else {
@@ -2240,6 +2351,126 @@ mod tests {
         }
         assert!(shown > 300, "the animation stopped at frame {shown}");
         assert!(!cache.entries["a"].ended);
+    }
+
+    #[test]
+    fn a_cached_profile_keeps_its_texture_until_it_paints_the_next_frame() {
+        let image = Arc::new(gpui::Image::from_bytes(
+            gpui::ImageFormat::Gif,
+            gif(3, 4, Some(0)),
+        ));
+        let start = Instant::now();
+        let now = |ms| start + Duration::from_millis(ms);
+        let view = EntityId::from(14u64);
+        let reused = HashSet::from([view]);
+        let key = "cached intro";
+        let mut cache = Cache::default();
+        cache.single_pass(key, &image, (2, 2), false);
+        let posters = step(&mut cache, true, start).posters;
+        cache.poster_decoded(key, posters[0].5, poster(&image, (2, 2), false, None));
+        cache.single_pass(key, &image, (2, 2), true);
+        let mut sender = None;
+        cache.prepare(true, start, &mut |job| sender = Some(job.sender));
+        let sender = sender.unwrap();
+        let reuse = |cache: &mut Cache, ms| {
+            cache.entries.get_mut(key).unwrap().view = Some(view);
+            cache.prepare_with_reused(true, now(ms), &reused, &mut |_| {
+                panic!("unexpected restart")
+            })
+        };
+        for shade in 1..=3 {
+            sender
+                .try_send(decoded_frame_for_test(
+                    Duration::from_millis(40),
+                    2,
+                    2,
+                    shade,
+                ))
+                .unwrap();
+        }
+        reuse(&mut cache, 0);
+        let first = cache.single_pass(key, &image, (2, 2), true).frame.unwrap();
+        for ms in [50, 110, 170] {
+            let work = reuse(&mut cache, ms);
+            assert!(work.retired.iter().all(|f| !Arc::ptr_eq(f, &first)));
+            assert!(work.deadline.is_some());
+            assert_eq!(cache.entries[key].shown_count(), 2);
+        }
+        let next = cache.single_pass(key, &image, (2, 2), true).frame.unwrap();
+        assert!(!Arc::ptr_eq(&first, &next));
+        let work = reuse(&mut cache, 220);
+        assert!(work.retired.iter().any(|f| Arc::ptr_eq(f, &first)));
+        assert!(work.retired.iter().all(|f| !Arc::ptr_eq(f, &next)));
+        let last = cache.single_pass(key, &image, (2, 2), true).frame.unwrap();
+        assert!(!Arc::ptr_eq(&next, &last));
+        sender.try_send(Decoded::End).unwrap();
+        assert!(reuse(&mut cache, 290).deadline.is_some());
+        assert!(cache.single_pass(key, &image, (2, 2), true).ended);
+        assert!(reuse(&mut cache, 345).deadline.is_none());
+        cache.finish_single_pass(key);
+        assert_eq!(cache.decoded_used(), 0);
+        let retired = step(&mut cache, true, now(400)).retired;
+        assert_eq!(retired.iter().filter(|f| Arc::ptr_eq(f, &last)).count(), 1);
+    }
+
+    #[test]
+    fn one_pass_survives_blur_and_resize_then_stops_even_if_the_file_loops() {
+        let image = Arc::new(gpui::Image::from_bytes(
+            gpui::ImageFormat::Gif,
+            gif(5, 4, Some(0)),
+        ));
+        let mut cache = Cache::default();
+        let start = Instant::now();
+        let key = "intro";
+        let first = cache.single_pass(key, &image, (2, 2), false);
+        assert!(first.notify && first.frame.is_none());
+        let work = step(&mut cache, true, start);
+        cache.poster_decoded(key, work.posters[0].5, poster(&image, (2, 2), false, None));
+        assert!(
+            cache
+                .single_pass(key, &image, (2, 2), false)
+                .frame
+                .is_some()
+        );
+        step(&mut cache, true, start);
+        assert!(cache.entries[key].stream.is_none());
+        assert!(cache.single_pass(key, &image, (2, 2), true).notify);
+        let mut last = None;
+        let mut drawn = 0;
+        let mut paused = false;
+        for tick in 0..500 {
+            let now = start + Duration::from_millis(50 * tick);
+            let visible = drawn != 2 || paused;
+            let status = cache.single_pass(key, &image, (9, 9), visible);
+            assert!(status.frame.is_some());
+            step(&mut cache, visible, now);
+            let tile = &cache.entries[key];
+            assert_eq!(tile.size, (2, 2));
+            if !visible {
+                paused = true;
+                assert!(!tile.playing_now);
+                assert_eq!(tile.stream.as_ref().unwrap().shown, 2);
+            }
+            if let Some(frame) = tile.frame.as_ref()
+                && last.as_ref().is_none_or(|old| !Arc::ptr_eq(old, frame))
+            {
+                last = Some(frame.clone());
+                drawn += 1;
+            }
+            if tile.ended {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(paused);
+        assert_eq!(drawn, 5);
+        let status = cache.single_pass(key, &image, (9, 9), true);
+        assert!(status.ended && !status.notify && !status.failed);
+        step(&mut cache, true, start + Duration::from_secs(30));
+        assert!(cache.entries[key].stream.is_none());
+        assert!(cache.entries[key].cached_loop.is_none());
+        step(&mut cache, true, start + Duration::from_secs(31));
+        assert!(!cache.entries.contains_key(key));
     }
 
     #[test]

@@ -35,42 +35,40 @@ impl Root {
     pub(super) fn message_tip(
         &mut self,
         base: String,
+        window: gpui::WindowId,
         over: Option<(usize, Tip, Bounds<Pixels>)>,
         cx: &mut Context<Self>,
     ) {
         let mine = |key: &str| key.starts_with(&base);
         let Some((piece, tip, anchor)) = over else {
-            if self.tip_pending.as_ref().is_some_and(|key| mine(key)) {
+            if self
+                .tip_pending
+                .as_ref()
+                .is_some_and(|pending| pending.window == window && mine(&pending.key))
+            {
                 self.tip_pending = None;
             }
-            if self.tip.as_ref().is_some_and(|tip| mine(tip.key())) {
+            if self
+                .tip
+                .as_ref()
+                .is_some_and(|tip| tip.window == Some(window) && mine(tip.key()))
+            {
                 self.tip = None;
             }
             cx.notify();
             return;
         };
-        let key = SharedString::from(format!("{base}-{piece}"));
-        if tip.delay == 0 {
-            self.tip = Some(Active::new(key, tip, anchor));
-            cx.notify();
+        if self.selection.borrow().is_dragging() {
             return;
         }
-        self.tip_pending = Some(key.clone());
-        let wait = tip.delay;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(wait))
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                if this.tip_pending.as_ref() != Some(&key) {
-                    return;
-                }
-                this.tip_pending = None;
-                this.tip = Some(Active::new(key.clone(), tip.clone(), anchor));
-                cx.notify();
-            });
-        })
-        .detach();
+        let key = SharedString::from(format!("{base}-{piece}"));
+        if tip.delay == 0 {
+            self.tip_pending = None;
+            self.tip = Some(Active::new(key, tip, anchor).in_window(window));
+            cx.notify();
+        } else {
+            self.delay_tip(key, tip, window, Some(anchor), cx);
+        }
     }
 }
 

@@ -111,13 +111,15 @@ pub(super) enum Command {
     Quit,
 }
 
+pub(in crate::ui) type AudioTrack = (String, Arc<dc_voice::voice_player::Clip>);
+
 #[derive(Default)]
 pub(in crate::ui) struct Shared {
     /// Set as soon as the index is read, long before `loaded`.
     pub probe: OnceLock<Probe>,
     pub loaded: OnceLock<Loaded>,
     /// Decoded mono 48 kHz samples per track name, populated asynchronously off the video-open path.
-    pub audio_tracks: OnceLock<Vec<(String, Vec<f32>)>>,
+    pub audio_tracks: OnceLock<Vec<AudioTrack>>,
     pub failed: Mutex<Option<String>>,
     pub frame: Mutex<Option<Frame>>,
     pub thumbs: Mutex<Vec<Thumb>>,
@@ -853,7 +855,7 @@ fn run(
         let _ = std::thread::Builder::new()
             .name("clip-audio-decode".into())
             .spawn(move || {
-                let decoded: Vec<(String, Vec<f32>)> = raw_audio
+                let decoded: Vec<AudioTrack> = raw_audio
                     .into_iter()
                     .map(|track| {
                         let pcm = dc_clips::audio::decode_track_mono(
@@ -861,7 +863,10 @@ fn run(
                             track.pre_skip,
                             &track.packets,
                         );
-                        (track.name, pcm)
+                        (
+                            track.name,
+                            Arc::new(dc_voice::voice_player::Clip::from_samples(pcm)),
+                        )
                     })
                     .collect();
                 let _ = audio_shared.audio_tracks.set(decoded);

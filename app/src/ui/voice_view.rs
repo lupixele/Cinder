@@ -3789,12 +3789,16 @@ impl Root {
             ),
         };
         let show_chat = private.is_none() && !self.vv.chat_open.contains(&channel);
+        // In the popped-out window Show Chat opens that window's own view of the channel: the main window stays
+        // where it is.
+        let in_popout = self.vv.popout_render;
         let chat = div()
             .id("voice-show-chat")
             .size(px(24.))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(guild) = this.guild_of_channel(channel)
+                if !in_popout
+                    && let Some(guild) = this.guild_of_channel(channel)
                     && this.channel != Some(channel)
                 {
                     this.select(guild, Some(channel));
@@ -5969,6 +5973,29 @@ impl Root {
         panel_width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let rows = gpui::list(
+            self.list.clone(),
+            cx.processor(|this, index, _, cx| this.row(index, cx)),
+        )
+        .size_full()
+        .into_any_element();
+        let composer = self.composer_bar(cx).into_any_element();
+        self.voice_chat_shell(guild, channel, panel_width, rows, composer, true, cx)
+    }
+
+    /// The docked chat's panel around `rows` and `composer`: the border, the header and its buttons. `overflow` shows
+    /// the header's More button, whose menu opens in the main window.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn voice_chat_shell(
+        &self,
+        guild: Id,
+        channel: Id,
+        panel_width: f32,
+        rows: AnyElement,
+        composer: AnyElement,
+        overflow: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let name = self
             .stores
             .guild(guild)
@@ -5976,11 +6003,6 @@ impl Root {
             .map(|c| c.name.clone())
             .or_else(|| self.current_channel().map(|channel| channel.name.clone()))
             .unwrap_or_default();
-        let rows = gpui::list(
-            self.list.clone(),
-            cx.processor(|this, index, _, cx| this.row(index, cx)),
-        )
-        .size_full();
         div()
             .absolute()
             .top_0()
@@ -6012,27 +6034,33 @@ impl Root {
                     .text_color(color("--text-strong"))
                     .child(icon("voice_view_chat", 20., "--channels-default"))
                     .child(div().flex_1().child(name))
-                    .child(
-                        div()
-                            .id("voice-chat-overflow")
-                            .size(px(32.))
-                            .rounded(px(4.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .cursor_pointer()
-                            .hover(|style| style.bg(color("--background-mod-subtle")))
-                            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
-                                this.tip = None;
-                                this.open_context_menu(
-                                    super::context_menu::Target::ChannelChatPanelOverflow(channel),
-                                    event.position(),
-                                    cx,
-                                );
-                                cx.stop_propagation();
-                            }))
-                            .child(icon("more_horizontal", 20., "--interactive-icon-default")),
-                    )
+                    .when(overflow, |header| {
+                        header.child(
+                            div()
+                                .id("voice-chat-overflow")
+                                .size(px(32.))
+                                .rounded(px(4.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .hover(|style| style.bg(color("--background-mod-subtle")))
+                                .on_click(cx.listener(
+                                    move |this, event: &gpui::ClickEvent, _, cx| {
+                                        this.tip = None;
+                                        this.open_context_menu(
+                                            super::context_menu::Target::ChannelChatPanelOverflow(
+                                                channel,
+                                            ),
+                                            event.position(),
+                                            cx,
+                                        );
+                                        cx.stop_propagation();
+                                    },
+                                ))
+                                .child(icon("more_horizontal", 20., "--interactive-icon-default")),
+                        )
+                    })
                     .child(
                         div()
                             .id("voice-chat-close")
@@ -6049,7 +6077,7 @@ impl Root {
                     ),
             )
             .child(div().flex_1().min_h(px(0.)).relative().child(rows))
-            .child(self.composer_bar(cx))
+            .child(composer)
             .into_any_element()
     }
 
@@ -6393,7 +6421,12 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let vv = &self.vv;
-        let show = if vv.soundboard_nux_preview {
+        // This deferred call-bar coachmark would otherwise cover the
+        // camera preview and its Turn On Camera button.
+        let show = if self.voice_dialog_open() || self.voice_alert.is_some() {
+            vv.soundboard_nux_since.set(None);
+            false
+        } else if vv.soundboard_nux_preview {
             true
         } else if !super::soundboard_nux::eligible(
             users,

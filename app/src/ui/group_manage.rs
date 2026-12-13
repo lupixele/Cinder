@@ -976,6 +976,7 @@ impl Root {
         }
         let room = count < super::group_dm::GROUP_LIMIT;
         let coachmark = room.then(|| self.group_coachmark(cx)).flatten();
+        let layout = super::theme_layout();
         Some(
             div()
                 .relative()
@@ -987,13 +988,20 @@ impl Root {
                 .child(
                     div()
                         .flex_none()
-                        .w(px(1.))
+                        .w(px(Self::member_list_separation()))
                         .h_full()
-                        .bg(color("--background-mod-subtle")),
+                        .when(layout.is_none(), |border| border.bg(color("--background-mod-subtle"))),
                 )
                 .child(
                     div()
                         .parity("group-members")
+                        .when_some(layout, |members, layout| {
+                            members
+                                .rounded(px(layout.radius))
+                                .overflow_hidden()
+                                .border_color(layout.border_color.map(gpui::rgba).unwrap_or_else(|| color("--border-subtle")))
+                                .border(px(layout.border_width))
+                        })
                         .flex_none()
                         .w(px(self.member_list_width()))
                         .h_full()

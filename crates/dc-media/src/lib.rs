@@ -99,6 +99,11 @@ pub enum Error {
     /// The caller passed settings or an id that cannot work.
     #[error("invalid argument: {0}")]
     Invalid(String),
+    /// Windows denied programmatic access to the selected screen or window.
+    #[error(
+        "Windows blocked screen capture. Check screen capture access in Windows privacy settings."
+    )]
+    WindowsCaptureDenied,
     /// The device or source is gone, busy, or blocked by the system.
     #[error("{0}")]
     Unavailable(String),

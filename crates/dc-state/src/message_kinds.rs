@@ -224,6 +224,8 @@ pub struct RoleSubscription {
 pub struct MessageExtra {
     /// `mentions`: the users named in the message (the target of a group add or remove).
     pub mention_users: Vec<User>,
+    /// The member who added an app, resolved from the merged user store.
+    pub actor_id: Option<Id>,
     pub application: Option<(Id, String)>,
     pub call: Option<CallInfo>,
     pub purchase_product: Option<String>,
@@ -374,6 +376,7 @@ impl MessageExtra {
                 .map(|time| time.with_timezone(&Utc))
         };
         Self {
+            actor_id: id(&value["actor"]["id"]),
             mention_users: value["mentions"]
                 .as_array()
                 .into_iter()
@@ -959,6 +962,16 @@ mod tests {
         .unwrap();
         message.kind = kind;
         message
+    }
+
+    #[test]
+    fn an_app_join_retains_the_member_who_added_it() {
+        let raw = serde_json::json!({"type": 7, "actor": {"id": "4242", "username": "member"}});
+        assert_eq!(MessageExtra::from_value(&raw).actor_id, Some(4242));
+        assert_eq!(
+            MessageExtra::from_value(&serde_json::json!({"type": 7})).actor_id,
+            None
+        );
     }
 
     #[test]

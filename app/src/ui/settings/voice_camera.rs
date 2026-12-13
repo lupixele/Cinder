@@ -98,8 +98,12 @@ impl Root {
         self.video.images.image(&key).cloned()
     }
 
-    /// The newest picture of the running test camera, as an image.
+    /// A preview uses the call's existing camera, or a separate local test
+    /// if the camera hasn't been turned on in the call yet.
     pub(in crate::ui) fn camera_test_image(&self) -> Option<Arc<RenderImage>> {
+        if self.voice.camera.call_preview && self.call.as_ref().is_some_and(|call| call.camera) {
+            return self.call_camera_image();
+        }
         self.voice
             .camera
             .test
@@ -301,11 +305,7 @@ impl Root {
         let in_call = self.call.as_ref().is_some_and(|call| call.camera);
         let from_call = in_call && self.voice.camera.call_preview;
         let running = test.is_some() || from_call;
-        let image = if from_call {
-            self.call_camera_image()
-        } else {
-            test.and_then(|test| test.image.clone())
-        };
+        let image = self.camera_test_image();
         let message = test.and_then(|test| test.error.clone());
         div()
             .h(px(236.))
@@ -596,7 +596,7 @@ impl Root {
     /// The live picture of the preview modal: 430x242 (module 308229), fed by the same worker as Test Video.
     pub(in crate::ui) fn camera_preview_box(&self) -> AnyElement {
         let test = self.voice.camera.test.as_ref();
-        let image = test.and_then(|test| test.image.clone());
+        let image = self.camera_test_image();
         let message = test.and_then(|test| test.error.clone());
         div()
             .relative()

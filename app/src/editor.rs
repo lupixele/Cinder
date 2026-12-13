@@ -443,6 +443,8 @@ pub struct Editor {
     tokens: Option<TokenSource>,
     /// A one-line field whose text ends at the right edge (`text-align: end`).
     align_end: bool,
+    /// Opt-in horizontal panning for a single-line input in a clipped parent.
+    single_line_scroll: Option<std::cell::Cell<Pixels>>,
     /// Keeps the visual column across short lines and the side of a soft-wrap boundary.
     vertical: Option<VerticalMove>,
     tab_stop: bool,
@@ -496,6 +498,7 @@ impl Editor {
             masked: false,
             keeps_text: false,
             align_end: false,
+            single_line_scroll: None,
             spell: None,
             markdown: false,
             tokens: None,
@@ -860,6 +863,50 @@ impl Editor {
 
     pub fn set_single_line(&mut self, on: bool) {
         self.buffer.set_single_line(on);
+        if !on {
+            self.single_line_scroll = None;
+        }
+    }
+
+    /// Like a text input, keep the whole value on one line and reveal the
+    /// caret when it moves. The containing field clips the overflow.
+    pub fn set_scrolling_single_line(&mut self) {
+        self.set_single_line(true);
+        self.single_line_scroll = Some(std::cell::Cell::new(px(0.)));
+    }
+
+    fn scrolled_input_bounds(
+        &self,
+        mut bounds: Bounds<Pixels>,
+        lines: &[(Line, usize)],
+        focused: bool,
+    ) -> Bounds<Pixels> {
+        let Some(scroll) = &self.single_line_scroll else {
+            return bounds;
+        };
+        let mut offset = px(0.);
+        if focused && let Some((line, _)) = lines.first() {
+            let caret = self.buffer.caret();
+            let index = if self.masked {
+                self.buffer.text()[..caret].chars().count() * MASK.len_utf8()
+            } else {
+                caret
+            };
+            let height = px(self.style.line_height);
+            if let Some(at) = line.position(index, height) {
+                let available = (bounds.size.width - px(2.)).max(px(0.));
+                let last = (line.width(height) - available).max(px(0.));
+                offset = scroll
+                    .get()
+                    .max(at.x - available)
+                    .min(at.x)
+                    .clamp(px(0.), last);
+            }
+        }
+        scroll.set(offset);
+        bounds.origin.x -= offset;
+        bounds.size.width += offset;
+        bounds
     }
 
     /// The containing view excludes a field covered by a dialog from the page's tab order.
@@ -878,6 +925,11 @@ impl Editor {
 
     pub fn is_disabled(&self) -> bool {
         self.disabled
+    }
+
+    /// The input method owns Enter while a candidate is being composed.
+    pub fn is_composing(&self) -> bool {
+        self.buffer.marked().is_some()
     }
 
     pub fn set_text(&mut self, text: &str) {
@@ -1073,7 +1125,7 @@ impl Editor {
         let stroke = &event.keystroke;
         let (control, shift) = (stroke.modifiers.control, stroke.modifiers.shift);
         // While the input method composes, it owns these keys.
-        if self.buffer.marked().is_some() {
+        if self.is_composing() {
             return;
         }
         let vertical = matches!(stroke.key.as_str(), "up" | "down")
@@ -1674,6 +1726,11 @@ fn active_code_font() -> SharedString {
 fn shape(editor: &Editor, width: Option<Pixels>, window: &Window) -> Vec<(Line, usize)> {
     use crate::markup_preview::{self as mp, LineKind};
     let system = window.text_system();
+    let width = if editor.single_line_scroll.is_some() {
+        None
+    } else {
+        width
+    };
     let mut lines = Vec::new();
     let mut offset = 0;
     let text = editor.buffer.text();
@@ -1927,6 +1984,13 @@ impl Element for EditorElement {
             )
         };
         let signature = self.editor.read(cx).blink_signature();
+        let lines = shape(self.editor.read(cx), Some(bounds.size.width), window);
+        // Keep the input method, hit tests and drawing at the same origin.
+        let bounds = self.editor.read(cx).scrolled_input_bounds(
+            bounds,
+            &lines,
+            focus.is_focused(window),
+        );
         window.handle_input(
             &focus,
             ElementInputHandler::new(bounds, self.editor.clone()),
@@ -1944,7 +2008,6 @@ impl Element for EditorElement {
             }
         }
 
-        let lines = shape(self.editor.read(cx), Some(bounds.size.width), window);
         // `text-align: end`: everything below is drawn from an origin moved right by the free width.
         let bounds = if align_end && !multiline {
             let width = lines
@@ -2467,6 +2530,38 @@ mod navigation_tests {
                 assert!(fields.0[0].read(cx).focus_handle(cx).is_focused(window));
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn a_scrolling_name_stays_on_one_line_and_follows_the_caret(cx: &mut gpui::TestAppContext) {
+        let window = cx.open_window(size(px(140.), px(90.)), |_, cx| {
+            let mut editor = Editor::new(style(), cx);
+            editor.set_scrolling_single_line();
+            editor.set_text("WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW");
+            editor
+        });
+        for caret in [32, 0, 16, 32] {
+            window
+                .update(cx, |editor, window, cx| {
+                    window.focus(&editor.focus_handle(cx), cx);
+                    editor.buffer.set_caret(caret);
+                    cx.notify();
+                })
+                .unwrap();
+            cx.run_until_parked();
+            window
+                .update(cx, |editor, _, _| {
+                    let laid = editor.laid.borrow();
+                    let bounds = laid.bounds.unwrap();
+                    let at = laid.position(caret).unwrap();
+                    assert_eq!(at.y, px(0.));
+                    let x = bounds.origin.x + at.x;
+                    assert!(x >= px(0.) && x < px(140.), "caret at {x:?}");
+                    assert_eq!(laid.index_at(at), caret);
+                    assert_eq!(bounds.origin.x < px(0.), caret != 0);
+                })
+                .unwrap();
+        }
     }
 
     #[gpui::test]

@@ -761,6 +761,9 @@ impl Root {
     /// Window focus loss (`blur` / Alt-Tab): dismiss transient menus, tooltips, and dropdowns so none stay stuck open.
     pub(in crate::ui) fn dismiss_transient_on_blur(&mut self, cx: &mut Context<Self>) {
         self.dismiss_route_layers(cx);
+        self.dismiss_tips_on_blur();
+        // A release over the next application won't come back to this window.
+        self.selection.borrow_mut().end();
         self.guild_menu = false;
         self.profile_menu = None;
         self.audio_menu = None;

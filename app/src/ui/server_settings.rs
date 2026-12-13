@@ -487,6 +487,11 @@ impl ServerSettings {
 
 /// An image file as the data URI the API takes for icons.
 pub(super) fn data_uri(path: &std::path::Path) -> Option<String> {
+    data_uri_with_bytes(path).map(|(uri, _)| uri)
+}
+
+/// Keep the exact file which was encoded, even if the user edits it mid-upload.
+pub(super) fn data_uri_with_bytes(path: &std::path::Path) -> Option<(String, Vec<u8>)> {
     use base64::Engine;
     let bytes = std::fs::read(path).ok()?;
     let mime = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
@@ -496,10 +501,8 @@ pub(super) fn data_uri(path: &std::path::Path) -> Option<String> {
         "webp" => "image/webp",
         _ => return None,
     };
-    Some(format!(
-        "data:{mime};base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(bytes)
-    ))
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Some((format!("data:{mime};base64,{encoded}"), bytes))
 }
 
 impl ServerSettings {

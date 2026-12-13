@@ -114,6 +114,7 @@ pub(super) enum Target {
     /// An emoji of the emoji picker (`expression-picker`, module 233503); the emoji is kept in
     /// `State::picker_emoji`.
     PickerEmoji,
+    PickerSort,
     /// A sticker of the sticker picker (the same `expression-picker` menu).
     PickerSticker(Id),
     /// A GIF of the GIF picker's results (`gif-picker`, module 400017); its link is kept in `State::gif_link`.
@@ -644,13 +645,14 @@ pub(super) enum Act {
     FooterChangelog,
     FooterAcknowledgements,
     FooterSupport,
+    SortEmoji(super::picker::PickerSort),
 }
 
 impl Act {
     /// Every row kind once (`Correction` with its first index). `ordinal` is an exhaustive match, so adding a variant
     /// without listing it here fails the build or the `act_list_is_complete` test.
     #[cfg(test)]
-    pub(super) const ALL: [Act; 266] = [
+    pub(super) const ALL: [Act; 267] = [
         Act::InventoryAbout,
         Act::CopyApplicationId,
         Act::InventoryHide,
@@ -917,6 +919,7 @@ impl Act {
         Act::FooterChangelog,
         Act::FooterAcknowledgements,
         Act::FooterSupport,
+        Act::SortEmoji(super::picker::PickerSort::Default),
     ];
 
     #[cfg(test)]
@@ -1188,6 +1191,7 @@ impl Act {
             Act::FooterChangelog => 263,
             Act::FooterAcknowledgements => 264,
             Act::FooterSupport => 265,
+            Act::SortEmoji(_) => 266,
         }
     }
 }
@@ -1221,6 +1225,7 @@ pub(super) fn status(act: Act) -> Status {
         | Act::ShowAllChannels => Wired,
         Act::EditMainProfile | Act::EditGuildProfile => Wired,
         Act::CleanUpGdms | Act::GdmSortNewest | Act::GdmSortOldest => Wired,
+        Act::SortEmoji(_) => Wired,
         Act::FooterChangelog | Act::FooterAcknowledgements | Act::FooterSupport => Wired,
         Act::EditTags | Act::CopyGifLink => Wired,
         Act::MarkAlertCompleted
@@ -2637,6 +2642,7 @@ pub(super) fn menu_aria_label(target: Target) -> Option<&'static str> {
         Target::EditProfileMenu(_) => Some(dc_intl::t("AXIHpV")),
         Target::DmListMore => Some(dc_intl::t("/QQnjy")),
         Target::GdmCleanupSort => Some(dc_intl::t("yySzqH")),
+        Target::PickerSort => Some(dc_intl::t("LxVjvJ")),
         Target::SettingsFooterMore => Some(dc_intl::t("6Ic4Ev")),
         Target::OverlayModReportChannel(_) | Target::ModReportChannel(_) => {
             Some(dc_intl::t("zp+z/E"))
@@ -3510,6 +3516,17 @@ pub(super) fn join_request_guild_items(
     tidy(out)
 }
 
+/// "Add Friend", or "Accept Friend Request" for someone who already asked (the label of module 327166, in the user context
+/// menu's Add Friend item of module 803664).
+fn add_friend_row(facts: &UserFacts) -> Row {
+    let label = if facts.incoming {
+        dc_intl::tr("Accept Friend Request")
+    } else {
+        dc_intl::tr("Add Friend")
+    };
+    Row::new(Act::AddFriend, label).disabled(facts.blocked)
+}
+
 /// What a person's menu depends on.
 #[derive(Clone, Debug, Default)]
 pub(super) struct UserFacts {
@@ -3518,6 +3535,8 @@ pub(super) struct UserFacts {
     pub bot: bool,
     pub in_guild: bool,
     pub friend: bool,
+    /// They sent this account a friend request: the row accepts it (module 803664).
+    pub incoming: bool,
     pub nickname: bool,
     pub blocked: bool,
     pub ignored: bool,
@@ -3985,7 +4004,7 @@ pub(super) fn overlay_dm_user_items(
         g6.push(if facts.friend {
             Row::new(Act::RemoveFriend, dc_intl::tr("Remove Friend"))
         } else {
-            Row::new(Act::AddFriend, dc_intl::tr("Add Friend")).disabled(facts.blocked)
+            add_friend_row(facts)
         });
     }
     group(&mut out, g6);
@@ -4061,7 +4080,7 @@ pub(super) fn overlay_user_items(facts: &UserFacts, has_guild_channel: bool) -> 
             social.push(if facts.friend {
                 Row::new(Act::RemoveFriend, dc_intl::tr("Remove Friend"))
             } else {
-                Row::new(Act::AddFriend, dc_intl::tr("Add Friend")).disabled(facts.blocked)
+                add_friend_row(facts)
             });
         }
         social.push(Row::new(
@@ -4267,7 +4286,7 @@ pub(super) fn user_items(facts: &UserFacts) -> Vec<Entry> {
             mid.push(if facts.friend {
                 Row::new(Act::RemoveFriend, dc_intl::tr("Remove Friend"))
             } else {
-                Row::new(Act::AddFriend, dc_intl::tr("Add Friend")).disabled(facts.blocked)
+                add_friend_row(facts)
             });
         }
         mid.push(Row::new(
@@ -4467,6 +4486,8 @@ pub(super) struct State {
     pub picker_sound: Option<(super::soundboard::Sound, Option<Id>)>,
     /// The open menu was opened in the overlay window (its Chat widget's rail): it is drawn there, not in the app.
     pub in_overlay: bool,
+    /// The open menu was opened in the popped-out call window (its chat): it is drawn there, not in the app.
+    pub in_popout: bool,
     /// The address and file name of the attachment chip whose menu is open.
     pub attachment_link: Option<(String, String)>,
     /// Standalone Image Actions target (`Target::Image`, module 177079): `(url, optional cache key)`.
@@ -5457,6 +5478,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         self.context.in_overlay = false;
+        self.context.in_popout = self.input_in_popout(cx);
         let developer = self.developer_mode();
         let from_voice_row = std::mem::take(&mut self.context.voice_row);
         let stage_channel_items = std::mem::take(&mut self.context.stage_channel_items);
@@ -5631,6 +5653,7 @@ impl Root {
                 vec![Entry::Row(Row::new(Act::CleanUpGdms, dc_intl::t("RQbtb8")))]
             }
             Target::SettingsFooterMore => super::settings::footer::more_menu_items(),
+            Target::PickerSort => self.picker_sort_menu(),
             Target::GdmCleanupSort => {
                 let newest = self
                     .gdm_cleanup
@@ -6307,6 +6330,8 @@ impl Root {
                         bot: user.bot,
                         in_guild: false,
                         friend: self.stores.relationships.get(&user.id) == Some(&1),
+                    incoming: self.stores.relationships.get(&user.id)
+                        == Some(&super::friends::RELATIONSHIP_INCOMING),
                         nickname: self.nickname_for(user.id).is_some(),
                         blocked: self.stores.relationships.get(&user.id) == Some(&2),
                         ignored: self.stores.is_ignored(user.id),
@@ -6357,6 +6382,8 @@ impl Root {
                         bot: user.bot,
                         in_guild: false,
                         friend: self.stores.relationships.get(&user.id) == Some(&1),
+                    incoming: self.stores.relationships.get(&user.id)
+                        == Some(&super::friends::RELATIONSHIP_INCOMING),
                         nickname: self.nickname_for(user.id).is_some(),
                         blocked: self.stores.relationships.get(&user.id) == Some(&2),
                         ignored: self.stores.is_ignored(user.id),
@@ -6471,6 +6498,8 @@ impl Root {
                     bot: known.bot,
                     in_guild: guild.is_some(),
                     friend: self.stores.relationships.get(&user) == Some(&1),
+                    incoming: self.stores.relationships.get(&user)
+                        == Some(&super::friends::RELATIONSHIP_INCOMING),
                     nickname: self.nickname_for(user).is_some(),
                     blocked: self.stores.relationships.get(&user) == Some(&2),
                     ignored: self.stores.is_ignored(user),
@@ -6550,6 +6579,8 @@ impl Root {
                     bot: known.bot,
                     in_guild: guild.is_some(),
                     friend: self.stores.relationships.get(&user) == Some(&1),
+                    incoming: self.stores.relationships.get(&user)
+                        == Some(&super::friends::RELATIONSHIP_INCOMING),
                     nickname: self.nickname_for(user).is_some(),
                     blocked: self.stores.relationships.get(&user) == Some(&2),
                     ignored: self.stores.is_ignored(user),
@@ -7497,6 +7528,9 @@ impl Root {
                     );
                 }
             }
+            (Act::SortEmoji(order), Target::PickerSort) => {
+                self.set_picker_sort(order, window, cx);
+            }
             (Act::FavoriteExpression, Target::PickerEmoji) => {
                 if let Some(item) = self.context.picker_emoji.take() {
                     self.toggle_favorite_emoji(&super::picker::item_favorite_key(&item));
@@ -8238,6 +8272,7 @@ impl Root {
                     | Target::PickerSound
                     | Target::DmListMore
                     | Target::GdmCleanupSort
+                    | Target::PickerSort
                     | Target::SettingsFooterMore
                     | Target::BadgeCustomization { .. }
                     | Target::GameShopSku
@@ -10211,6 +10246,10 @@ impl Root {
             .occlude()
             .rounded(px(8.))
             .bg(color("--background-surface-higher"))
+            .when_some(
+                super::theme_interactions::Popup::Menu.surface(),
+                |menu, surface| surface.paint(menu),
+            )
             .border_1()
             .border_color(color(super::settings::client_theme::menu_border()))
             .shadow(vec![super::shadow_high()])
@@ -10624,6 +10663,10 @@ impl Root {
                         .border_1()
                         .border_color(color(super::settings::client_theme::menu_border()))
                         .bg(color("--background-surface-higher"))
+                        .when_some(
+                            super::theme_interactions::Popup::Menu.surface(),
+                            |menu, surface| surface.paint(menu),
+                        )
                         .shadow(vec![super::shadow_high()])
                         .p(px(8.))
                         .flex()
@@ -11027,12 +11070,7 @@ impl super::Root {
                         Act::PluginSidebarChatOpen,
                         "Open Sidebar Chat",
                     )));
-                    let existing_dm = self
-                        .stores
-                        .private_channels
-                        .iter()
-                        .find(|dm| dm.recipients == [user])
-                        .map(|dm| dm.id);
+                    let existing_dm = self.dm_channel_for_user(user);
                     let open =
                         existing_dm.is_some_and(super::plugin_hooks::sidebar_chat::has_popout_open);
                     items.push(Entry::Row(Row::new(
@@ -11265,6 +11303,19 @@ fn resolve_context_user(
 mod tests {
 
     use super::Act;
+
+    #[test]
+    fn a_pending_incoming_request_reads_accept_friend_request() {
+        let incoming = super::UserFacts { incoming: true, ..Default::default() };
+        let row = super::add_friend_row(&incoming);
+        assert_eq!(row.act, Act::AddFriend);
+        assert_eq!(row.label, dc_intl::tr("Accept Friend Request"));
+        assert!(!row.disabled);
+        let stranger = super::add_friend_row(&super::UserFacts::default());
+        assert_eq!(stranger.label, dc_intl::tr("Add Friend"));
+        let blocked = super::UserFacts { incoming: true, blocked: true, ..Default::default() };
+        assert!(super::add_friend_row(&blocked).disabled);
+    }
 
     #[test]
     fn act_list_is_complete() {

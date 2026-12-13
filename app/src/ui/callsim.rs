@@ -318,6 +318,8 @@ impl Root {
                         bitrate,
                     },
                     super::voice_video::Started {
+                        #[cfg(target_os = "linux")]
+                        _pick: None,
                         name: "Simulated Screen".to_owned(),
                         info: dc_media::screen::Source {
                             id: dc_media::screen::SourceId::Display(1),

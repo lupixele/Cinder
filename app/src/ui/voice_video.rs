@@ -260,6 +260,32 @@ fn allows_multiple(forced: bool, others_watched: usize) -> bool {
     forced || others_watched >= 2
 }
 
+/// Watchers have an error on their video tile. A failed sender loses that
+/// tile, so surface the error after removing it. A stopped share stays quiet.
+fn share_error_message(
+    role: Role,
+    previous: StreamStatus,
+    ended: EndReason,
+) -> Option<&'static str> {
+    if role != Role::Send {
+        return None;
+    }
+    match (ended, previous) {
+        (_, StreamStatus::Ended(_)) => None,
+        // STREAM_DELETE (616356): a refusal and a server safety limit are
+        // terminal even when the capture device itself is working.
+        (EndReason::Unauthorized, _) => Some(dc_intl::t("uQn9B8")),
+        (EndReason::RateLimited, _) => Some(dc_intl::t("kJwpBW")),
+        (EndReason::Failed, StreamStatus::Starting | StreamStatus::Connecting) => {
+            Some(dc_intl::t("0jrNET"))
+        }
+        (EndReason::Failed, StreamStatus::Live | StreamStatus::Paused) => {
+            Some(dc_intl::t("GFr0GR"))
+        }
+        _ => None,
+    }
+}
+
 /// One stream this client sends or watches.
 struct Live {
     generation: u64,
@@ -293,6 +319,9 @@ fn stream_backoff() -> dc_gateway::backoff::Backoff {
 /// What a stream we send was started with.
 #[derive(Clone, Debug)]
 pub(super) struct Started {
+    /// The last owner releases the desktop portal, including on a server-side stop.
+    #[cfg(target_os = "linux")]
+    pub _pick: Option<Arc<dc_media::screen::StreamPick>>,
     pub name: String,
     pub info: dc_media::screen::Source,
     pub quality: (dc_media::screen::Resolution, u32),
@@ -2417,6 +2446,8 @@ impl Root {
                 bitrate,
             },
             Started {
+                #[cfg(target_os = "linux")]
+                _pick: None,
                 name: "Synthetic".to_owned(),
                 info: dc_media::screen::Source {
                     id: dc_media::screen::SourceId::Display(1),
@@ -2458,6 +2489,9 @@ impl Root {
 
     /// The call is left: every stream watched or sent in it ends, and no watch waits for it any more.
     pub(crate) fn streams_stop_all(&mut self, cx: &mut Context<Self>) {
+        if dc_media::screen::DESKTOP_PICKS && self.go_live.is_some() {
+            self.close_go_live(cx);
+        }
         self.video.pending_watch = None;
         self.video.pending_restart = None;
         self.video.ended_focus = None;
@@ -2506,6 +2540,23 @@ impl Root {
         cx.notify();
     }
 
+    pub(in crate::ui) fn toggle_screen_share_keybind(&mut self, cx: &mut Context<Self>) {
+        // Allow stopping even when the channel's permissions just changed.
+        // Do not end a stream being watched, or the call itself.
+        if self.own_stream_active() || self.video.pending_restart.is_some() {
+            if self.go_live.is_some() {
+                self.close_go_live(cx);
+            }
+            self.stream_stop(cx);
+        } else if self.go_live.is_some() {
+            self.close_go_live(cx);
+        } else if self.call.as_ref().is_some_and(|call| call.connected)
+            && self.game_stream_allowed()
+        {
+            self.go_live_from_keybind(cx);
+        }
+    }
+
     /// Ends the stream we send, if any (op 19 and the connection).
     pub(crate) fn stream_stop(&mut self, cx: &mut Context<Self>) {
         self.video.pending_restart = None;
@@ -2520,8 +2571,6 @@ impl Root {
         for key in own {
             self.stream_stop_key(key, cx);
         }
-        // What the desktop's picker gave ends with the stream, and the desktop stops showing it as shared.
-        dc_media::screen::forget_pick();
         // `stopStream` (`D` of module 401843) closes the stream with `canShowFeedback` (module 220162, STREAM_CLOSE).
         if stopped {
             self.possibly_show_feedback(super::feedback::Kind::Stream { streamer: true }, cx);
@@ -3178,7 +3227,7 @@ impl Root {
                     self.video.ended_failed = false;
                 }
                 // Module 768088: a watched stream on screen that failed stays as "Stream failed to start :(".
-                if reason == EndReason::Failed
+                if matches!(reason, EndReason::Failed | EndReason::Unauthorized)
                     && live.last.role == Role::Watch
                     && focused
                     && !self.is_stage_voice_channel(key.guild().unwrap_or(0), key.channel())
@@ -3187,6 +3236,16 @@ impl Root {
                     self.video.ended_failed = true;
                 }
                 live.controls.stop();
+                if reason == EndReason::CaptureDenied
+                    && live.last.role == Role::Send
+                    && !matches!(live.last.status, StreamStatus::Ended(_))
+                {
+                    self.screen_capture_denied(cx);
+                } else if let Some(message) =
+                    share_error_message(live.last.role, live.last.status, reason)
+                {
+                    self.put_critical_toast(message.to_owned(), cx);
+                }
                 if tell_gateway && reason != EndReason::StreamFull {
                     let _ = self.requests.send(Request::StreamOp {
                         op: Op::StreamDelete,
@@ -3220,6 +3279,171 @@ impl Root {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sender_failures_are_visible_without_warning_on_normal_stops_or_watched_streams() {
+        for status in [
+            StreamStatus::Starting,
+            StreamStatus::Connecting,
+            StreamStatus::Live,
+            StreamStatus::Paused,
+        ] {
+            assert!(share_error_message(Role::Send, status, EndReason::Failed).is_some());
+            for reason in [
+                EndReason::Failed,
+                EndReason::Unauthorized,
+                EndReason::RateLimited,
+            ] {
+                assert!(share_error_message(Role::Watch, status, reason).is_none());
+            }
+            assert!(share_error_message(Role::Send, status, EndReason::UserRequested).is_none());
+        }
+        assert_eq!(
+            share_error_message(Role::Send, StreamStatus::Connecting, EndReason::Failed),
+            Some(dc_intl::t("0jrNET"))
+        );
+        assert_eq!(
+            share_error_message(Role::Send, StreamStatus::Live, EndReason::Failed),
+            Some(dc_intl::t("GFr0GR"))
+        );
+    }
+
+    #[cfg(feature = "capture")]
+    fn test_stream(key: StreamKey, generation: u64, role: Role) -> Live {
+        let me = if role == Role::Send { key.owner() } else { 8 };
+        let tracker = Tracker::new(key, role, me, "session".into(), Instant::now());
+        Live {
+            generation,
+            last: tracker.current(),
+            tracker,
+            controls: StreamControls::new(),
+            source: None,
+            connected: false,
+            retry: stream_backoff(),
+            started: None,
+            remote_quality: None,
+            privacy_code: None,
+            video_known: false,
+        }
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn active_share_failures_report_once_and_stale_or_normal_stops_are_quiet() {
+        std::thread::Builder::new()
+            .stack_size(128 << 20)
+            .spawn(|| {
+                let mut app = gpui::TestAppContext::single();
+                let (requests, _queue) = crate::net::request_channel();
+                let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+                let (root, cx) = app.add_window_view(|_, cx| Root::new(requests, updates, cx));
+                root.update(cx, |root, cx| {
+                    let key = StreamKey::Call {
+                        channel: 7,
+                        owner: 9,
+                    };
+                    let failure = || StreamEvent::Ended {
+                        reason: dc_voice::DisconnectReason::Failed(
+                            "Screen capture could not start",
+                        ),
+                    };
+                    for generation in [1, 2] {
+                        root.video.streams.insert(key, test_stream(key, generation, Role::Send));
+                        root.on_stream_event(generation - 1, key, failure(), cx);
+                        assert!(root.video.streams.contains_key(&key));
+                        assert!(root.app_toast.is_none());
+                        if generation == 1 {
+                            root.on_stream_event(generation, key, failure(), cx);
+                            let toast = root.app_toast.take().expect("sender failure");
+                            assert!(toast.critical);
+                            assert_eq!(toast.message, dc_intl::t("0jrNET"));
+                            root.on_stream_event(generation, key, failure(), cx);
+                        } else {
+                            let stopped = StreamEvent::Ended {
+                                reason: dc_voice::DisconnectReason::Requested,
+                            };
+                            root.on_stream_event(generation, key, stopped, cx);
+                        }
+                        assert!(!root.video.streams.contains_key(&key));
+                        assert!(root.app_toast.is_none());
+                    }
+                    let denied = || StreamEvent::Ended {
+                        reason: dc_voice::DisconnectReason::Failed(
+                            "Windows denied screen capture access",
+                        ),
+                    };
+                    root.video.streams.insert(key, test_stream(key, 11, Role::Send));
+                    root.on_stream_event(10, key, denied(), cx);
+                    assert!(root.voice_alert.is_none());
+                    root.on_stream_event(11, key, denied(), cx);
+                    assert!(!root.video.streams.contains_key(&key));
+                    assert!(matches!(root.voice_alert.take(), Some(crate::ui::voice_alerts::VoiceAlert::CaptureDenied)));
+                    assert!(root.app_toast.is_none());
+                    root.on_stream_event(11, key, denied(), cx);
+                    assert!(root.voice_alert.is_none());
+                    root.video.streams.insert(key, test_stream(key, 12, Role::Send));
+                    root.voice_alert = Some(crate::ui::voice_alerts::VoiceAlert::ChannelFull);
+                    root.on_stream_event(12, key, denied(), cx);
+                    assert!(matches!(root.voice_alert.take(), Some(crate::ui::voice_alerts::VoiceAlert::ChannelFull)));
+                    assert!(root.app_toast.take().unwrap().critical);
+                    for (reason, title) in [
+                        ("unauthorized", Some("uQn9B8")),
+                        ("safety_guild_rate_limited", Some("kJwpBW")),
+                        ("user_requested", None),
+                        ("other", None),
+                    ] {
+                        let key = StreamKey::Guild {
+                            guild: 5,
+                            channel: 7,
+                            owner: 9,
+                        };
+                        root.video.streams.insert(key, test_stream(key, 3, Role::Send));
+                        let data = serde_json::json!({"stream_key": key.to_string(), "reason": reason});
+                        root.stream_dispatch("STREAM_DELETE", &data, cx);
+                        assert!(!root.video.streams.contains_key(&key));
+                        let toast = root.app_toast.take();
+                        if let Some(title) = title {
+                            let toast = toast.expect("server refusal");
+                            assert!(toast.critical);
+                            assert_eq!(toast.message, dc_intl::t(title));
+                        } else {
+                            assert!(toast.is_none());
+                        }
+                        root.stream_dispatch("STREAM_DELETE", &data, cx);
+                        assert!(root.app_toast.is_none());
+                    }
+                    root.video.streams.insert(key, test_stream(key, 4, Role::Send));
+                    root.stream_dispatch(
+                        "STREAM_DELETE",
+                        &serde_json::json!({"stream_key": key.to_string(), "unavailable": true, "reason": "unauthorized"}),
+                        cx,
+                    );
+                    assert_eq!(root.video.streams[&key].last.status, StreamStatus::Connecting);
+                    assert!(root.app_toast.is_none());
+                    // A refused viewer gets the failed tile only if it was focused.
+                    let watched = StreamKey::Guild { guild: 5, channel: 7, owner: 10 };
+                    for focused in [false, true] {
+                        root.vv.focus.tile = focused.then_some((watched.owner(), crate::ui::video_tiles::TileKind::Stream));
+                        root.video.streams.insert(watched, test_stream(watched, 5, Role::Watch));
+                        root.stream_dispatch(
+                            "STREAM_DELETE",
+                            &serde_json::json!({"stream_key": watched.to_string(), "reason":"unauthorized"}),
+                            cx,
+                        );
+                        assert!(!root.video.streams.contains_key(&watched));
+                        assert_eq!(root.video.ended_focus, focused.then_some(watched));
+                        assert_eq!(root.video.ended_failed, focused);
+                        assert!(root.app_toast.is_none());
+                    }
+                });
+                cx.run_until_parked();
+                app.update(|cx| cx.quit());
+                app.run_until_parked();
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
     #[test]
     fn a_third_stream_joins_the_two_already_watched() {
         assert!(!super::allows_multiple(false, 0));

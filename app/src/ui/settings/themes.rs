@@ -302,7 +302,7 @@ impl Root {
         let diag = themes::diagnostics(base_theme);
 
         // Master enable switch + top tab bar
-        let master = render::plain_switch(
+        let master = render::plugin_switch(
             "themes-master-switch".into(),
             cfg.enabled,
             |_, on| {
@@ -491,7 +491,7 @@ impl Root {
         for item in local {
             let fname_toggle = item.filename.clone();
             let fname_del = item.filename.clone();
-            let toggle = render::plain_switch(
+            let toggle = render::plugin_switch(
                 SharedString::from(format!("theme-toggle-{}", item.filename)),
                 item.enabled,
                 move |_, on| {
@@ -895,7 +895,7 @@ impl Root {
         });
         let ed_clear = ed.clone();
 
-        let toggle = render::plain_switch(
+        let toggle = render::plugin_switch(
             "themes-quickcss-switch".into(),
             cfg.quick_css_enabled,
             |_, on| {

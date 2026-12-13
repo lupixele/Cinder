@@ -334,6 +334,12 @@ impl Worker {
         self.state.finished.load(Ordering::Acquire)
     }
 
+    /// A finished share whose source closed is a normal stop. A worker failure
+    /// leaves the stop flag unset and reports its error separately.
+    pub fn source_closed(&self) -> bool {
+        self.finished() && self.state.stop.load(Ordering::Acquire)
+    }
+
     /// Why the share ended by itself (source closed, capture or encoder failure), if it did.
     pub fn error(&self) -> Option<String> {
         self.state
@@ -342,24 +348,45 @@ impl Worker {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
-}
 
-impl Drop for Worker {
-    fn drop(&mut self) {
+    /// A new capture on the same stream can start only once the old device
+    /// and encoder have actually shut down. Run this off the transport loop.
+    pub fn stop_for_replacement(mut self, timeout: Duration) -> bool {
+        self.shutdown(timeout)
+    }
+
+    fn shutdown(&mut self, timeout: Duration) -> bool {
+        let Some(thread) = self.thread.take() else {
+            return true;
+        };
+        let started = Instant::now();
         self.state.stop.store(true, Ordering::Release);
         // Audio first: its thread calls back into user code.
         self._audio = None;
         self._app_audio = None;
-        if let Some(thread) = self.thread.take()
-            && !join_within(thread, STOP_TIMEOUT)
-        {
+        let audio_ms = started.elapsed().as_millis() as u64;
+        let stopped = join_within(thread, timeout);
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        if stopped {
+            tracing::debug!(audio_ms, elapsed_ms, "screen capture stopped");
+        } else {
             tracing::warn!(
-                "screen capture thread did not stop within {STOP_TIMEOUT:?}; left to finish on its own"
+                audio_ms,
+                elapsed_ms,
+                ?timeout,
+                "screen capture shutdown not confirmed"
             );
         }
         *self.state.preview.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.state.local.lock().unwrap_or_else(|e| e.into_inner()) = None;
         crate::trim_scratch();
+        stopped
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.shutdown(STOP_TIMEOUT);
     }
 }
 
@@ -369,7 +396,7 @@ impl Drop for Worker {
 /// whole window. A thread that has not stopped by then is left to finish on its own.
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Joins `thread` if it ends within `timeout`; otherwise lets it go (detached) and returns `false`.
+/// Only a successful join authorizes a replacement. Detach a thread that misses its deadline.
 fn join_within(thread: JoinHandle<()>, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;
     while !thread.is_finished() {
@@ -378,8 +405,7 @@ fn join_within(thread: JoinHandle<()>, timeout: Duration) -> bool {
         }
         std::thread::sleep(Duration::from_millis(2));
     }
-    let _ = thread.join();
-    true
+    thread.join().is_ok()
 }
 
 /// Whose sound a share sends: for a shared window, only its process tree (the official `soundshareId`, the pid of
@@ -620,6 +646,38 @@ fn open_encoder(
     }
 }
 
+/// The capture surface depends on the output size and pixel format, not
+/// the codec. Keep it running while reopening a compatible encoder. Switching
+/// to BGRA even briefly would queue a CPU frame during Media Foundation startup.
+#[cfg(any(windows, test))]
+fn reopen_capture(
+    was_direct: bool,
+    wants_direct: bool,
+    configure: impl FnOnce(bool) -> bool,
+) -> bool {
+    match (was_direct, wants_direct) {
+        (true, true) => true,
+        (false, false) => false,
+        (false, true) => configure(true),
+        (true, false) => {
+            configure(false);
+            false
+        }
+    }
+}
+
+/// A CPU picture already in flight when NV12 capture started is not a
+/// conversion failure. An idle repeat is stamped with now, so a still source
+/// can fall back and answer a keyframe request even if it never sends NV12.
+#[cfg(any(windows, test))]
+fn superseded_cpu_frame(
+    direct_since: Option<Instant>,
+    captured_at: Instant,
+    is_texture: bool,
+) -> bool {
+    !is_texture && direct_since.is_some_and(|since| captured_at < since)
+}
+
 fn should_admit_frame(
     ready: bool,
     stop: bool,
@@ -727,6 +785,8 @@ fn run(
     let mut encoder: Option<Encoder> = None;
     #[cfg(windows)]
     let mut gpu_mode = false;
+    #[cfg(windows)]
+    let mut direct_since = None;
     let record_codec_failure = |state: &State, failed: VideoCodec| {
         if failed != VideoCodec::H264 {
             state
@@ -799,7 +859,9 @@ fn run(
     }
     let mut last_encoded = Instant::now();
     let mut last_preview = Instant::now() - PREVIEW_INTERVAL;
-    let mut initial_preview_sent = false;
+    // Standalone clips have no stream tile. Don't allocate an upload thumbnail
+    // or its GPU readback surfaces until someone actually calls take_preview.
+    let mut initial_preview_sent = clips_preset;
     let mut initial_preview_attempts: u8 = 0;
     let mut keyframe_wait: Option<Instant> = None;
     let mut stats = ShareStats::new();
@@ -894,6 +956,11 @@ fn run(
                 } else if let Some(step) = stale_step(last_fresh.elapsed(), stale_taken) {
                     tracing::debug!(?step, "screen share source is stale");
                     if !capture.refresh(step) {
+                        if capture.is_source_alive() {
+                            return Err(Error::unavailable(
+                                "screen capture could not refresh a live source",
+                            ));
+                        }
                         *state.error.lock().unwrap_or_else(|e| e.into_inner()) =
                             Some("The shared window or display was closed".into());
                         state.stop.store(true, Ordering::Release);
@@ -946,14 +1013,9 @@ fn run(
                 to = wanted_codec.label(),
                 "switching screen share encoder codec"
             );
-            // Release the scarce GPU encoder session before opening the replacement codec.
+            // Release the encoder session, but leave the capture input in
+            // place until the replacement has negotiated its surface type.
             encoder = None;
-            #[cfg(windows)]
-            if gpu_mode {
-                gpu_mode = false;
-                gpu_active.store(false, Ordering::Release);
-                capture.set_gpu_output(None);
-            }
             stats.keyframes = KeyframeWatch::default();
             active_codec = wanted_codec;
             state
@@ -966,12 +1028,12 @@ fn run(
             // Opened at the rate asked for now, not the top: the first keyframe is sized for it.
             let bitrate = settings.clamp_bitrate(state.bitrate.load(Ordering::Acquire));
             #[cfg_attr(not(windows), allow(unused_mut))]
-            let mut try_open = |codec: VideoCodec| -> Result<(Encoder, bool)> {
+            let mut try_open = |codec: VideoCodec| -> Result<Encoder> {
                 let cfg = Config { codec, ..base_config };
                 #[cfg(windows)]
                 if super::capture::gpu_encode_enabled()
                     && let Some(manager_raw) = capture.d3d11_manager_raw()
-                    && let Ok(mut enc) = Encoder::new_with_d3d11_preset(
+                    && let Ok(enc) = Encoder::new_with_d3d11_preset(
                         Config { bitrate, ..cfg },
                         gop_override,
                         capture.adapter_luid(),
@@ -980,33 +1042,13 @@ fn run(
                         clips_preset,
                     )
                 {
-                    if enc.uses_d3d11()
-                        && capture.set_gpu_output(Some((settings.width, settings.height)))
-                    {
-                        return Ok((enc, true));
-                    } else if enc.uses_d3d11() {
-                        let _ = enc.disable_d3d11();
-                    }
-                    return Ok((enc, false));
+                    return Ok(enc);
                 }
                 open_encoder(&capture, cfg, bitrate, gop_override, clips_preset)
-                    .map(|enc| (enc, false))
             };
-            match try_open(active_codec) {
-                Ok((enc, used_gpu)) => {
-                    #[cfg(windows)]
-                    if used_gpu {
-                        gpu_mode = true;
-                        gpu_active.store(true, Ordering::Release);
-                        state.local_bt709.store(
-                            crate::picture::is_hd_bt709(settings.height),
-                            Ordering::Release,
-                        );
-                    }
-                    #[cfg(not(windows))]
-                    let _ = used_gpu;
-                    encoder = Some(enc);
-                }
+            #[cfg_attr(not(windows), allow(unused_mut))]
+            let mut opened = match try_open(active_codec) {
+                Ok(enc) => enc,
                 Err(error) if active_codec != VideoCodec::H264 => {
                     tracing::warn!(
                         codec = active_codec.label(),
@@ -1014,22 +1056,47 @@ fn run(
                     );
                     record_codec_failure(state, active_codec);
                     active_codec = VideoCodec::H264;
-                    let (enc, used_gpu) = try_open(VideoCodec::H264)?;
-                    #[cfg(windows)]
-                    if used_gpu {
-                        gpu_mode = true;
-                        gpu_active.store(true, Ordering::Release);
-                        state.local_bt709.store(
-                            crate::picture::is_hd_bt709(settings.height),
-                            Ordering::Release,
-                        );
-                    }
-                    #[cfg(not(windows))]
-                    let _ = used_gpu;
-                    encoder = Some(enc);
+                    try_open(VideoCodec::H264)?
                 }
                 Err(error) => return Err(error),
+            };
+            #[cfg(windows)]
+            {
+                let previous = gpu_mode;
+                gpu_mode = reopen_capture(previous, opened.uses_d3d11(), |direct| {
+                    capture.set_gpu_output(direct.then_some((settings.width, settings.height)))
+                });
+                if !gpu_mode
+                    && opened.uses_d3d11()
+                    && let Err(error) = opened.disable_d3d11()
+                {
+                    if active_codec == VideoCodec::H264 {
+                        return Err(error);
+                    }
+                    tracing::warn!(
+                        codec = active_codec.label(),
+                        "encoder CPU fallback failed ({error})"
+                    );
+                    record_codec_failure(state, active_codec);
+                    active_codec = VideoCodec::H264;
+                    continue;
+                }
+                if gpu_mode && !previous {
+                    direct_since = Some(Instant::now());
+                }
+                gpu_active.store(gpu_mode, Ordering::Release);
+                state.local_bt709.store(
+                    gpu_mode && crate::picture::is_hd_bt709(settings.height),
+                    Ordering::Release,
+                );
+                tracing::info!(
+                    codec = active_codec.label(),
+                    gpu_direct = gpu_mode,
+                    reused_surface = previous && gpu_mode,
+                    "screen share encoder reopened"
+                );
             }
+            encoder = Some(opened);
         }
         let Some(encoder_ref) = encoder.as_mut() else {
             continue;
@@ -1054,6 +1121,14 @@ fn run(
                 continue;
             }
             return Err(error);
+        }
+        #[cfg(windows)]
+        if gpu_mode
+            && encoder_ref.uses_d3d11()
+            && superseded_cpu_frame(direct_since, captured_at, frame.gpu.is_some())
+        {
+            // Keep the pending keyframe request for the first new texture.
+            continue;
         }
         #[cfg(windows)]
         if gpu_mode && (!encoder_ref.uses_d3d11() || frame.gpu.is_none()) {
@@ -1491,9 +1566,12 @@ fn run(
         }
     }
     // Always release the encoder and any pooled GPU frame before tearing down capture's D3D11 device & manager.
+    tracing::debug!("screen capture releasing encoder");
     drop(encoder);
     drop(last_frame);
+    tracing::debug!("screen capture closing device");
     drop(capture);
+    tracing::debug!("screen capture device closed");
     if let Some(error) = state
         .error
         .lock()
@@ -1839,6 +1917,9 @@ mod tests {
 
         let quick = std::thread::spawn(|| std::thread::sleep(Duration::from_millis(10)));
         assert!(join_within(quick, Duration::from_secs(2)));
+
+        let failed = std::thread::spawn(|| panic!("capture teardown failed"));
+        assert!(!join_within(failed, Duration::from_secs(2)));
     }
 
     #[test]
@@ -2046,6 +2127,41 @@ mod tests {
         assert_eq!(carries_app_audio(None, &only_firefox, own), expected);
         assert_eq!(carries_app_audio(None, &without_gravecord, own), expected);
         assert!(!own_binary().is_empty());
+    }
+
+    #[test]
+    fn a_codec_change_keeps_the_live_nv12_capture_and_its_pending_picture() {
+        // A callback can run between dropping H.264 and opening HEVC. It
+        // must not see CPU staging when both encoders accept NV12.
+        let mut changes = Vec::new();
+        assert!(super::reopen_capture(true, true, |direct| {
+            changes.push(direct);
+            true
+        }));
+        assert!(changes.is_empty());
+        assert!(!super::reopen_capture(true, false, |direct| {
+            changes.push(direct);
+            true
+        }));
+        assert!(super::reopen_capture(false, true, |direct| {
+            changes.push(direct);
+            true
+        }));
+        assert_eq!(changes, [false, true]);
+        assert!(!super::reopen_capture(false, true, |_| false));
+        assert!(!super::reopen_capture(false, false, |_| unreachable!()));
+    }
+
+    #[test]
+    fn only_in_flight_bgra_frames_are_skipped_when_gpu_capture_starts() {
+        let old = Instant::now();
+        let direct = old + Duration::from_millis(50);
+        assert!(super::superseded_cpu_frame(Some(direct), old, false));
+        assert!(!super::superseded_cpu_frame(Some(direct), old, true));
+        assert!(!super::superseded_cpu_frame(Some(direct), direct, false));
+        assert!(!super::superseded_cpu_frame(None, old, false));
+        let repeat = direct + super::KEYFRAME_WAIT;
+        assert!(!super::superseded_cpu_frame(Some(direct), repeat, false));
     }
 
     #[test]

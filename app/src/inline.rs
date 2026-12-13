@@ -244,12 +244,19 @@ pub const TIMESTAMP_BLOCK: u32 = u32::MAX;
 pub const AUTHOR_BLOCK: u32 = u32::MAX - 1;
 pub const COMPACT_TIMESTAMP_BLOCK: u32 = u32::MAX - 2;
 
+#[derive(Clone, Copy)]
+enum ChatDrag {
+    Press(Point<Pixels>, Option<Position>),
+    Moved,
+}
+
 #[derive(Default)]
 pub struct Selection {
     anchor: Option<Position>,
     head: Option<Position>,
     dragging: bool,
     pub drag_pointer: Option<Point<Pixels>>,
+    chat_drag: Option<ChatDrag>,
     /// The original double-clicked word, kept intact when the drag changes direction.
     word_anchor: Option<(Position, Position)>,
     /// The anchor is a whole block (a triple click): the drag extends by whole blocks, as it does by words after a
@@ -258,6 +265,7 @@ pub struct Selection {
     blocks: BTreeMap<(u64, u32), SelectableBlock>,
     epoch: u64,
     header_labels: BTreeMap<(u64, u32), Rc<String>>,
+    side_messages: std::collections::HashSet<u64>,
 }
 
 impl std::fmt::Debug for Selection {
@@ -350,8 +358,104 @@ impl Selection {
         Some(snap_to_atoms(range, &self.block_atoms(key)))
     }
 
+    pub fn set_side_messages(&mut self, ids: impl Iterator<Item = u64>) {
+        if self.side_messages.is_empty() && ids.size_hint().1 == Some(0) {
+            return;
+        }
+        let old = self.in_side_panel();
+        self.side_messages.clear();
+        self.side_messages.extend(ids);
+        if old != self.in_side_panel() {
+            self.clear();
+        }
+    }
+
+    pub fn in_side_panel(&self) -> bool {
+        self.anchor.is_some_and(|a| block_scope(a.key.1) == 0 && self.side_messages.contains(&a.key.0))
+    }
+
+    fn shares_surface(&self, anchor: (u64, u32), key: (u64, u32)) -> bool {
+        same_document(anchor, key)
+            && (block_scope(anchor.1) != 0
+                || self.side_messages.contains(&anchor.0) == self.side_messages.contains(&key.0))
+    }
+
     pub fn is_dragging(&self) -> bool {
         self.dragging
+    }
+
+    /// A row margin can start a selection on that row. A floating toolbar
+    /// may cover a different row on the same timeline.
+    pub fn arm_chat_drag(&mut self, point: Point<Pixels>, row: u64) {
+        self.arm_drag(point, row, false);
+    }
+
+    pub fn arm_toolbar_drag(&mut self, point: Point<Pixels>, owner: u64) {
+        self.arm_drag(point, owner, true);
+    }
+
+    fn arm_drag(&mut self, point: Point<Pixels>, row: u64, toolbar: bool) {
+        if self.dragging || self.chat_drag.is_some() {
+            return;
+        }
+        // A tooltip can repaint while the message list reuses its scene. In
+        // that case its last paint is still on screen. Once any body in this
+        // timeline paints again, don't reach into the old layout.
+        let body =
+            |key: (u64, u32)| key.1 < PINNED_BLOCK_OFFSET && self.shares_surface((row, 0), key);
+        let current = self
+            .blocks
+            .iter()
+            .any(|(&key, block)| block.epoch == self.epoch && body(key));
+        let candidate = self
+            .blocks
+            .iter()
+            .filter_map(|(&key, block)| {
+                if (current && block.epoch != self.epoch)
+                    || !body(key)
+                    || (!toolbar && row != key.0)
+                    || block.text.is_empty()
+                {
+                    return None;
+                }
+                let dx = (block.bounds.left() - point.x)
+                    .max(point.x - block.bounds.right())
+                    .max(px(0.));
+                let dy = (block.bounds.top() - point.y)
+                    .max(point.y - block.bounds.bottom())
+                    .max(px(0.));
+                // A drag from the right-hand end of the bar can start after the
+                // last glyph. Elsewhere leave the avatar and row controls alone.
+                let beside = dx <= px(14.) || (toolbar && point.x > block.bounds.right());
+                (beside && dy <= px(2.)).then_some((key, block, dy, dx))
+            })
+            .min_by(|a, b| a.2.cmp(&b.2).then(a.3.cmp(&b.3)));
+        let at = candidate.map(|(key, block, _, _)| Position {
+            key,
+            offset: block.offset_at(point),
+        });
+        if toolbar || at.is_some() {
+            self.chat_drag = Some(ChatDrag::Press(point, at));
+        }
+    }
+
+    pub fn start_chat_drag(&mut self, point: Point<Pixels>) -> bool {
+        let Some(ChatDrag::Press(origin, at)) = self.chat_drag else {
+            return false;
+        };
+        if self.dragging || (point - origin).magnitude() <= 3. {
+            return false;
+        }
+        if let Some(at) = at {
+            self.begin(at);
+        }
+        // Suppress a dragged button even over a gap with no selectable text.
+        self.chat_drag = Some(ChatDrag::Moved);
+        at.is_some()
+    }
+
+    pub fn finish_chat_drag(&mut self) -> bool {
+        matches!(self.chat_drag.take(), Some(ChatDrag::Moved))
     }
 
     /// Where the selection started, empty or not.
@@ -360,6 +464,7 @@ impl Selection {
     }
 
     pub fn begin(&mut self, at: Position) {
+        self.chat_drag = None;
         self.anchor = Some(at);
         self.head = Some(at);
         self.dragging = true;
@@ -409,7 +514,7 @@ impl Selection {
     }
 
     pub fn extend(&mut self, to: Position) {
-        if !self.dragging {
+        if !self.dragging || self.anchor.is_some_and(|a| !self.shares_surface(a.key, to.key)) {
             return;
         }
         if let Some((start, end)) = self.word_anchor {
@@ -429,6 +534,7 @@ impl Selection {
 
     /// Shift+click extends an existing anchor (or starts from `to` if none yet).
     pub fn extend_click(&mut self, to: Position) {
+        self.chat_drag = None;
         self.word_anchor = None;
         self.whole_blocks = false;
         if self.anchor.is_none() {
@@ -442,12 +548,14 @@ impl Selection {
         self.anchor = Some(from);
         self.head = Some(to);
         self.dragging = false;
+        self.chat_drag = None;
         self.drag_pointer = None;
         self.word_anchor = None;
     }
 
     pub fn end(&mut self) {
         self.dragging = false;
+        self.chat_drag = None;
         self.drag_pointer = None;
         self.word_anchor = None;
         self.whole_blocks = false;
@@ -458,6 +566,7 @@ impl Selection {
         self.anchor = None;
         self.head = None;
         self.dragging = false;
+        self.chat_drag = None;
         self.drag_pointer = None;
         self.word_anchor = None;
         self.whole_blocks = false;
@@ -473,14 +582,17 @@ impl Selection {
         if !self.dragging || self.blocks.is_empty() {
             return false;
         }
-        let has_current = self.blocks.values().any(|block| block.epoch == self.epoch);
         let anchor = self.anchor.map(|anchor| anchor.key);
+        let has_current = self.blocks.iter().any(|(&key, block)| {
+            block.epoch == self.epoch
+                && anchor.is_none_or(|anchor| self.shares_surface(anchor, key))
+        });
         let mut active: Vec<((u64, u32), &SelectableBlock)> = self
             .blocks
             .iter()
             .filter(|(key, block)| {
                 (!has_current || block.epoch == self.epoch)
-                    && anchor.is_none_or(|anchor| same_document(anchor, **key))
+                    && anchor.is_none_or(|anchor| self.shares_surface(anchor, **key))
             })
             .map(|(key, block)| (*key, block))
             .collect();
@@ -592,7 +704,9 @@ impl Selection {
     pub fn range_in(&self, key: (u64, u32), length: usize) -> Option<(usize, usize)> {
         let (start, end) = self.range()?;
         let scope = block_scope(key.1);
-        if scope != block_scope(start.key.1) || scope != block_scope(end.key.1) {
+        if scope != block_scope(start.key.1) || scope != block_scope(end.key.1)
+            || !self.shares_surface(start.key, key) || !self.shares_surface(end.key, key)
+        {
             return None;
         }
         if document_key(key) < document_key(start.key) || document_key(key) > document_key(end.key)
@@ -2862,6 +2976,23 @@ mod tests {
     };
     use gpui::px;
 
+    #[test]
+    fn a_thread_drag_skips_interleaved_parent_messages_in_both_directions() {
+        let mut selection = Selection::default();
+        selection.set_side_messages([10, 30].into_iter());
+        let point = |id| Position { key: (id, 0), offset: 0 };
+        selection.begin(point(10));
+        selection.extend(point(20));
+        assert!(selection.range().is_none());
+        selection.extend(point(30));
+        assert!(selection.in_side_panel());
+        assert_eq!(selection.range_in((20, 0), 5), None);
+        selection.begin(point(9));
+        selection.extend(point(31));
+        assert_eq!(selection.range_in((10, 0), 5), None);
+        assert_eq!(selection.range_in((20, 0), 5), Some((0, 5)));
+    }
+
     /// Text file lines sit in their own surfaces, apart from search cards and the timeline's own blocks, and a drag
     /// that starts in one file never reaches another file or the other surface of the same file.
     #[test]
@@ -3261,6 +3392,108 @@ mod tests {
         assert!(selection.block_text((1, 0)).is_some());
         selection.clear_all();
         assert!(selection.block_text((1, 0)).is_none());
+    }
+
+    #[test]
+    fn a_toolbar_click_stays_a_click_but_its_drag_starts_underneath() {
+        use gpui::{Bounds, point, size};
+        use std::rc::Rc;
+
+        let mut selection = Selection::default();
+        let p = |x, y| point(px(x), px(y));
+        selection.begin_frame();
+        selection.register_block(
+            (1, 0),
+            Bounds::new(p(100., 100.), size(px(100.), px(20.))),
+            px(20.),
+            None,
+            Rc::new("abcdefghij".into()),
+        );
+        selection.arm_toolbar_drag(p(180., 110.), 1);
+        assert!(!selection.start_chat_drag(p(178., 111.)));
+        assert!(!selection.finish_chat_drag());
+        assert!(selection.anchor().is_none());
+        assert!(!selection.start_chat_drag(p(105., 110.)));
+
+        selection.arm_toolbar_drag(p(180., 110.), 1);
+        assert!(selection.start_chat_drag(p(120., 110.)));
+        assert!(selection.drag_to_point(p(120., 110.)));
+        assert_eq!(selection.range_in((1, 0), 10), Some((2, 8)));
+        assert!(selection.finish_chat_drag());
+        selection.end();
+        assert!(!selection.finish_chat_drag());
+        assert_eq!(selection.range_in((1, 0), 10), Some((2, 8)));
+    }
+
+    #[test]
+    fn a_toolbar_can_select_through_a_reused_timeline_but_not_a_different_surface() {
+        use gpui::{Bounds, point, size};
+        use std::rc::Rc;
+        let mut selection = Selection::default();
+        let p = |x, y| point(px(x), px(y));
+        let put = |s: &mut Selection, key, y| {
+            s.register_block(
+                key,
+                Bounds::new(p(100., y), size(px(100.), px(20.))),
+                px(20.),
+                None,
+                Rc::new("abcdefghij".into()),
+            );
+        };
+        selection.begin_frame();
+        put(&mut selection, (1, 0), 100.);
+        selection.begin_frame();
+        // A separate view drew while the toolbar stayed above the last paint.
+        put(&mut selection, (3, super::SEARCH_BLOCK_OFFSET), 100.);
+        selection.set_side_messages([12].into_iter());
+        put(&mut selection, (12, 0), 100.);
+        selection.arm_toolbar_drag(p(245., 110.), 2);
+        assert!(selection.start_chat_drag(p(120., 110.)));
+        assert!(selection.drag_to_point(p(120., 110.)));
+        assert_eq!(selection.range_in((1, 0), 10), Some((2, 10)));
+        assert!(selection.finish_chat_drag());
+        selection.clear();
+        // The old position is now empty, so moving cancels the button but
+        // doesn't select the previous paint, a result card or the side panel.
+        put(&mut selection, (2, 0), 150.);
+        selection.arm_toolbar_drag(p(165., 110.), 2);
+        assert!(!selection.start_chat_drag(p(152., 110.)));
+        assert!(selection.finish_chat_drag());
+        assert!(selection.anchor().is_none());
+        selection.arm_toolbar_drag(p(165., 110.), 2);
+        assert!(!selection.finish_chat_drag());
+    }
+
+    #[test]
+    fn a_drag_can_begin_in_the_text_padding_but_stays_out_of_other_surfaces() {
+        use gpui::{Bounds, point, size};
+        use std::rc::Rc;
+
+        let mut selection = Selection::default();
+        let p = |x, y| point(px(x), px(y));
+        selection.begin_frame();
+        for key in [(1, 0), (2, super::SEARCH_BLOCK_OFFSET)] {
+            selection.register_block(
+                key,
+                Bounds::new(p(100., 100.), size(px(100.), px(20.))),
+                px(20.),
+                None,
+                Rc::new("açık".into()),
+            );
+        }
+        for (at, row) in [(p(82., 110.), 1), (p(94., 110.), 2), (p(102., 124.), 1)] {
+            selection.arm_chat_drag(at, row);
+            assert!(!selection.start_chat_drag(p(152., 110.)));
+        }
+        selection.arm_chat_drag(p(94., 109.), 1);
+        assert!(selection.start_chat_drag(p(150., 110.)));
+        assert!(selection.drag_to_point(p(150., 110.)));
+        assert_eq!(selection.range_in((1, 0), 6), Some((0, 3)));
+        selection.clear_all();
+        assert!(!selection.finish_chat_drag());
+        selection.begin_frame();
+        selection.arm_chat_drag(p(100., 100.), 1);
+        assert!(!selection.start_chat_drag(p(150., 110.)));
     }
 
     #[test]

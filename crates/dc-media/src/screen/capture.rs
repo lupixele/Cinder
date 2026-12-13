@@ -722,7 +722,8 @@ struct CaptureShareSync {
     capture_context4: ID3D11DeviceContext4,
     ready_fence: ID3D11Fence,
     release_fence: ID3D11Fence,
-    next_ready: u64,
+    // A signal belongs to the fence, which can outlive the converter.
+    next_ready: Arc<AtomicU64>,
 }
 
 /// Local same-device GPU completion sync when a dedicated encode device is unavailable.
@@ -855,6 +856,7 @@ struct EncodeBridge {
     encode_context4: ID3D11DeviceContext4,
     encode_context: ID3D11DeviceContext,
     encode_device: ID3D11Device,
+    next_ready: Arc<AtomicU64>,
     next_release: u64,
 }
 
@@ -942,6 +944,7 @@ impl EncodeBridge {
                 encode_context4,
                 encode_context,
                 encode_device,
+                next_ready: Arc::new(AtomicU64::new(0)),
                 next_release: 0,
             })
         }
@@ -953,7 +956,7 @@ impl EncodeBridge {
             capture_context4: capture_context.cast().ok()?,
             ready_fence: self.capture_ready_fence.clone(),
             release_fence: self.capture_release_fence.clone(),
-            next_ready: 0,
+            next_ready: Arc::clone(&self.next_ready),
         })
     }
 
@@ -1331,8 +1334,6 @@ impl Drop for Frame {
 
 /// `E_ACCESSDENIED`; Windows 11's "Screenshots and screen recording" privacy setting returns it.
 const ACCESS_DENIED: u32 = 0x8007_0005;
-/// Windows 11 blocks programmatic capture for applications the user has not allowed.
-const DENIED: &str = "Windows blocked screen capture for this app; allow it in Settings, Privacy & security, Screenshots and screen recording";
 /// How often a pending consent wait checks whether the share was cancelled.
 const CONSENT_POLL: Duration = Duration::from_millis(50);
 /// A consent prompt nobody answers must not hold a share forever.
@@ -2370,8 +2371,10 @@ impl GpuNv12Pipeline {
     /// afterward so the encode device never waits on an unsubmitted signal).
     unsafe fn signal_ready_for_encode(&mut self, frame: &GpuFrame) {
         if let Some(share) = self.share.as_mut() {
-            share.next_ready = share.next_ready.saturating_add(1);
-            let value = share.next_ready;
+            // The same ready fence is reused when converting on the GPU
+            // resumes. Reissuing an old value would satisfy Wait before the
+            // new texture had finished writing. The reader serializes Signal.
+            let value = share.next_ready.fetch_add(1, Ordering::Relaxed) + 1;
             // SAFETY: called under `reader` lock right after `VideoProcessorBlt` / HLSL draw, before `Flush()`.
             if unsafe { share.capture_context4.Signal(&share.ready_fence, value) }.is_ok() {
                 frame.slot.ready_value.store(value, Ordering::Release);
@@ -4136,7 +4139,7 @@ fn create_item(source: SourceId) -> Result<GraphicsCaptureItem> {
                 .CreateForMonitor::<GraphicsCaptureItem>(HMONITOR(handle as usize as _))
                 .map_err(|e| {
                     if e.code().0 as u32 == ACCESS_DENIED {
-                        Error::unavailable(DENIED)
+                        Error::WindowsCaptureDenied
                     } else {
                         Error::unavailable("Selected display is no longer available")
                     }
@@ -4145,7 +4148,7 @@ fn create_item(source: SourceId) -> Result<GraphicsCaptureItem> {
                 .CreateForWindow::<GraphicsCaptureItem>(HWND(handle as usize as _))
                 .map_err(|e| {
                     if e.code().0 as u32 == ACCESS_DENIED {
-                        Error::unavailable(DENIED)
+                        Error::WindowsCaptureDenied
                     } else {
                         Error::unavailable(
                             "Selected window is no longer available or cannot be captured",
@@ -4880,7 +4883,7 @@ fn request_access(cancel: &AtomicBool, borderless: bool) -> Result<()> {
             if status == AppCapabilityAccessStatus::DeniedByUser
                 || status == AppCapabilityAccessStatus::DeniedBySystem =>
         {
-            return Err(Error::unavailable(DENIED));
+            return Err(Error::WindowsCaptureDenied);
         }
         _ => {}
     }
@@ -4911,7 +4914,7 @@ fn request_access(cancel: &AtomicBool, borderless: bool) -> Result<()> {
 
 fn refusal(error: &windows::core::Error) -> Error {
     if error.code().0 as u32 == ACCESS_DENIED {
-        Error::unavailable(DENIED)
+        Error::WindowsCaptureDenied
     } else {
         Error::unavailable(format!("Screen capture could not be started: {error}"))
     }
@@ -4934,6 +4937,15 @@ fn min_update_interval_100ns(fps: u32) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_denial_is_distinct_from_an_unavailable_source() {
+        use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL};
+        let denied = windows::core::Error::from_hresult(E_ACCESSDENIED);
+        let failed = windows::core::Error::from_hresult(E_FAIL);
+        assert!(matches!(refusal(&denied), Error::WindowsCaptureDenied));
+        assert!(matches!(refusal(&failed), Error::Unavailable(_)));
+    }
 
     #[test]
     fn a_window_capture_never_turns_cursor_capture_off() {
@@ -6187,6 +6199,27 @@ mod tests {
     #[test]
     #[ignore = "exercises separate capture/encode ID3D11Devices, shared NT NV12 slots, and dual fences on real GPU"]
     fn separate_capture_and_encode_devices_share_nt_nv12_with_dual_fences() {
+        exercise_shared_nv12(false, (640, 360));
+    }
+
+    #[test]
+    #[ignore = "requires hardware H.264, HEVC and two D3D11 devices, uses only synthetic textures"]
+    fn codec_switches_and_converter_recovery_preserve_gpu_input() {
+        exercise_shared_nv12(true, (1920, 1044));
+    }
+
+    #[test]
+    #[ignore = "requires hardware H.264 at 2560x1420 and two D3D11 devices, uses only synthetic textures"]
+    fn changing_quality_releases_and_reopens_the_encoder_on_a_fresh_thread() {
+        // Actual dimensions from #251, including the source and its rounded 1080p fit.
+        for size in [(1920, 1064), (2560, 1420), (1920, 1064)] {
+            std::thread::spawn(move || exercise_shared_nv12(false, size))
+                .join()
+                .expect("capture thread shut down");
+        }
+    }
+
+    fn exercise_shared_nv12(switch_codecs: bool, (w, h): (u32, u32)) {
         let (cap_device, cap_context) = create_device().expect("capture create_device");
         let cap_dxgi: IDXGIDevice = cap_device.cast().expect("IDXGIDevice");
         let (adapter_luid, adapter_vendor) = adapter_identity(&cap_dxgi);
@@ -6209,7 +6242,8 @@ mod tests {
         let manager = unsafe {
             let mut reset_token = 0u32;
             let mut mgr: Option<IMFDXGIDeviceManager> = None;
-            MFCreateDXGIDeviceManager(&mut reset_token, &mut mgr).expect("MFCreateDXGIDeviceManager");
+            MFCreateDXGIDeviceManager(&mut reset_token, &mut mgr)
+                .expect("MFCreateDXGIDeviceManager");
             let mgr = mgr.expect("manager non-null");
             mgr.ResetDevice(&bridge.encode_device, reset_token)
                 .expect("ResetDevice(encode_device)");
@@ -6217,7 +6251,6 @@ mod tests {
         };
         let manager_raw = manager.as_raw() as usize;
 
-        let (w, h) = (640u32, 360u32);
         let mut red_bgra = vec![0u8; (w * h * 4) as usize];
         let mut blue_bgra = vec![0u8; (w * h * 4) as usize];
         for px in red_bgra.chunks_exact_mut(4) {
@@ -6229,9 +6262,7 @@ mod tests {
         let tex_red = make_bgra_texture(&cap_device, w, h, &red_bgra);
         let tex_blue = make_bgra_texture(&cap_device, w, h, &blue_bgra);
 
-        let share_sync = bridge
-            .capture_sync(&cap_context)
-            .expect("capture_sync");
+        let share_sync = bridge.capture_sync(&cap_context).expect("capture_sync");
         let mut pipeline =
             GpuNv12Pipeline::new_with_share(&cap_device, &cap_context, w, h, Some(share_sync))
                 .expect("shared GpuNv12Pipeline");
@@ -6246,6 +6277,147 @@ mod tests {
             profile: crate::encode::Profile::Main,
             content: crate::encode::Content::Screen,
         };
+        let crop = Crop {
+            x: 0,
+            y: 0,
+            width: w,
+            height: h,
+        };
+        if switch_codecs {
+            // Reuse one capture pool for H.264 -> HEVC -> H.264. Then
+            // rebuild the converter on the same fence, as after a fallback.
+            use crate::VideoCodec::{H264, Hevc};
+            let mut previous_ready = 0;
+            for (phase, codec) in [H264, Hevc, H264, Hevc].into_iter().enumerate() {
+                if phase == 3 {
+                    let share = bridge.capture_sync(&cap_context).expect("capture sync");
+                    pipeline = GpuNv12Pipeline::new_with_share(
+                        &cap_device,
+                        &cap_context,
+                        w,
+                        h,
+                        Some(share),
+                    )
+                    .expect("rebuilt converter");
+                }
+                let mut encoder = crate::encode::Encoder::new_with_d3d11(
+                    crate::encode::Config { codec, ..cfg },
+                    Some(120),
+                    adapter_luid,
+                    adapter_vendor,
+                    Some(manager_raw),
+                )
+                .expect("open hardware codec");
+                assert!(encoder.uses_d3d11(), "{codec:?} requires GPU input");
+                let mut out = Vec::new();
+                let began = std::time::Instant::now();
+                for idx in 0..12u64 {
+                    bridge.poll_releases();
+                    let src = if idx < 6 { &tex_red } else { &tex_blue };
+                    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+                    let gpu = loop {
+                        // SAFETY: synthetic BGRA textures and the context share cap_device.
+                        let frame = unsafe {
+                            pipeline.convert(&cap_device, &cap_context, src, (w, h), crop)
+                        }
+                        .expect("NV12 conversion");
+                        if let Some(frame) = frame {
+                            // SAFETY: signal on the same capture context and submit immediately.
+                            unsafe {
+                                pipeline.signal_ready_for_encode(&frame);
+                                cap_context.Flush();
+                            }
+                            break frame;
+                        }
+                        assert!(std::time::Instant::now() < deadline, "NV12 pool stalled");
+                        std::thread::sleep(Duration::from_millis(1));
+                        bridge.poll_releases();
+                    };
+                    let ready = gpu.ready_value();
+                    assert!(
+                        ready > previous_ready,
+                        "ready fence regressed {previous_ready} -> {ready}"
+                    );
+                    previous_ready = ready;
+                    let enc_tex = bridge.stage_for_encode(&gpu);
+                    let at = Duration::from_micros((phase as u64 * 12 + idx) * 16_667);
+                    let unit = encoder
+                        .encode_d3d11_at(&enc_tex, idx == 0, at)
+                        .expect("encode");
+                    bridge.mark_encoded(&gpu.slot);
+                    out.extend(unit);
+                }
+                for _ in 0..100 {
+                    if out.len() == 12 {
+                        break;
+                    }
+                    out.extend(encoder.take_pending_output().expect("drain"));
+                    bridge.poll_releases();
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                assert!(encoder.uses_d3d11());
+                assert_eq!(out.len(), 12, "{codec:?} pictures");
+                assert!(out[0].keyframe, "{codec:?} must open on a keyframe");
+                assert!(out.iter().all(|u| !u.data.is_empty()));
+                let elapsed = began.elapsed();
+                drop(encoder);
+                assert!(out.windows(2).all(|units| units[0].at < units[1].at));
+                let mut samples = Vec::new();
+                let mut gpu_frames = 0;
+                let opened = if phase < 2 {
+                    crate::decode::LiveDecoder::new(codec)
+                } else {
+                    crate::decode::LiveDecoder::new_live_gpu(codec, adapter_luid)
+                };
+                match opened {
+                    Ok(mut decoder) => {
+                        if codec == Hevc {
+                            // An IDR without an SPS must not open a decoder at a guessed size.
+                            let irap = [0, 0, 0, 1, crate::hevc::NAL_IDR_W_RADL << 1, 1, 0xdd];
+                            assert!(matches!(
+                                decoder.decode(&irap),
+                                Err(crate::decode::DecodeError::NeedKeyframe)
+                            ));
+                            assert!(decoder.needs_keyframe());
+                        }
+                        for unit in &out {
+                            if let Some(picture) =
+                                decoder.decode(&unit.data).expect("switch picture")
+                            {
+                                assert_eq!((picture.width, picture.height), (w, h));
+                                gpu_frames += usize::from(picture.is_gpu());
+                                samples.push(sample_decoded_yuv(&picture, w / 2, h / 2));
+                            }
+                        }
+                        assert!(
+                            samples.len() >= 8,
+                            "{codec:?} decoded only {} pictures",
+                            samples.len()
+                        );
+                        let first = samples[0];
+                        let last = samples.last().unwrap();
+                        assert!(
+                            first.2 > 210 && last.1 > 210,
+                            "{codec:?} red to blue: {samples:?}"
+                        );
+                    }
+                    // The Windows HEVC decoder is optional even on a PC with an HEVC encoder.
+                    Err(error)
+                        if codec == Hevc && !crate::decode::probe_decode_capabilities().hevc =>
+                    {
+                        println!("HEVC decode unavailable: {error}");
+                    }
+                    Err(error) => panic!("cannot decode {codec:?}: {error}"),
+                }
+                println!(
+                    "codec={codec:?} phase={phase} nv12={} ready={previous_ready} elapsed_ms={} decoded={} gpu_frames={gpu_frames}",
+                    out.len(),
+                    elapsed.as_millis(),
+                    samples.len()
+                );
+            }
+            return;
+        }
         let mut encoder = crate::encode::Encoder::new_with_d3d11(
             cfg,
             Some(120),
@@ -6259,12 +6431,6 @@ mod tests {
             "hardware encoder must accept dedicated encode device manager"
         );
 
-        let crop = Crop {
-            x: 0,
-            y: 0,
-            width: w,
-            height: h,
-        };
         let mut units = Vec::new();
         let mut reused_cycles = 0usize;
         for idx in 0..16u64 {
@@ -6325,21 +6491,27 @@ mod tests {
         );
         let mut decoder = crate::decode::Decoder::new().expect("decoder");
         let mut decoded = Vec::new();
+        let (red_y, blue_y) = if crate::picture::is_hd_bt709(h) {
+            (63, 32)
+        } else {
+            (82, 41)
+        };
         for (ui, u) in units.iter().enumerate() {
             let pic = decoder
                 .decode(&u.data)
                 .expect("decode unit")
                 .expect("decoded frame");
+            assert_eq!((pic.width, pic.height), (w, h));
             let yuv = sample_decoded_yuv(&pic, w / 2, h / 2);
             if ui < 8 {
                 assert!(
-                    yuv.0.abs_diff(82) <= 12 && yuv.2 > 215,
-                    "frame {ui} expected BT.601 red, got {yuv:?} (cross-device fence race!)"
+                    yuv.0.abs_diff(red_y) <= 12 && yuv.2 > 215,
+                    "frame {ui} expected red, got {yuv:?} (cross-device fence race!)"
                 );
             } else {
                 assert!(
-                    yuv.0.abs_diff(41) <= 12 && yuv.1 > 215,
-                    "frame {ui} expected BT.601 blue, got {yuv:?} (cross-device fence race!)"
+                    yuv.0.abs_diff(blue_y) <= 12 && yuv.1 > 215,
+                    "frame {ui} expected blue, got {yuv:?} (cross-device fence race!)"
                 );
             }
             decoded.push(yuv);
@@ -6347,7 +6519,7 @@ mod tests {
         let red_yuv = decoded[0];
         let blue_yuv = decoded[15];
         println!(
-            "SEPARATE_DEVICE_SHARED_NT_OK cap_prio={prio} enc_prio={enc_prio} shared_slots={} local_slots={} reused_cycles={reused_cycles} units={} keyframes={} red={red_yuv:?} blue={blue_yuv:?} ready_done={} release_done={}",
+            "SEPARATE_DEVICE_SHARED_NT_OK size={w}x{h} cap_prio={prio} enc_prio={enc_prio} shared_slots={} local_slots={} reused_cycles={reused_cycles} units={} keyframes={} red={red_yuv:?} blue={blue_yuv:?} ready_done={} release_done={}",
             pipeline.slots.len(),
             bridge.local_pool.len(),
             units.len(),

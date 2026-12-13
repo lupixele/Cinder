@@ -380,12 +380,19 @@ impl Root {
             quality.frame_rate.fps() as u32,
             quality.bitrate_percent as u32,
         );
-        let location = self.clips.store.settings.storage_location.clone();
+        let location = &self.clips.store.settings.storage_location;
         let location_set = !location.is_empty() && location != DEFAULT_LOCATION;
         let enabled = self.clips_enabled();
         let own_stream = self.own_stream_active() && dc_clips::recorder().is_stream_attached();
         let engine = &mut self.clips.engine;
-        if !engine.test_game
+        // The timer also services reminders. It needn't enumerate windows or
+        // query fullscreen state when no standalone capture can run.
+        let standalone = enabled && location_set && !own_stream;
+        if !standalone && engine.capture.is_none() {
+            return;
+        }
+        if standalone
+            && !engine.test_game
             && let Some(current) = engine.game.as_mut()
             && let Some(fresh) = dc_detect::main_window(current.pid)
         {
@@ -414,7 +421,8 @@ impl Root {
                 .zip(engine.capture_quality)
                 .map(|(capture, quality)| (&capture.game, quality, ended)),
             starting: engine.capture_starting,
-            exclusive_fullscreen: !engine.test_game
+            exclusive_fullscreen: standalone
+                && !engine.test_game
                 && planned_game
                     .is_some_and(|game| crate::clips_capture::exclusive_fullscreen(game.window)),
         });
@@ -475,10 +483,15 @@ impl Root {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                // A slow device can finish opening after the user has switched
+                // clipping off. Drop it here instead of running until the next tick.
+                this.clips.engine.capture_starting = false;
+                if !this.clips_enabled() {
+                    return;
+                }
                 let mut started_ok = false;
                 {
                     let engine = &mut this.clips.engine;
-                    engine.capture_starting = false;
                     match result {
                         Ok(capture) => {
                             let line = format!(

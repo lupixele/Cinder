@@ -11953,7 +11953,7 @@ index e7a45a034d..0bea8ab059 100644
  pub(crate) use platform::*;
  pub(crate) use system_notifications::*;
 diff --git a/crates/gpui_windows/src/platform.rs b/crates/gpui_windows/src/platform.rs
-index 4cf4b6be35..f962c64d9a 100644
+index 4cf4b6b..3c92636 100644
 --- a/crates/gpui_windows/src/platform.rs
 +++ b/crates/gpui_windows/src/platform.rs
 @@ -28,7 +28,9 @@ use windows::{
@@ -12209,7 +12209,19 @@ index 4cf4b6be35..f962c64d9a 100644
  fn encode_restart_arguments(arguments: &[OsString]) -> OsString {
      // `Start-Process` accepts a single native command line, so quote each argument according to
      // the Windows argv parsing rules before passing the complete string through the environment.
-@@ -597,6 +726,12 @@ impl Platform for WindowsPlatform {
+@@ -581,10 +710,7 @@ impl Platform for WindowsPlatform {
+         let mut msg = MSG::default();
+         unsafe {
+             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+-                if !self.inner.translate_accelerator(&msg) {
+-                    _ = TranslateMessage(&msg);
+-                    DispatchMessageW(&msg);
+-                }
++                self.inner.dispatch_message(&msg);
+             }
+         }
+
+@@ -597,6 +723,12 @@ impl Platform for WindowsPlatform {
      }
  
      fn quit(&self) {
@@ -12222,7 +12234,7 @@ index 4cf4b6be35..f962c64d9a 100644
          self.foreground_executor()
              .spawn(async { unsafe { PostQuitMessage(0) } })
              .detach();
-@@ -752,7 +887,10 @@ impl Platform for WindowsPlatform {
+@@ -752,7 +884,10 @@ impl Platform for WindowsPlatform {
          self.raw_window_handles.write().push(TrackedWindow {
              handle: handle.into(),
              frame_signal: window.state.frame_signal.clone(),
@@ -12233,7 +12245,104 @@ index 4cf4b6be35..f962c64d9a 100644
  
          Ok(Box::new(window))
      }
-@@ -1217,7 +1355,25 @@ impl WindowsPlatformInner {
+@@ -1152,6 +1287,63 @@ impl Platform for WindowsPlatform {
+     }
+ }
+
++/// TranslateMessage posts characters at the back of the queue. A burst of
++/// posted keys can therefore run Enter (or change the editor) before the
++/// characters from the preceding keys. Take just this translation, leaving
++/// any existing text, other windows, IME and quit messages in queue order.
++fn translate_key_text(key: &MSG) -> SmallVec<[MSG; 2]> {
++    let peek = |text: &mut MSG, flags| unsafe {
++        PeekMessageW(
++            text,
++            Some(key.hwnd),
++            WM_CHAR,
++            WM_DEADCHAR,
++            flags | PM_QS_POSTMESSAGE,
++        )
++        .as_bool()
++    };
++    let mut out = SmallVec::new();
++    let mut text = MSG::default();
++    let had_text = peek(&mut text, PM_NOREMOVE);
++    // Its return value is true even for keys that produce no characters.
++    unsafe { _ = TranslateMessage(key) };
++    if !had_text {
++        // A single translation may include a surrogate pair or a dead
++        // key followed by a character. No dispatch between peek and take.
++        while peek(&mut text, PM_NOREMOVE)
++            && matches!(text.message, WM_CHAR | WM_DEADCHAR)
++            && text.hwnd == key.hwnd
++            && text.lParam == key.lParam
++            && peek(&mut text, PM_REMOVE)
++        {
++            if text.message == WM_QUIT {
++                unsafe { PostQuitMessage(text.wParam.0 as i32) };
++                break;
++            }
++            out.push(text);
++        }
++    }
++    out
++}
++
++// TranslateMessage posts text separately from the input that produced it.
++// The foreground pump's PM_QS_INPUT filter skips those posts. Yield to the
++// outer GetMessageW loop before a later Enter, shortcut or click changes the
++// target of that text. Leave the post (and any WM_QUIT) in normal queue order.
++fn posted_key_waiting() -> bool {
++    let mut pending = MSG::default();
++    unsafe {
++        PeekMessageW(
++            &mut pending,
++            None,
++            WM_KEYFIRST,
++            WM_IME_COMPOSITION,
++            PM_NOREMOVE | PM_QS_POSTMESSAGE,
++        )
++        .as_bool()
++    }
++}
++
+ impl WindowsPlatformInner {
+     fn new(context: &mut PlatformWindowCreateContext) -> Result<Rc<Self>> {
+         let state = WindowsPlatformState::new(context.directx_devices.take());
+@@ -1180,13 +1372,26 @@ impl WindowsPlatformInner {
+             .and_then(|window| window_from_hwnd(window.as_raw()))
+     }
+
+-    fn translate_accelerator(&self, msg: &MSG) -> bool {
+-        if msg.message != WM_KEYDOWN && msg.message != WM_SYSKEYDOWN {
+-            return false;
++    fn dispatch_message(&self, msg: &MSG) {
++        if matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN)
++            && let Some(window) = self.window_from_hwnd(msg.hwnd)
++        {
++            if window.handle_keydown_msg(msg.wParam, msg.lParam) == Some(0) {
++                return;
++            }
++            if msg.message == WM_KEYDOWN && msg.wParam.0 != VK_PROCESSKEY.0 as usize {
++                let text = translate_key_text(msg);
++                unsafe { DispatchMessageW(msg) };
++                for ch in &text {
++                    unsafe { DispatchMessageW(ch) };
++                }
++                return;
++            }
++        }
++        unsafe {
++            _ = TranslateMessage(msg);
++            DispatchMessageW(msg);
+         }
+-
+-        self.window_from_hwnd(msg.hwnd)
+-            .is_some_and(|window| window.handle_keydown_msg(msg.wParam, msg.lParam) == Some(0))
+     }
+
+     /// Calls `project` to project to the corresponding callback field, removes it from callbacks, calls `f` with the callback and then puts the callback back.
+@@ -1217,7 +1422,25 @@ impl WindowsPlatformInner {
              | WM_GPUI_DISPLAYS_CHANGED
              | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(msg, wparam, lparam),
              WM_POWERBROADCAST => self.handle_power_broadcast(wparam, lparam),
@@ -12260,7 +12369,30 @@ index 4cf4b6be35..f962c64d9a 100644
              WM_QUERYENDSESSION => Some(1),
              WM_ENDSESSION if wparam.0 != 0 => self.handle_end_session(),
              _ => None,
-@@ -1401,12 +1557,20 @@ impl WindowsPlatformInner {
+@@ -1317,12 +1540,7 @@ impl WindowsPlatformInner {
+                     // then quit out of foreground work to allow us to process other gpui events first before returning back to foreground task work
+                     // if we don't we might not for example process window quit events
+                     let mut msg = MSG::default();
+-                    let process_message = |msg: &_| {
+-                        if !self.translate_accelerator(msg) {
+-                            _ = unsafe { TranslateMessage(msg) };
+-                            unsafe { DispatchMessageW(msg) };
+-                        }
+-                    };
++                    let process_message = |msg: &_| self.dispatch_message(msg);
+                     let peek_msg = |msg: &mut _, msg_kind| unsafe {
+                         PeekMessageW(msg, None, 0, 0, PM_REMOVE | msg_kind).as_bool()
+                     };
+@@ -1331,7 +1549,7 @@ impl WindowsPlatformInner {
+                     if peek_msg(&mut msg, PM_QS_PAINT) {
+                         process_message(&msg);
+                     }
+-                    while peek_msg(&mut msg, PM_QS_INPUT) {
++                    while !posted_key_waiting() && peek_msg(&mut msg, PM_QS_INPUT) {
+                         process_message(&msg);
+                     }
+                     // Allow the main loop to process other gpui events before going back into `run_foreground_task`
+@@ -1401,12 +1619,20 @@ impl WindowsPlatformInner {
      fn handle_power_broadcast(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
          match wparam.0 as u32 {
              PBT_APMSUSPEND => {
@@ -12281,7 +12413,7 @@ index 4cf4b6be35..f962c64d9a 100644
                  if let Some(enabled) = unsafe { power_saving_status(lparam) } {
                      if self.state.low_power_mode_enabled.replace(enabled) != enabled {
                          self.with_callback(
-@@ -1434,6 +1598,65 @@ impl WindowsPlatformInner {
+@@ -1434,6 +1660,65 @@ impl WindowsPlatformInner {
      }
  }
  
@@ -12347,7 +12479,7 @@ index 4cf4b6be35..f962c64d9a 100644
  unsafe fn power_saving_status(lparam: LPARAM) -> Option<bool> {
      let setting = unsafe { (lparam.0 as *const POWERBROADCAST_SETTING).as_ref()? };
      if setting.PowerSetting != GUID_POWER_SAVING_STATUS || setting.DataLength != 4 {
-@@ -1464,6 +1687,11 @@ impl Drop for WindowsPlatform {
+@@ -1464,6 +1749,11 @@ impl Drop for WindowsPlatform {
              if let Some(notification) = self.power_saving_notification.borrow_mut().take() {
                  UnregisterPowerSettingNotification(notification).log_err();
              }
@@ -12359,7 +12491,7 @@ index 4cf4b6be35..f962c64d9a 100644
              DestroyWindow(self.handle)
                  .context("Destroying platform window")
                  .log_err();
-@@ -1705,6 +1933,45 @@ fn should_auto_hide_scrollbars() -> Result<bool> {
+@@ -1705,6 +1995,45 @@ fn should_auto_hide_scrollbars() -> Result<bool> {
      Ok(ui_settings.AutoHideScrollBars()?)
  }
  
@@ -12405,7 +12537,7 @@ index 4cf4b6be35..f962c64d9a 100644
  fn check_device_lost(device: &ID3D11Device) -> bool {
      let device_state = unsafe { device.GetDeviceRemovedReason() };
      match device_state {
-@@ -1784,22 +2051,31 @@ fn handle_gpu_device_lost(
+@@ -1784,22 +2113,31 @@ fn handle_gpu_device_lost(
          );
      }
  
@@ -12443,7 +12575,7 @@ index 4cf4b6be35..f962c64d9a 100644
                      WM_GPUI_FORCE_UPDATE_WINDOW,
                      Some(WPARAM(validation_number)),
                      None,
-@@ -1807,6 +2083,10 @@ fn handle_gpu_device_lost(
+@@ -1807,6 +2145,10 @@ fn handle_gpu_device_lost(
              }
          }
      }
@@ -12454,10 +12586,95 @@ index 4cf4b6be35..f962c64d9a 100644
      Ok(())
  }
  
-@@ -1921,6 +2201,17 @@ mod tests {
+@@ -1921,6 +2263,102 @@ mod tests {
  
      use crate::{read_from_clipboard, write_to_clipboard};
      use gpui::ClipboardItem;
++
++    #[test]
++    fn translated_text_comes_before_the_next_posted_key() {
++        use windows::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
++
++        std::thread::spawn(|| unsafe {
++            // A message-only window with its own queue. No keyboard state
++            // changes or input to a visible window. Space is layout-independent.
++            let hwnd = CreateWindowExW(
++                WINDOW_EX_STYLE(0),
++                windows::core::w!("STATIC"),
++                None,
++                WINDOW_STYLE(0),
++                0,
++                0,
++                0,
++                0,
++                Some(HWND_MESSAGE),
++                None,
++                None,
++                None,
++            )
++            .unwrap();
++            let key = MSG {
++                hwnd,
++                message: WM_KEYDOWN,
++                wParam: WPARAM(32),
++                lParam: LPARAM(0x390001),
++                ..Default::default()
++            };
++            let mut next = MSG::default();
++            let pop = |m: &mut MSG| PeekMessageW(m, Some(hwnd), 0, 0, PM_REMOVE).as_bool();
++            PostMessageW(Some(hwnd), WM_KEYDOWN, WPARAM(13), LPARAM(0x1c0001)).unwrap();
++            for _ in 0..6 {
++                let text = super::translate_key_text(&key);
++                assert_eq!(text.len(), 1);
++                assert_eq!((text[0].message, text[0].wParam.0), (WM_CHAR, 32));
++            }
++            assert!(pop(&mut next));
++            assert_eq!((next.message, next.wParam.0), (WM_KEYDOWN, 13));
++            assert!(!pop(&mut next));
++
++            // Do not pull pre-existing text ahead, even with the same scan code.
++            PostMessageW(Some(hwnd), WM_CHAR, WPARAM(65), key.lParam).unwrap();
++            assert!(super::translate_key_text(&key).is_empty());
++            for c in [65, 32] {
++                assert!(pop(&mut next));
++                assert_eq!((next.message, next.wParam.0), (WM_CHAR, c));
++            }
++            assert!(!pop(&mut next));
++            DestroyWindow(hwnd).unwrap();
++        })
++        .join()
++        .unwrap();
++    }
++
++    #[test]
++    fn foreground_input_yields_to_posted_text_without_consuming_it() {
++        use windows::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
++
++        // Own the queue. No window, keyboard layout or actual keystrokes involved.
++        std::thread::spawn(|| unsafe {
++            let mut msg = MSG::default();
++            assert!(!super::posted_key_waiting());
++            PostMessageW(None, WM_APP, WPARAM(0), LPARAM(0)).unwrap();
++            assert!(!super::posted_key_waiting());
++            for kind in [
++                WM_CHAR,
++                WM_DEADCHAR,
++                WM_SYSCHAR,
++                WM_SYSDEADCHAR,
++                WM_IME_COMPOSITION,
++            ] {
++                PostMessageW(None, kind, WPARAM(65), LPARAM(0)).unwrap();
++                assert!(super::posted_key_waiting());
++                assert!(PeekMessageW(&mut msg, None, kind, kind, PM_REMOVE).as_bool());
++                assert_eq!((msg.message, msg.wParam.0), (kind, 65));
++            }
++            assert!(!super::posted_key_waiting());
++            assert!(PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool());
++            assert_eq!(msg.message, WM_APP);
++        })
++        .join()
++        .unwrap();
++    }
 +
 +    #[test]
 +    fn device_recovery_backs_off_and_resets() {

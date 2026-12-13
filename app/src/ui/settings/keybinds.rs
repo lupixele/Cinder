@@ -112,8 +112,14 @@ const ACTIONS: &[(&str, &str, &str)] = &[
         "Toggle overlay interactivity lock.",
     ),
     (OVERLAY_CHAT, "Activate Overlay Chat", ""),
+    (
+        TOGGLE_SCREEN_SHARE,
+        "Toggle Screen Share",
+        "Toggle to start/stop streaming in your current voice channel. Streams can only be started with this keybind if Discord recognizes the game you are currently playing.",
+    ),
 ];
 
+const TOGGLE_SCREEN_SHARE: &str = "TOGGLE_GO_LIVE_STREAMING";
 const INSTANT_SCREEN_SHARE: &str = "INSTANT_SCREEN_SHARE";
 
 /// The label an action's row shows, `Keybind` for one this build does not list.
@@ -334,7 +340,7 @@ fn label_of(action: &str) -> &'static str {
         .copied()
         .chain(plugin_action())
         .find(|(value, ..)| *value == action)
-        .map_or("", |(_, label, _)| label)
+        .map_or("", |(_, label, _)| dc_intl::tr(label))
 }
 
 /// A Push to Talk keybind went down or up: whether any of them is held now. Each one counts apart, so letting go of one
@@ -358,6 +364,7 @@ pub(in crate::ui) enum Effect {
     ToggleStreamerMode,
     ToggleVoiceChat,
     ToggleCamera,
+    ToggleScreenShare,
     /// `PUSH_TO_TALK` and its priority form: the microphone is open while held.
     Talk(bool),
     /// `PUSH_TO_MUTE`: the microphone is closed while held.
@@ -384,6 +391,7 @@ pub(in crate::ui) fn effect(action: &str, down: bool, push_to_talk: bool) -> Opt
         "TOGGLE_STREAMER_MODE" => (!down).then_some(Effect::ToggleStreamerMode),
         "TOGGLE_VOICE_CHANNEL_CHAT" => (!down).then_some(Effect::ToggleVoiceChat),
         "TOGGLE_CAMERA" => (!down).then_some(Effect::ToggleCamera),
+        TOGGLE_SCREEN_SHARE => (!down).then_some(Effect::ToggleScreenShare),
         "PUSH_TO_TALK" | "PUSH_TO_TALK_PRIORITY" => push_to_talk.then_some(Effect::Talk(down)),
         "PUSH_TO_MUTE" => (!push_to_talk).then_some(Effect::PushToMute(down)),
         OVERLAY_LOCK => (!down).then_some(Effect::ToggleOverlayLock),
@@ -1061,6 +1069,7 @@ impl Root {
             Effect::ToggleOverlayLock => self.overlay_toggle_lock(cx),
             Effect::SoundboardHold(down) => self.soundboard_hold_keybind(down, cx),
             Effect::SoundboardToggle => self.soundboard_toggle_keybind(cx),
+            Effect::ToggleScreenShare => self.toggle_screen_share_keybind(cx),
             Effect::InstantScreenshare => self.instant_screenshare_keybind_trigger(cx),
         }
         cx.notify();
@@ -1539,7 +1548,7 @@ impl Root {
             .into_any_element()
     }
 
-    /// The action list of one row: the field and, open, the 13 options of `ACTIONS`.
+    /// The action list of one row: the field and, open, the options of `ACTIONS`.
     fn kb_select(&self, keybind: &Keybind, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let open = self.setting_choices.get(SELECT_OPEN) == Some(&Choice::On(true))
             && self.settings_extra.kb.select_for == keybind.id;
@@ -2061,6 +2070,7 @@ mod tests {
             ("TOGGLE_STREAMER_MODE", Effect::ToggleStreamerMode),
             ("TOGGLE_VOICE_CHANNEL_CHAT", Effect::ToggleVoiceChat),
             ("TOGGLE_CAMERA", Effect::ToggleCamera),
+            (TOGGLE_SCREEN_SHARE, Effect::ToggleScreenShare),
         ] {
             assert_eq!(effect(action, true, false), None, "{action}");
             assert_eq!(effect(action, false, false), Some(toggle), "{action}");
@@ -2314,12 +2324,37 @@ mod tests {
     }
 
     #[test]
-    fn the_action_list_is_the_captured_one() {
+    fn toggle_screen_share_can_be_assigned_and_is_not_an_instant_share_plugin_bind() {
+        let mut bind = keybind("21", TOGGLE_SCREEN_SHARE, false);
+        let loaded = parse(&to_json(std::slice::from_ref(&bind)));
+        assert_eq!(loaded, std::slice::from_ref(&bind));
+        assert!(registered(&bind));
+        assert!(bound_system_wide(&bind));
+        assert_ne!(bind.action, INSTANT_SCREEN_SHARE);
+        assert_eq!(effect(&bind.action, true, true), None);
+        assert_eq!(
+            effect(&bind.action, false, true),
+            Some(Effect::ToggleScreenShare)
+        );
+        bind.enabled = false;
+        assert!(!registered(&bind));
+        bind.enabled = true;
+        bind.shortcut.clear();
+        assert!(!registered(&bind));
+    }
+
+    #[test]
+    fn the_action_list_includes_the_native_share_toggle() {
         let labels: Vec<&str> = ACTIONS.iter().map(|(_, label, _)| *label).collect();
-        assert_eq!(labels.len(), 13);
+        assert_eq!(labels.len(), 14);
         assert_eq!(labels[0], "Unassigned");
         assert_eq!(labels[7], "Toggle VAD");
         assert_eq!(labels[12], "Activate Overlay Chat");
+        assert_eq!(labels[13], "Toggle Screen Share");
+        assert_eq!(
+            label_of(TOGGLE_SCREEN_SHARE),
+            action_label(TOGGLE_SCREEN_SHARE)
+        );
     }
 
     #[test]

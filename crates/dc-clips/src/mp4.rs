@@ -7,6 +7,7 @@
 //! box (module 489496 `VO`, "mp4boxInputFile" loop) and keeps its first 24 bytes.
 use crate::sps::SpsInfo;
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::sync::Arc;
 
 pub const VIDEO_TIMESCALE: u32 = 90_000;
 pub const AUDIO_TIMESCALE: u32 = 48_000;
@@ -29,7 +30,8 @@ const CHUNK_PACKETS: usize = 50;
 
 pub struct VideoSample {
     /// Length-prefixed NAL units (four byte lengths), without parameter sets and access unit delimiters.
-    pub data: Vec<u8>,
+    /// Shared by the rolling buffer, overlapping saves and non-destructive trims.
+    pub data: Arc<[u8]>,
     /// Duration in `VIDEO_TIMESCALE` ticks.
     pub duration: u32,
     pub sync: bool,
@@ -53,16 +55,21 @@ pub struct AudioInput {
 
 /// Annex B to length-prefixed NAL units, leaving out the SPS, PPS and access unit delimiters (the parameter sets live in
 /// the sample entry).
-pub fn to_length_prefixed(annex_b: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(annex_b.len());
-    for nal in dc_media::h264::nals(annex_b) {
+pub fn to_length_prefixed(annex_b: &[u8]) -> Arc<[u8]> {
+    pack_nals(annex_b.len(), dc_media::h264::nals(annex_b))
+}
+
+/// Let the ring read the SPS and PPS during the same pass that packages a frame for MP4.
+pub(crate) fn pack_nals<'a>(size: usize, nals: impl Iterator<Item = &'a [u8]>) -> Arc<[u8]> {
+    let mut out = Vec::with_capacity(size);
+    for nal in nals {
         if matches!(nal[0] & 31, 7..=9) {
             continue;
         }
         out.extend_from_slice(&(nal.len() as u32).to_be_bytes());
         out.extend_from_slice(nal);
     }
-    out
+    out.into()
 }
 
 // ----- writing -----
@@ -1337,7 +1344,7 @@ pub fn read_clip(file: &mut (impl Read + Seek)) -> io::Result<ClipFile> {
         .zip(pending_video.deltas)
         .enumerate()
         .map(|(index, (data, duration))| VideoSample {
-            data,
+            data: data.into(),
             duration,
             sync: pending_video
                 .sync

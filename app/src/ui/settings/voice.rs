@@ -1382,12 +1382,17 @@ impl Root {
                 self.kb_sync_hooks();
             }
             self.voice.device_open = None;
-            self.voice.camera.open = false;
-            self.voice_sync_select_flag();
-            // The incoming-call card's camera preview runs without this page.
-            if self.voice.camera.test.is_some() && self.dmc.incoming_preview.is_none() {
-                self.camera_test_stop(cx);
+            // The preview dialog owns the device and its picker independently
+            // of the settings page. Closing the dialog releases them.
+            if !matches!(self.voice.extra.dialog, Some(extra::Dialog::PreviewCamera)) {
+                self.voice.camera.open = false;
+                if (self.voice.camera.test.is_some() || self.voice.camera.call_preview)
+                    && self.dmc.incoming_preview.is_none()
+                {
+                    self.camera_test_stop(cx);
+                }
             }
+            self.voice_sync_select_flag();
             // A drag of the marked sliders of the other pages (text size, spacing, zoom...) is not the voice page's.
             if self
                 .voice
@@ -3239,6 +3244,41 @@ impl Root {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn the_preview_dialog_keeps_its_picture_and_picker_until_it_closes() {
+        std::thread::Builder::new()
+            .stack_size(128 << 20)
+            .spawn(|| {
+                let mut app = gpui::TestAppContext::single();
+                let (requests, _queue) = crate::net::request_channel();
+                let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+                let (root, cx) = app.add_window_view(|_, cx| Root::new(requests, updates, cx));
+                root.update(cx, |root, cx| {
+                    assert!(!root.voice_page_visible());
+                    root.voice.extra.dialog = Some(extra::Dialog::PreviewCamera);
+                    root.camera_test_synthetic(cx);
+                    root.voice.camera.open = true;
+                    for _ in 0..3 {
+                        root.sync_voice_page(cx);
+                        assert!(root.camera_test_image().is_some());
+                        assert!(root.voice.camera.open);
+                    }
+                    assert!(root.voice_dialog_close(cx));
+                    root.sync_voice_page(cx);
+                    assert!(!root.voice.camera.open);
+                    assert!(root.camera_test_image().is_none());
+                    // A settings test without a visible owner still stops.
+                    root.camera_test_synthetic(cx);
+                    root.sync_voice_page(cx);
+                    assert!(root.camera_test_image().is_none());
+                });
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 
     /// Drives one [`TalkSources`] and returns what the engine was last told.
     fn talk(sources: &TalkSources, engine: &mut bool, source: Talk, held: bool) -> bool {

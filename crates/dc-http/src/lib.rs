@@ -1848,8 +1848,17 @@ impl Client {
         context: Option<&str>,
         captcha: Option<&CaptchaHeaders>,
     ) -> Result<Value, Error> {
-        self.request_with_client(None, method, route, self.use_alt_origin(), body, context, captcha)
-            .await
+        self.request_with_client(
+            None,
+            method,
+            route,
+            self.use_alt_origin(),
+            body,
+            context,
+            captcha,
+            MAX_RATE_LIMIT_RETRIES,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1863,8 +1872,17 @@ impl Client {
         context: Option<&str>,
         captcha: Option<&CaptchaHeaders>,
     ) -> Result<Value, Error> {
-        self.request_with_client(Some(client), method, route, alt_origin, body, context, captcha)
-            .await
+        self.request_with_client(
+            Some(client),
+            method,
+            route,
+            alt_origin,
+            body,
+            context,
+            captcha,
+            MAX_RATE_LIMIT_RETRIES,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1877,11 +1895,12 @@ impl Client {
         body: Option<&Value>,
         context: Option<&str>,
         captcha: Option<&CaptchaHeaders>,
+        rate_limit_retries: u32,
     ) -> Result<Value, Error> {
         let diagnostic = diagnostic_route(route);
         let super_props = self.resolve_super_properties(route, captcha);
         let mut last_retry_after = None;
-        for attempt in 0..=MAX_RATE_LIMIT_RETRIES {
+        for attempt in 0..=rate_limit_retries {
             let asked = std::time::Instant::now();
             let response = match client {
                 Some(client) => {
@@ -1939,7 +1958,7 @@ impl Client {
                     "{} rate limited for {wait:?}, attempt {attempt}",
                     log_path(route)
                 );
-                if attempt == MAX_RATE_LIMIT_RETRIES {
+                if attempt == rate_limit_retries {
                     // No attempt follows; the caller gets the wait instead.
                     break;
                 }
@@ -2406,6 +2425,22 @@ impl Client {
                 .error_for_status()?;
             Ok(())
         })
+    }
+
+    /// For callers that already schedule their own retries and need the first
+    /// 429's retry_after before they schedule the next batch of reads.
+    pub async fn get_without_rate_limit_retry(&self, route: &str) -> Result<Value, Error> {
+        self.request_with_client(
+            None,
+            Method::GET,
+            route,
+            self.use_alt_origin(),
+            None,
+            None,
+            None,
+            0,
+        )
+        .await
     }
 
     pub async fn get(&self, route: &str) -> Result<Value, Error> {
@@ -3966,6 +4001,47 @@ mod tests {
         ));
         assert!(!single_shot(&Method::GET, "/quests/@me"));
         assert!(!single_shot(&Method::POST, "/channels/123/messages"));
+    }
+
+    #[tokio::test]
+    async fn caller_scheduled_reads_return_the_first_rate_limit_without_sleeping() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut head = Vec::new();
+            let mut buf = [0; 2048];
+            while !head.windows(4).any(|part| part == b"\r\n\r\n") {
+                let n = socket.read(&mut buf).await.unwrap();
+                assert!(n > 0);
+                head.extend_from_slice(&buf[..n]);
+            }
+            assert!(head.starts_with(b"GET /channels/42/messages?limit=1 "));
+            let body = r#"{"retry_after":45.5}"#;
+            let response = format!(
+                "HTTP/1.1 429 Too Many Requests\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        });
+        let client = Client::new(Token::new("fixture"), Identity::new())
+            .unwrap()
+            .with_api_base(format!("http://{address}"));
+        let answer = tokio::time::timeout(
+            Duration::from_secs(5),
+            client.get_without_rate_limit_retry("/channels/42/messages?limit=1"),
+        )
+        .await
+        .expect("no internal retry timer");
+        server.await.unwrap();
+        assert!(matches!(
+            answer,
+            Err(Error::RateLimited {
+                retry_after: Some(45.5),
+                ..
+            })
+        ));
     }
 
     #[test]

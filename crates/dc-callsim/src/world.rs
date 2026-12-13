@@ -49,6 +49,15 @@ struct StreamRecord {
     full: bool,
 }
 
+/// The ceiling of the pinned build: 9 Mb/s above 720p30, 3.5 Mb/s at or below.
+fn stream_bitrate(height: u32, fps: u32) -> u32 {
+    if height <= 720 && fps <= 30 {
+        3_500_000
+    } else {
+        9_000_000
+    }
+}
+
 /// One headless participant.
 struct Peer {
     user: u64,
@@ -208,6 +217,26 @@ impl Sim {
         content: dc_media::sim::Content,
     ) -> String {
         Inner::peer_stream_start(&self.inner, name, width, height, fps, content)
+    }
+
+    /// Replace the capture on an existing share without moving the viewer or the RTP stream.
+    pub fn peer_stream_reconfigure(&self, name: &str, width: u32, height: u32, fps: u32) -> bool {
+        let controls = self
+            .inner
+            .lock()
+            .peers
+            .get(name)
+            .and_then(|peer| peer.own.as_ref().map(|(_, controls)| controls.clone()));
+        let Some(controls) = controls else {
+            return false;
+        };
+        controls.reconfigure(dc_voice::StreamSource::Synthetic {
+            width,
+            height,
+            fps,
+            bitrate: stream_bitrate(height, fps),
+        });
+        true
     }
 
     pub fn peer_stream_stop(&self, name: &str) -> String {
@@ -1269,12 +1298,7 @@ impl Inner {
             channel_id: rtc - 1,
             label: name.to_owned(),
         });
-        // The ceiling of the pinned build: 9 Mb/s above 720p30, 3.5 Mb/s at or below.
-        let bitrate = if height <= 720 && fps <= 30 {
-            3_500_000
-        } else {
-            9_000_000
-        };
+        let bitrate = stream_bitrate(height, fps);
         let join = StreamJoin {
             key,
             role: Role::Send,

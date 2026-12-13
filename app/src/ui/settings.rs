@@ -1457,6 +1457,8 @@ impl Root {
         let anchors = anchors_of(entry);
         let page = entry.page;
         let nav_id = entry.nav_id();
+        let slide =
+            super::theme_interactions::slide(super::theme_interactions::Row::Setting, nav_id);
         // The sidebar is a list: one tab stop on the open page, the arrows, Home and End move between items.
         let handle = self.stop(&format!("settings-nav-{nav_id}"), cx);
         self.join("settings-nav", super::keyboard::Nav::List, &handle);
@@ -1468,8 +1470,10 @@ impl Root {
             false,
         )
         .relative()
+        .children(slide.probe())
         .h(px(36.))
         .p(px(8.))
+        .pl(px(8. + slide.offset))
         .rounded(px(8.))
         .flex()
         .items_center()

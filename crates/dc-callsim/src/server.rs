@@ -107,6 +107,8 @@ pub struct ConnReport {
     pub audio_ssrc: u32,
     pub video: bool,
     pub wants_video: bool,
+    /// Backwards timestamps on in-order video packets, once a video source is present.
+    pub video_timestamp_rewinds: Option<u64>,
     pub series: Series,
     /// Keyframe requests and NACKs this connection sent, and those relayed to it (about its own sources).
     pub plis_from: u64,
@@ -584,6 +586,10 @@ impl VoiceServer {
                 report.connected_for_ms = conn.since.elapsed().as_millis() as u64;
                 report.wants_video = conn.wants_video;
                 report.video = conn.video.is_some();
+                report.video_timestamp_rewinds = conn
+                    .sources
+                    .get(&conn.video_ssrc)
+                    .map(|stats| stats.timestamp_rewinds);
                 report
             })
             .collect();

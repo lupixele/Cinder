@@ -83,6 +83,17 @@ pub(crate) struct StickerPicker {
     categories: Vec<Category>,
 }
 
+impl StickerPicker {
+    fn clear_inspection(&mut self, cx: &mut Context<Root>) {
+        if self.hovered.take().is_some() {
+            self.search.update(cx, |editor, cx| {
+                editor.set_placeholder("Find the perfect sticker".to_owned());
+                cx.notify();
+            });
+        }
+    }
+}
+
 /// What the Stickers tab keeps for the session.
 #[derive(Default)]
 pub(crate) struct Stickers {
@@ -96,7 +107,6 @@ pub(crate) struct Stickers {
 }
 
 impl Stickers {
-    #[cfg(feature = "capture")]
     pub fn search(&self) -> Option<Entity<Editor>> {
         self.picker.as_ref().map(|picker| picker.search.clone())
     }
@@ -227,7 +237,7 @@ fn rows_of(
         if headings {
             rows.push(StickerRow::Heading(index));
         }
-        if collapsed.contains(&section.key) {
+        if headings && collapsed.contains(&section.key) {
             continue;
         }
         if section
@@ -395,6 +405,9 @@ impl Root {
     pub(super) fn ensure_stickers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let search = cx.new(|cx| {
             let mut editor = Editor::new(editor_style(), cx);
+            editor.set_scrolling_single_line();
+            editor.set_keeps_text(true);
+            editor.set_reports_all_edits(true);
             editor.set_placeholder("Find the perfect sticker".to_owned());
             editor
         });
@@ -404,22 +417,13 @@ impl Root {
                     let query = editor.read(cx).text().to_owned();
                     this.refresh_stickers(&query, cx);
                 }
-                // Enter picks the first result.
+                // Enter and the inspector must agree, even if the first
+                // category is folded or the highlighted tile is Upload.
                 EditorEvent::Submit(_) => {
-                    let first = this.sticker_ui.picker.as_ref().and_then(|picker| {
-                        // The highlighted cell (module 118057) before the first result.
-                        if let Some(Cell::Sticker(sticker)) = picker.hovered.as_ref() {
-                            return Some(sticker.id);
-                        }
-                        picker.sections.first().and_then(|section| {
-                            section.cells.iter().find_map(|cell| match cell {
-                                Cell::Sticker(sticker) => Some(sticker.id),
-                                Cell::Create => None,
-                            })
-                        })
-                    });
-                    if let Some(id) = first {
-                        this.choose_sticker(id, false, cx);
+                    if !this.loading_sticker_packs()
+                        && let Some(Cell::Sticker(sticker)) = this.inspected_cell()
+                    {
+                        this.choose_sticker(sticker.id, false, cx);
                     }
                 }
                 EditorEvent::Cancel => this.picker = None,
@@ -461,7 +465,9 @@ impl Root {
             // Every row is measured at once (a few hundred plain boxes), so scroll distances are exact.
             list: ListState::new(0, ListAlignment::Top, px(400.)).measure_all(),
             visible: 0..VISIBLE_ROWS,
-            collapsed: HashSet::new(),
+            collapsed: self
+                .stores
+                .collapsed_sections(dc_proto::settings::PickerSections::Sticker),
             hovered: None,
             query: String::new(),
             scrolled: false,
@@ -584,7 +590,7 @@ impl Root {
         let Some(picker) = self.sticker_ui.picker.as_mut() else {
             return;
         };
-        picker.hovered = None;
+        picker.clear_inspection(cx);
         picker.query = query.to_owned();
         picker.sections = sections;
         picker.rows = rows;
@@ -633,11 +639,30 @@ impl Root {
         let Some(picker) = self.sticker_ui.picker.as_mut() else {
             return;
         };
-        if !picker.collapsed.remove(key) {
+        let collapsed = !picker.collapsed.remove(key);
+        if collapsed {
             picker.collapsed.insert(key.to_owned());
         }
+        let top = picker.list.logical_scroll_top();
+        picker.clear_inspection(cx);
         picker.rows = rows_of(&picker.sections, &picker.collapsed, true, picker.columns);
         picker.list.reset(picker.rows.len());
+        // Keep the clicked header in view, including the sticky one.
+        if let Some(row) = picker
+            .rows
+            .iter()
+            .position(|r| matches!(r, StickerRow::Heading(i) if picker.sections[*i].key == key))
+        {
+            picker.list.scroll_to(if top.item_ix < row {
+                top
+            } else {
+                ListOffset {
+                    item_ix: row,
+                    offset_in_item: px(0.),
+                }
+            });
+        }
+        self.save_picker_section(dc_proto::settings::PickerSections::Sticker, key, collapsed);
         cx.notify();
     }
 
@@ -662,6 +687,7 @@ impl Root {
         let Some(picker) = self.sticker_ui.picker.as_mut() else {
             return;
         };
+        picker.clear_inspection(cx);
         if let Some(row) = picker
             .rows
             .iter()
@@ -701,6 +727,9 @@ impl Root {
         ctrl: bool,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.loading_sticker_packs() {
+            return false;
+        }
         let Some(picker) = self.sticker_ui.picker.as_ref() else {
             return false;
         };
@@ -1390,12 +1419,12 @@ impl Root {
     fn inspected_cell(&self) -> Option<Cell> {
         let picker = self.sticker_ui.picker.as_ref()?;
         picker.hovered.clone().or_else(|| {
-            picker
-                .sections
-                .iter()
-                .flat_map(|section| section.cells.iter())
-                .next()
-                .cloned()
+            picker.rows.iter().find_map(|row| match *row {
+                StickerRow::Cells { section, start } => {
+                    picker.sections[section].cells.get(start).cloned()
+                }
+                _ => None,
+            })
         })
     }
 
@@ -1590,26 +1619,15 @@ impl Root {
         }
     }
 
+    fn loading_sticker_packs(&self) -> bool {
+        !self.stores.stickers.has_loaded_packs() && !self.fetch_failures.contains_key(PACKS_KEY)
+    }
+
     /// The tab's panel under the tab bar: the search field, the rail, the list and the inspector.
     pub(super) fn sticker_panel(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(picker) = self.sticker_ui.picker.as_ref() else {
             return div().into_any_element();
         };
-        // `t3` of module 1554: the tab is a spinner until the packs arrive (and the view once they have, or after a
-        // failed read, which draws its empty state).
-        if !self.stores.stickers.has_loaded_packs()
-            && !self.fetch_failures.contains_key(super::stickers::PACKS_KEY)
-        {
-            return div()
-                .parity("sticker-loading")
-                .flex()
-                .flex_1()
-                .min_h(px(0.))
-                .items_center()
-                .justify_center()
-                .child(super::login::wandering_cubes())
-                .into_any_element();
-        }
         let search = picker.search.clone();
         let focused = search.read(cx).focus_handle(cx).is_focused(window);
         let header = div().h(px(53.)).px(px(16.)).pb(px(12.)).flex().child(
@@ -1645,6 +1663,27 @@ impl Root {
                 )
                 .child(div().flex_1().min_w(px(0.)).pr(px(12.)).child(search)),
         );
+        // Keep the search editor mounted through the first fetch. Replacing
+        // the field with the spinner left Enter targeting the chat draft.
+        if self.loading_sticker_packs() {
+            return div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h(px(0.))
+                .child(header)
+                .child(
+                    div()
+                        .parity("sticker-loading")
+                        .flex()
+                        .flex_1()
+                        .min_h(px(0.))
+                        .items_center()
+                        .justify_center()
+                        .child(super::login::wandering_cubes()),
+                )
+                .into_any_element();
+        }
         let sticky = (picker.query.trim().is_empty() && !picker.rows.is_empty())
             .then(|| {
                 picker
@@ -1670,6 +1709,8 @@ impl Root {
                     .top_0()
                     .left_0()
                     .right(px(16.))
+                    .block_mouse_except_scroll()
+                    .debug_selector(|| "sticker-sticky-heading".into())
                     .child(self.sticker_heading(section, true, cx))
             }));
         div()
