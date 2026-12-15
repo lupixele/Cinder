@@ -377,11 +377,15 @@ impl Root {
                     .into_any_element()
             }
             None => svg()
-                .path(if super::theme_layout().is_some() {
-                    "icons/home.svg"
-                } else {
-                    crate::branding::home_path()
-                })
+                .path(
+                    if crate::branding::selected() == crate::branding::IconSet::Cinder {
+                        crate::branding::home_path()
+                    } else if super::theme_layout().is_some() {
+                        "icons/home.svg"
+                    } else {
+                        crate::branding::home_path()
+                    },
+                )
                 .size(px(24.))
                 .flex_none()
                 .text_color(

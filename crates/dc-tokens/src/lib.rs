@@ -57,6 +57,51 @@ pub fn system24_color(name: &str) -> Option<u32> {
         .or_else(|| Theme::Midnight.get(name))
 }
 
+/// Experimental Cinder accent override: remaps System24's violet ramp and inherited
+/// Discord blurple tokens onto Cinder's ember orange (`#FF611A`).
+pub fn cinder_accent_color(name: &str) -> Option<u32> {
+    let base = system24_color(name)?;
+    Some(match base {
+        // System24 violet ramp + translucent accents
+        0xc598e7ff => 0xff8a47ff,
+        0xb589d6ff => 0xff611aff,
+        0xa679c6ff | 0xa57ac6ff => 0xe85614ff,
+        0x966ab5ff | 0x966bb5ff => 0xc9480dff,
+        0x875ca5ff => 0xa83808ff,
+        0xb589d61a => 0xff611a1a,
+        0xb589d633 => 0xff611a33,
+        0xb589d64d => 0xff611a4d,
+        // Inherited Midnight / Discord blurple ramp (--brand-*, --control-brand-*, --mention-*)
+        0xe6eaffff => 0xffe5d6ff,
+        0xe0e3ffff | 0xdbe2ffff => 0xffd9c2ff,
+        0xd1daffff => 0xffccadff,
+        0xc7d2ffff => 0xffbe99ff,
+        0xcdd7ffff => 0xffb58aff,
+        0xb6c5ffff => 0xffad7eff,
+        0xa3b5ffff => 0xff9c63ff,
+        0x94a8ffff => 0xff9252ff,
+        0x8ca0fdff => 0xff8a47ff,
+        0x7487f8ff => 0xff7a33ff,
+        0x6c7ff6ff => 0xff7029ff,
+        0x6374f4ff => 0xff6821ff,
+        0x5865f2ff => 0xff611aff,
+        0x5865f23d => 0xff611a3d,
+        0x505ddbff => 0xe85614ff,
+        0x4654c0ff | 0x4752c4ff => 0xc9480dff,
+        0x3a48a3ff => 0xa83808ff,
+        0x303e8dff => 0x8c2e06ff,
+        0x29367cff => 0x732405ff,
+        0x1c295fff => 0x5c1c04ff,
+        0x1a275bff => 0x521803ff,
+        0x172354ff | 0x19175cff => 0x471503ff,
+        0x14204cff => 0x3d1102ff,
+        0x0c173aff => 0x2e0c02ff,
+        0x050d24ff => 0x1f0801ff,
+        0x01030cff => 0x120401ff,
+        other => other,
+    })
+}
+
 /// What an unknown token resolves to outside debug builds.
 pub const UNKNOWN_TOKEN: u32 = 0x0000_0000;
 

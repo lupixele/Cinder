@@ -17,16 +17,16 @@ fn top_tabs() -> Option<super::plugin_hooks::channel_tabs::Cfg> {
     })
 }
 
-/// The top bar matches System24's 40px vanilla/tabs chrome height (with 8px gap below for panel labels).
+/// The top bar matches System24's 36px chrome height (with 6px gap below for panel labels).
 pub(super) fn titlebar_height() -> f32 {
-    top_tabs().map_or(40., |config| {
+    top_tabs().map_or(36., |config| {
         super::plugin_hooks::channel_tabs::top_chrome_height(&config)
     })
 }
 
-/// Gap below the 40px top bar (`margin-bottom: max(6px, calc(var(--gap) - 4px))` in System24 `tabs.css`).
+/// Gap below the top bar so `-9px` panel labels sit cleanly without clipping.
 pub(super) fn titlebar_bottom_margin() -> f32 {
-    (layout().gap - 4.).max(6.)
+    6.
 }
 
 /// Keep trailing top-bar actions (friends, inbox, help, update) in the 40px top bar alongside window controls.
@@ -36,6 +36,11 @@ pub(super) fn actions_in_channel_header() -> bool {
 
 /// Default System24's `--gap`, `--border-thickness`, `--bg-4`, and unrounded panel geometry.
 pub(super) fn layout() -> ThemeLayout {
+    let border_hover = if crate::branding::selected() == crate::branding::IconSet::Cinder {
+        dc_tokens::cinder_accent_color("--border-hover")
+    } else {
+        dc_tokens::system24_color("--border-hover")
+    };
     ThemeLayout {
         gap: 12.,
         radius: 0.,
@@ -45,15 +50,21 @@ pub(super) fn layout() -> ThemeLayout {
         rail_full_height: true,
         shell: dc_themes::layout::ThemeShell {
             divider_thickness: Some(DIVIDER_THICKNESS),
+            input_height: Some(54.),
             separate_input: true,
+            border_hover,
+            border_transition: dc_themes::layout::ThemeTransition {
+                ms: 200.,
+                curve: [0.25, 0.1, 0.25, 1.],
+            },
             ..Default::default()
         },
     }
 }
 
-/// Maps `origin/main`'s floating-panel frame IDs to System24's panel caption labels.
-pub(super) fn panel_label_for(id: &str) -> Option<gpui::Div> {
-    let label = match id {
+/// Maps `origin/main`'s floating-panel frame IDs to System24's panel caption names.
+pub(super) fn panel_label_name(id: &str) -> Option<&'static str> {
+    Some(match id {
         "panel-frame-rail" => "nav",
         "panel-frame-channels" => "channels",
         "panel-frame-header" => "channel",
@@ -63,8 +74,12 @@ pub(super) fn panel_label_for(id: &str) -> Option<gpui::Div> {
         "panel-frame-list" => "list",
         "panel-frame-activity" => "activity",
         _ => return None,
-    };
-    Some(panel_label(label))
+    })
+}
+
+/// Maps `origin/main`'s floating-panel frame IDs to System24's panel caption labels.
+pub(super) fn panel_label_for(id: &str) -> Option<gpui::Div> {
+    panel_label_name(id).map(panel_label)
 }
 
 /// The CSS pseudo-element panel caption as a real GPUI element.
@@ -96,8 +111,10 @@ mod tests {
         assert_eq!(layout.border_color, Some(0x6f6f6f33));
         assert_eq!(layout.background, Some(0x141414ff));
         assert!(layout.rail_full_height);
-        assert_eq!(super::titlebar_height(), 40.);
-        assert_eq!(super::titlebar_bottom_margin(), 8.);
+        assert!(layout.shell.border_hover.is_some());
+        assert_eq!(layout.shell.border_transition.ms, 200.);
+        assert_eq!(super::titlebar_height(), 36.);
+        assert_eq!(super::titlebar_bottom_margin(), 6.);
         assert!(!super::actions_in_channel_header());
     }
 }

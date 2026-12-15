@@ -678,12 +678,19 @@ fn desaturated(colour: Rgba, factor: f32) -> Rgba {
 }
 
 pub(crate) fn color(name: &str) -> Rgba {
+    let native_color = |name: &str| {
+        if crate::branding::selected() == crate::branding::IconSet::Cinder {
+            dc_tokens::cinder_accent_color(name)
+        } else {
+            dc_tokens::system24_color(name)
+        }
+    };
     if THEME_OVERRIDES_SUSPENDED.load(std::sync::atomic::Ordering::Relaxed) {
-        return rgba(dc_tokens::system24_color(name).unwrap_or_else(|| theme().color(name)));
+        return rgba(native_color(name).unwrap_or_else(|| theme().color(name)));
     }
     // Not in the pinned client: a plugin's colour scope (MessageLogger's deleted text, `plugin_hooks/message_logger.rs`).
     let name = plugin_hooks::scoped_token(name).unwrap_or(name);
-    let colour = dc_tokens::system24_color(name)
+    let colour = native_color(name)
         .map(rgba)
         .or_else(|| crate::themes::color_override(name, theme()))
         .or_else(|| settings::client_theme::overlay(name))
@@ -771,6 +778,9 @@ pub(crate) fn theme_panel(
         .relative()
         .group("themed-panel")
         .group(id)
+        .when_some(system24::panel_label_name(id), |panel, label| {
+            panel.group(label)
+        })
         .rounded(px(layout.radius))
         .bg(theme_panel_fill(layout))
         .child(content)
@@ -12158,7 +12168,9 @@ impl Root {
             .bg(color("--background-base-low"))
             .border_2()
             .border_color(color("--border-normal"))
-            .hover(|style| style.border_color(color("--border-hover")))
+            .when(theme_layout().is_none(), |panel| {
+                panel.hover(|style| style.border_color(color("--border-hover")))
+            })
             // A floating-panel theme: a gap from the window's edges, under the server list and the channel list (the
             // channel list only when the server list runs the full height), the theme's corners and border.
             .when_some(theme_layout(), |panel, layout| {
@@ -18196,19 +18208,11 @@ impl Root {
                         "--border-muted"
                     }))
                     .when_some(detached, |input, layout| {
-                        theme_interactions::border(input, layout.shell)
+                        input
                             .bg(theme_panel_fill(layout))
                             .rounded(px(layout.radius))
-                            .border(px(layout.border_width))
-                            .border_color(
-                                layout
-                                    .border_color
-                                    .map(rgba)
-                                    .unwrap_or_else(|| color("--border-subtle")),
-                            )
-                            .when(layout.shell.border_hover.is_none(), |input| {
-                                input.hover(|style| style.border_color(color("--border-hover")))
-                            })
+                            .border_0()
+                            .p(px(layout.border_width))
                     })
                     .flex()
                     .flex_col()
@@ -18388,13 +18392,14 @@ impl Root {
                                     })
                                     .children(self.message_fetch_timer_badge(cx))
                                     .children(hide_chat_button)
-                                    .children(send_button)
-                                    .child(system24::panel_label("input")),
+                                    .children(send_button),
                             )
                             .into_any_element(),
                     });
                 plugin_hooks::dragify::attach_drop_handlers(composer_box, cx)
                     .id("panel-frame-input")
+                    .children(detached.and_then(|layout| theme_panel_border("panel-frame-input", layout)))
+                    .child(system24::panel_label("input"))
             })
     }
 }
@@ -21097,6 +21102,9 @@ impl Render for Root {
                                                                     "panel-frame-messages",
                                                                     layout,
                                                                 )
+                                                            }))
+                                                            .children(layout.map(|_| {
+                                                                system24::panel_label("chat")
                                                             }))
                                                     };
                                                     this.child(messages)

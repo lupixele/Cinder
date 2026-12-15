@@ -8,19 +8,21 @@ pub enum IconSet {
     #[default]
     Gravecord,
     Original,
+    Cinder,
 }
 impl IconSet {
     pub fn from_name(name: Option<&str>) -> Self {
-        if name == Some("original") {
-            Self::Original
-        } else {
-            Self::Gravecord
+        match name {
+            Some("original") => Self::Original,
+            Some("cinder") => Self::Cinder,
+            _ => Self::Gravecord,
         }
     }
     pub fn name(self) -> &'static str {
         match self {
             Self::Gravecord => "gravecord",
             Self::Original => "original",
+            Self::Cinder => "cinder",
         }
     }
 }
@@ -39,14 +41,24 @@ pub fn home_path() -> &'static str {
     match selected() {
         IconSet::Gravecord => "branding/gravecord/ui/rail_home.svg",
         IconSet::Original => "icons/home.svg",
+        IconSet::Cinder => "branding/cinder/rail_home.svg",
     }
 }
 pub fn preview(set: IconSet) -> Arc<Image> {
-    let bytes: &'static [u8] = match set {
-        IconSet::Gravecord => include_bytes!("../assets/branding/gravecord/app/gravecord_32.png"),
-        IconSet::Original => include_bytes!("../assets/branding/original/app/app_32.png"),
-    };
-    Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()))
+    match set {
+        IconSet::Gravecord => Arc::new(Image::from_bytes(
+            ImageFormat::Png,
+            include_bytes!("../assets/branding/gravecord/app/gravecord_32.png").to_vec(),
+        )),
+        IconSet::Original => Arc::new(Image::from_bytes(
+            ImageFormat::Png,
+            include_bytes!("../assets/branding/original/app/app_32.png").to_vec(),
+        )),
+        IconSet::Cinder => Arc::new(Image::from_bytes(
+            ImageFormat::Svg,
+            include_bytes!("../assets/icons/cinder.svg").to_vec(),
+        )),
+    }
 }
 pub fn login_logo() -> Arc<Image> {
     Arc::new(Image::from_bytes(
@@ -104,10 +116,45 @@ fn ico_frame(bytes: &[u8], size: u32) -> Option<Vec<u8>> {
     None
 }
 
+fn render_cinder_pixmap(size: u32) -> Option<resvg::tiny_skia::Pixmap> {
+    use resvg::{tiny_skia, usvg};
+    static TREE: std::sync::OnceLock<Option<usvg::Tree>> = std::sync::OnceLock::new();
+    let tree = TREE
+        .get_or_init(|| {
+            usvg::Tree::from_data(
+                include_bytes!("../assets/icons/cinder.svg"),
+                &usvg::Options::default(),
+            )
+            .ok()
+        })
+        .as_ref()?;
+    let mut pixmap = tiny_skia::Pixmap::new(size, size)?;
+    let svg_size = tree.size();
+    let transform = tiny_skia::Transform::from_scale(
+        size as f32 / svg_size.width(),
+        size as f32 / svg_size.height(),
+    );
+    resvg::render(tree, transform, &mut pixmap.as_mut());
+    Some(pixmap)
+}
+
+fn render_cinder_rgba(size: u32) -> Option<image::RgbaImage> {
+    let pixmap = render_cinder_pixmap(size)?;
+    let mut rgba = Vec::with_capacity((size * size * 4) as usize);
+    for px in pixmap.pixels() {
+        let c = px.demultiply();
+        rgba.extend_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
+    }
+    image::RgbaImage::from_raw(size, size, rgba)
+}
+
 pub fn app_pixels(set: IconSet, size: u32) -> Option<Vec<u8>> {
+    if set == IconSet::Cinder {
+        return render_cinder_pixmap(size).map(resvg::tiny_skia::Pixmap::take);
+    }
     let root = crate::find_assets()?;
     let file = match set {
-        IconSet::Gravecord => "gravecord/app/gravecord.ico",
+        IconSet::Gravecord | IconSet::Cinder => "gravecord/app/gravecord.ico",
         IconSet::Original => "original/app/app.ico",
     };
     decode_icon(&root.join("branding").join(file), size)
@@ -173,9 +220,17 @@ fn tray_image(
         .copied()
         .find(|(width, _)| *width >= size)
         .unwrap_or((80, "@5x"));
+    if set == IconSet::Cinder
+        && matches!(icon, crate::tray::Icon::Default | crate::tray::Icon::Unread)
+    {
+        return render_cinder_rgba(size);
+    }
+    let folder = match set {
+        IconSet::Cinder => "gravecord",
+        _ => set.name(),
+    };
     let path = root.join(format!(
-        "branding/{}/systemtray/win32/{}{}.png",
-        set.name(),
+        "branding/{folder}/systemtray/win32/{}{}.png",
         icon.file(),
         suffix
     ));
@@ -223,7 +278,7 @@ mod tests {
                 .unwrap()
                 .into_rgba8();
                 let expected = (width, premultiplied(reference));
-                for set in [IconSet::Gravecord, IconSet::Original] {
+                for set in [IconSet::Gravecord, IconSet::Original, IconSet::Cinder] {
                     assert_eq!(tray_at(&root, set, icon, width).unwrap(), expected);
                 }
             }
@@ -244,7 +299,7 @@ mod tests {
     fn both_tray_sets_supply_all_states_at_each_optical_size() {
         use crate::tray::Icon::*;
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-        for set in [IconSet::Gravecord, IconSet::Original] {
+        for set in [IconSet::Gravecord, IconSet::Original, IconSet::Cinder] {
             for icon in [Default, Unread, Connected, Speaking, Muted, Deafened] {
                 for width in [16, 20, 21, 22, 24, 29, 32, 40, 48, 64, 80] {
                     let (size, pixels) = tray_at(&root, set, icon, width).unwrap();
@@ -259,14 +314,14 @@ mod tests {
     fn unset_or_unknown_icon_choice_defaults_to_gravecord() {
         assert_eq!(IconSet::from_name(None), IconSet::Gravecord);
         assert_eq!(IconSet::from_name(Some("future")), IconSet::Gravecord);
-        for set in [IconSet::Gravecord, IconSet::Original] {
+        for set in [IconSet::Gravecord, IconSet::Original, IconSet::Cinder] {
             assert_eq!(IconSet::from_name(Some(set.name())), set);
         }
     }
     #[test]
     fn both_icon_sets_show_the_official_badges_at_their_native_size() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-        for set in [IconSet::Gravecord, IconSet::Original] {
+        for set in [IconSet::Gravecord, IconSet::Original, IconSet::Cinder] {
             for index in 0..11 {
                 let pixels = badge_at(&root, set, index).expect("valid native ICO frame");
                 assert_eq!(pixels.len(), 16 * 16 * 4);

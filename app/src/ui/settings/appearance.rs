@@ -200,6 +200,7 @@ impl Root {
         let options = [
             (IconSet::Gravecord, "Gravecord"),
             (IconSet::Original, dc_intl::tr("Original")),
+            (IconSet::Cinder, "Cinder (Experimental)"),
         ]
         .into_iter()
         .map(|(set, label)| {
@@ -223,6 +224,8 @@ impl Root {
                 .on_click(cx.listener(move |_, _, window, cx| {
                     branding::select(set);
                     crate::notifications::refresh_window_icons(window);
+                    crate::ui::regions::notify_all(cx);
+                    cx.refresh_windows();
                     cx.notify();
                 }))
                 .child(img(branding::preview(set)).size(px(32.)))
@@ -234,9 +237,9 @@ impl Root {
             .child(div().font_weight(FontWeight(600.)).child("Icon Set"))
             .child(div().text_size(px(14.)).line_height(px(18.)).text_color(color("--text-subtle"))
                 .child(if cfg!(windows) {
-                    "Choose Gravecord or original icons. Windows shortcuts keep the Gravecord icon."
+                    "Choose Gravecord, original, or experimental Cinder (with ember accent). Windows shortcuts keep the Gravecord icon."
                 } else {
-                    "Choose Gravecord or original icons. The app menu entry keeps the Gravecord icon."
+                    "Choose Gravecord, original, or experimental Cinder (with ember accent). The app menu entry keeps the Gravecord icon."
                 }))
             .child(div().flex().gap(px(12.)).children(options)).into_any_element()
     }

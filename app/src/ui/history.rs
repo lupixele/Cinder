@@ -263,7 +263,7 @@ impl Root {
         } else {
             37.
         });
-        let top = px(if unrounded { 8. } else { 4. });
+        let top = px(if unrounded { 6. } else { 4. });
         if enabled {
             let tip = Tip::shortcut(
                 dc_intl::tr(if back { "Go back" } else { "Go forward" }),

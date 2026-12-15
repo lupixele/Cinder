@@ -2296,7 +2296,7 @@ impl Root {
                     .flex_none()
                     .w(px(320.))
                     .h_full()
-                    .p(px(8.))
+                    .p(px(if super::theme_layout().is_some() { 0. } else { 8. }))
                     .bg(color("--background-base-lower"))
                     .child(
                         div()
@@ -2726,7 +2726,7 @@ impl Root {
             .flex_none()
             .w(px(320. + 2. * margins.side))
             .h_full()
-            .p(px(8.))
+            .p(px(if super::theme_layout().is_some() { 0. } else { 8. }))
             .bg(super::theme_layout().map_or_else(
                 || color("--background-base-lower"),
                 super::theme_panel_fill,
