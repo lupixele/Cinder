@@ -1,62 +1,40 @@
 <div align="center">
 
-# gravecord
+# cinder
 
-<img src="docs/media/icon.svg" alt="gravecord icon" width="128" height="128">
+<img src="app/assets/icons/cinder.svg" alt="cinder icon" width="128" height="128">
 
-**The Discord desktop client, rebuilt as a native Windows app in Rust.**<br>
-No Electron and no browser engine behind the interface. It looks and behaves like the official client, and it ships with 328 Vencord and Equicord plugins built in.
+**A native Windows Discord client in Rust + GPUI, featuring a native System24 layout and Cinder ember theme.**<br>
+Forked from [gravecord](https://github.com/LoreanXavier/gravecord) — no Electron, no browser engine behind the UI, and 328 Vencord and Equicord plugins built in.
 
-<a href="https://github.com/LoreanXavier/gravecord/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Windows-5865F2?style=for-the-badge&logo=windows&logoColor=white" alt="Download gravecord for Windows"></a>
-<a href="https://www.patreon.com/loreanxavier"><img src="https://img.shields.io/badge/Support%20gravecord%20on%20Patreon-F96854?style=for-the-badge&logo=patreon&logoColor=white" alt="Support gravecord on Patreon"></a>
-<a href="https://discord.gg/8UV9SQTtAB"><img src="https://img.shields.io/badge/Join%20the%20Discord%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the official gravecord Discord server"></a>
+<a href="https://github.com/lupixele/cinder/releases"><img src="https://img.shields.io/badge/Download%20Beta%20for%20Windows-FF611A?style=for-the-badge&logo=windows&logoColor=white" alt="Download cinder for Windows"></a>
 
-![Release](https://img.shields.io/github/v/release/LoreanXavier/gravecord?style=flat-square&label=release&color=5865F2)
-![Downloads](https://img.shields.io/github/downloads/LoreanXavier/gravecord/total?style=flat-square&color=2b2b2b)
+![Release](https://img.shields.io/github/v/release/lupixele/cinder?include_prereleases&style=flat-square&label=release&color=FF611A)
+![Downloads](https://img.shields.io/github/downloads/lupixele/cinder/total?style=flat-square&color=2b2b2b)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-2b2b2b?style=flat-square)
 ![Built with](https://img.shields.io/badge/Rust%20%2B%20GPUI-2b2b2b?style=flat-square&logo=rust&logoColor=white)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-2b2b2b?style=flat-square)
 
-<img src="docs/media/demo.gif" alt="gravecord running: switching servers, opening a chat, a profile and the plugin list" width="100%">
-
-**[Why](#why-gravecord) · [Screenshots](#screenshots) · [Install](#install) · [Features](#features) · [Plugins](#built-in-plugins) · [Your data](#your-account-and-your-data) · [Status](#status) · [Building](#building-from-source) · [Community](#community) · [Support](#support)**
+**[What's in Cinder](#whats-in-cinder) · [Install](#install) · [Features](#features) · [Plugins](#built-in-plugins) · [Your data](#your-account-and-your-data) · [Status](#status) · [Building](#building-from-source) · [Credits](#credits-and-attributions)**
 
 </div>
 
-> [!IMPORTANT]
-> **gravecord is made by one person in their spare time.** If you want to see it finished, please consider supporting it on [**Patreon**](https://www.patreon.com/loreanxavier).
-
 > [!WARNING]
-> gravecord is an unofficial client. It is not made or endorsed by Discord, and third-party clients are against Discord's terms: using one is your own decision, on your own account. It is pre-1.0, so some screens are still missing (see [Status](#status)).
+> cinder is an unofficial client (forked from [gravecord](https://github.com/LoreanXavier/gravecord)). It is not made or endorsed by Discord, and third-party clients are against Discord's terms: using one is your own decision, on your own account. It is pre-1.0, so some screens are still missing (see [Status](#status)).
 
-## Why gravecord
+## What's in Cinder
 
-The official Discord desktop app is a web application running inside Electron. gravecord is the same client written
-again as one native program: Rust throughout, drawn on the GPU with [GPUI](https://github.com/zed-industries/zed), the
-UI framework of the Zed editor.
+cinder builds on [gravecord](https://github.com/LoreanXavier/gravecord)'s native Rust + [GPUI](https://github.com/zed-industries/zed) client with a native **System24** layout and **Cinder** visual identity:
 
-- **Native, not a wrapper.** One program and a ~45 MB installer (down from 61.1 MB). No Chromium, no Node, no web page
-  behind the interface.
-- **Low memory use, measured locally.** No `SetProcessWorkingSetSize` page-out tricks. On a recorded account replay
-  (untrimmed focused working set, 0 plugins), 0.5.0 starts at **30.9 MiB** (`32.4 MB`) and settles at **40.8 MiB**
-  (`42.8 MB`) idle, compared to **74.7 MB** on Discord Phoenix 2.0.2 and **141.6 MB** on gravecord 0.4. On a real
-  logged-in 19-server account (901 channels, 19k member rows, photo browsing, Shop and Discover), 0.5.0 stays around
-  **60.7 to 66.1 MiB** with 0 plugins and **73.7 to 85.7 MiB** with **155 plugins enabled**, and occluded windows draw
-  **0 frames/min**.
-- **It looks like Discord, because it is measured against Discord.** Every screen is compared element by element
-  against captures of a pinned official build (desktop 1.0.9267, web build 667580). Stores, actions, routes and
-  strings keep their official names.
-- **Calls that work with everyone else.** Voice, camera and Go Live with end-to-end encryption (DAVE), zero-copy D3D11
-  NV12 hardware H.264 encode and decode on isolated capture and encode devices, noise suppression and echo cancellation.
-- **Spotify Listen Along.** Launches Spotify if it is closed, stays in sync with clock-skew and drift correction,
-  supports podcasts and shared-server listeners, and includes a native status bar with re-sync and device picker controls.
-- **328 plugins built in.** Vencord and Equicord plugins rewritten in Rust and compiled into the client. Nothing is
-  injected and nothing is patched, so a Discord update cannot break them. All of them are off until you turn them on.
-- **Nothing phones home.** There is no gravecord server, account or analytics. It talks to Discord, and to GitHub
-  for updates.
+- **Native System24 panel layout:** Floating, sharp-cornered panels (`nav`, `channels`, `channel`, `chat`, `input`, `user`, `members`, `friends`, `list`, `activity`) with `DM Mono` typography and consistent border and caption hover highlights.
+- **Cinder ember theme (`Settings > Appearance`):** Select **Cinder (Experimental)** under Icon Set to remap System24's violet/blurple palette onto Cinder's ember orange (`#FF611A`) and apply the cut-out ember stone window, taskbar, tray, and monochrome rail icons.
+- **Native, not a wrapper:** One program and a ~46 MB installer. No Chromium, no Node, no web page behind the interface.
+- **Low memory use, measured locally:** Inherits gravecord's untrimmed ~30–66 MiB memory footprint and zero-frame-rate occluded windows.
+- **Calls that work with everyone else:** Voice, camera and Go Live with end-to-end encryption (DAVE), zero-copy D3D11 NV12 hardware H.264 encode and decode, DeepFilterNet noise suppression and echo cancellation.
+- **Spotify Listen Along & 328 built-in plugins:** Native Vencord and Equicord plugin ports compiled directly into the client (all off by default except MessageClickActions).
+- **Nothing phones home:** Talks only to Discord (and GitHub for update checks if configured).
 
-Web content that has to stay web content (Activities, the captcha, embedded video players) runs in a separate
-WebView2 host. Everything else is native.
+Web content that has to stay web content (Activities, the captcha, embedded video players) runs in a separate WebView2 host. Everything else is native.
 
 ### Memory and footprint (measured locally)
 
@@ -674,15 +652,14 @@ Developer and Log Out:
 - Taskbar badges and flashing, and Windows notifications.
 - One instance at a time, and spellcheck.
 - The login token is kept in Windows Credential Manager, never in a file.
-- Branding: Gravecord artwork by default, with an Original option under Settings > Appearance. The executable and
-  installer keep the Gravecord icon.
+- Branding: Gravecord artwork by default, with **Original** and **Cinder (Experimental)** options under Settings > Appearance (selecting Cinder enables the `#FF611A` ember accent and cut-out ember stone window, taskbar, tray, and rail icons).
 
 ## Install
 
 ### Installer
 
 1. Download `gravecord-setup.exe` from the repository's
-   [Releases](https://github.com/LoreanXavier/gravecord/releases) page.
+   [Releases](https://github.com/lupixele/cinder/releases) page.
 2. Run it. It installs per user, without administrator rights, into `%LOCALAPPDATA%\Programs\gravecord` by default.
    - **Change** picks another folder.
    - The desktop shortcut is optional.
@@ -698,7 +675,7 @@ that folder (keeping is the default). See [docs/installer.md](docs/installer.md)
 ### Portable
 
 A portable copy is the folder with `gravecord.exe` next to its `app\assets` folder. Download `gravecord-portable.zip`
-from the [Releases](https://github.com/LoreanXavier/gravecord/releases) page, unpack it and run `gravecord.exe` (or
+from the [Releases](https://github.com/lupixele/cinder/releases) page, unpack it and run `gravecord.exe` (or
 build one yourself with `cargo xtask package --portable-zip`). A portable copy does not update itself.
 
 ### Linux
@@ -894,14 +871,9 @@ More about the project:
 - [PLUGINS.md](PLUGINS.md): the built-in plugins.
 - [PRIVACY.md](PRIVACY.md): what is sent where, and what stays on your PC.
 
-## Community
+## Issues & Releases
 
-The official gravecord Discord server is the place to ask for help, talk about plugins, try nightly builds and follow
-releases: **[discord.gg/8UV9SQTtAB](https://discord.gg/8UV9SQTtAB)**.
-
-Bug reports and feature requests still go to [GitHub issues](https://github.com/LoreanXavier/gravecord/issues), so
-they are tracked in one place. I will never ask you to run a command or download a file from a chat message or an
-issue comment: the only downloads are on the [releases page](https://github.com/LoreanXavier/gravecord/releases).
+Bug reports and feature requests go to [GitHub issues](https://github.com/lupixele/cinder/issues). The only official Cinder downloads are on the [releases page](https://github.com/lupixele/cinder/releases).
 
 ## Contributing
 
@@ -925,6 +897,7 @@ same terms.
 
 ## Credits and attributions
 
+- **[gravecord](https://github.com/LoreanXavier/gravecord)** (GPL-3.0-or-later) by LoreanXavier — the upstream native Rust/GPUI Discord client that cinder is forked from.
 - **[GPUI](https://github.com/zed-industries/zed)** (Apache-2.0), the UI framework of the Zed editor, built from a
   pinned commit with the patch in `patches/gpui.patch`.
 - **[Serein](https://github.com/ViceVerse-cz/Serein)** (MIT OR Apache-2.0). Parts are adapted from it, and every
@@ -952,10 +925,3 @@ AI coding tools were used in developing and debugging this client. My focus has 
 comparing builds with captures of it, identifying discrepancies, testing real calls and prioritizing fixes.
 
 Noise suppression uses the DeepFilterNet machine-learning model when enabled.
-
-## Support
-
-gravecord is built in spare time by one person. If you want to see it reach 1.0 and beyond, supporting it
-on Patreon is the way to help:
-
-<a href="https://www.patreon.com/loreanxavier"><img src="https://img.shields.io/badge/Support%20gravecord%20on%20Patreon-F96854?style=for-the-badge&logo=patreon&logoColor=white" alt="Support gravecord on Patreon"></a>
