@@ -69,6 +69,7 @@ pub(super) fn panel_label_name(id: &str) -> Option<&'static str> {
         "panel-frame-channels" => "channels",
         "panel-frame-header" => "channel",
         "panel-frame-messages" => "chat",
+        "panel-frame-input" => "input",
         "panel-frame-members" => "members",
         "panel-frame-friends" => "friends",
         "panel-frame-list" => "list",

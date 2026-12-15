@@ -205,7 +205,7 @@ impl Native {
         data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
         data.uCallbackMessage = callback_message();
         data.hIcon = icon;
-        for (slot, unit) in data.szTip.iter_mut().zip("gravecord".encode_utf16()) {
+        for (slot, unit) in data.szTip.iter_mut().zip("Cinder".encode_utf16()) {
             *slot = unit;
         }
         let existed = self.present.get();

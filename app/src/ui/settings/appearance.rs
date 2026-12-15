@@ -198,9 +198,9 @@ impl Root {
         use crate::branding::{self, IconSet};
         let selected = branding::selected();
         let options = [
+            (IconSet::Cinder, "Cinder"),
             (IconSet::Gravecord, "Gravecord"),
             (IconSet::Original, dc_intl::tr("Original")),
-            (IconSet::Cinder, "Cinder (Experimental)"),
         ]
         .into_iter()
         .map(|(set, label)| {
@@ -237,9 +237,9 @@ impl Root {
             .child(div().font_weight(FontWeight(600.)).child("Icon Set"))
             .child(div().text_size(px(14.)).line_height(px(18.)).text_color(color("--text-subtle"))
                 .child(if cfg!(windows) {
-                    "Choose Gravecord, original, or experimental Cinder (with ember accent). Windows shortcuts keep the Gravecord icon."
+                    "Choose Cinder, Gravecord, or original icons. Windows shortcuts keep the Cinder icon."
                 } else {
-                    "Choose Gravecord, original, or experimental Cinder (with ember accent). The app menu entry keeps the Gravecord icon."
+                    "Choose Cinder, Gravecord, or original icons. The app menu entry keeps the Cinder icon."
                 }))
             .child(div().flex().gap(px(12.)).children(options)).into_any_element()
     }

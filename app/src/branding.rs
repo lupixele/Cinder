@@ -5,17 +5,17 @@ use std::{path::Path, sync::Arc};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum IconSet {
-    #[default]
     Gravecord,
     Original,
+    #[default]
     Cinder,
 }
 impl IconSet {
     pub fn from_name(name: Option<&str>) -> Self {
         match name {
+            Some("gravecord") => Self::Gravecord,
             Some("original") => Self::Original,
-            Some("cinder") => Self::Cinder,
-            _ => Self::Gravecord,
+            _ => Self::Cinder,
         }
     }
     pub fn name(self) -> &'static str {
@@ -311,9 +311,9 @@ mod tests {
         }
     }
     #[test]
-    fn unset_or_unknown_icon_choice_defaults_to_gravecord() {
-        assert_eq!(IconSet::from_name(None), IconSet::Gravecord);
-        assert_eq!(IconSet::from_name(Some("future")), IconSet::Gravecord);
+    fn unset_or_unknown_icon_choice_defaults_to_cinder() {
+        assert_eq!(IconSet::from_name(None), IconSet::Cinder);
+        assert_eq!(IconSet::from_name(Some("future")), IconSet::Cinder);
         for set in [IconSet::Gravecord, IconSet::Original, IconSet::Cinder] {
             assert_eq!(IconSet::from_name(Some(set.name())), set);
         }
@@ -342,5 +342,18 @@ mod tests {
             badge_at(&root, IconSet::Original, 0)
         );
         assert!(ico_frame(&[0, 0, 1, 0, 255, 255], 16).is_none());
+    }
+
+    #[test]
+    fn cinder_ico_has_standard_sizes() {
+        let bytes = include_bytes!("../assets/icons/cinder.ico");
+        for size in [16, 20, 24, 32, 40, 48, 64, 128, 256] {
+            let frame = ico_frame(bytes, size).expect("valid cinder.ico frame");
+            let img = image::load_from_memory_with_format(&frame, image::ImageFormat::Ico)
+                .unwrap()
+                .into_rgba8();
+            assert_eq!(img.dimensions(), (size, size));
+            assert_eq!(img.get_pixel(0, 0)[3], 0, "corner must be transparent");
+        }
     }
 }

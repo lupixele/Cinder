@@ -2707,7 +2707,7 @@ impl Root {
         let want_title = self.activities.oauth.is_some();
         if want_title != self.activities.oauth_title_active {
             self.activities.oauth_title_active = want_title;
-            let restored = super::plugin_hooks::title::window_base_title("Gravecord");
+            let restored = super::plugin_hooks::title::window_base_title("Cinder");
             if !want_title {
                 self.plugin_window_title = Some(restored.clone());
             }

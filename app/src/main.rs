@@ -204,7 +204,7 @@ fn append_log(dir: &Path, text: &str) {
 
 /// What the user is told when startup fails: the whole error chain, plainly.
 fn fatal_text(error: &anyhow::Error) -> String {
-    format!("gravecord could not start.\n\n{error:#}")
+    format!("Cinder could not start.\n\n{error:#}")
 }
 
 /// A fatal error returned from `main`: written to the active profile's `panic.log`, and shown in a message box
@@ -217,7 +217,7 @@ fn report_fatal(error: &anyhow::Error) {
         append_log(&dir, &format!("fatal startup error: {error:#}\n"));
     }
     if !storage::is_capture_run() {
-        native_message("gravecord", &text);
+        native_message("Cinder", &text);
     }
 }
 
@@ -676,7 +676,7 @@ fn run() -> Result<()> {
     let (mut instance, instance_error) = match instance::claim() {
         Ok(instance::Launch::Forwarded) => return Ok(()),
         Ok(instance::Launch::Unresponsive) => {
-            native_message("gravecord", instance::NOT_RESPONDING);
+            native_message("Cinder", instance::NOT_RESPONDING);
             return Ok(());
         }
         Ok(instance::Launch::Primary(instance)) => (instance, None),
@@ -755,7 +755,7 @@ fn run() -> Result<()> {
     }
     notifications::configure_process();
     let assets_root = find_assets().context(
-        "The program files are incomplete: the app/assets folder was not found next to gravecord.exe. Reinstall gravecord.",
+        "The program files are incomplete: the app/assets folder was not found next to gravecord.exe. Reinstall Cinder.",
     )?;
     let capture = capture_args();
 
@@ -941,7 +941,7 @@ fn run() -> Result<()> {
                             window_min_size: Some(min_size),
                             titlebar: Some(TitlebarOptions {
                                 title: Some(
-                            crate::ui::plugin_hooks::title::window_base_title("gravecord").into(),
+                            crate::ui::plugin_hooks::title::window_base_title("Cinder").into(),
                         ),
                                 appears_transparent: true,
                                 ..Default::default()

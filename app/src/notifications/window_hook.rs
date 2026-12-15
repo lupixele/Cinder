@@ -265,6 +265,22 @@ unsafe extern "system" fn callback(
     } else if msg == message() {
         let state = unsafe { &mut *(data as *mut State) };
         state.ready = true;
+        if let Some(icons) = &state.icons {
+            unsafe {
+                SendMessageW(
+                    hwnd,
+                    WM_SETICON,
+                    Some(WPARAM(0)),
+                    Some(LPARAM(icons.small.0 as isize)),
+                );
+                SendMessageW(
+                    hwnd,
+                    WM_SETICON,
+                    Some(WPARAM(1)),
+                    Some(LPARAM(icons.large.0 as isize)),
+                );
+            }
+        }
         if let Some(generation) = &state.generation {
             generation.fetch_add(1, Ordering::Release);
         }

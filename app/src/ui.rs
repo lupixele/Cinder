@@ -785,7 +785,6 @@ pub(crate) fn theme_panel(
         .bg(theme_panel_fill(layout))
         .child(content)
         .children(theme_panel_border(id, layout))
-        .children(system24::panel_label_for(id))
 }
 
 /// Search and DM profiles have their own fixed widths. A floating-panel
@@ -829,6 +828,9 @@ fn theme_panel_border(id: &'static str, layout: dc_themes::ThemeLayout) -> Optio
     (layout.border_width > 0.).then(|| {
         let edge = div()
             .id(id)
+            .when_some(system24::panel_label_name(id), |edge, label| {
+                edge.group(label)
+            })
             .absolute()
             .inset_0()
             .rounded(px(layout.radius))
@@ -838,7 +840,8 @@ fn theme_panel_border(id: &'static str, layout: dc_themes::ThemeLayout) -> Optio
                     .border_color
                     .map(rgba)
                     .unwrap_or_else(|| color("--border-subtle")),
-            );
+            )
+            .children(system24::panel_label_for(id));
         theme_interactions::border(edge, layout.shell).into_any_element()
     })
 }
@@ -18399,7 +18402,9 @@ impl Root {
                 plugin_hooks::dragify::attach_drop_handlers(composer_box, cx)
                     .id("panel-frame-input")
                     .children(detached.and_then(|layout| theme_panel_border("panel-frame-input", layout)))
-                    .child(system24::panel_label("input"))
+                    .when(detached.is_none(), |box_| {
+                        box_.child(system24::panel_label("input"))
+                    })
             })
     }
 }
@@ -21090,8 +21095,7 @@ impl Render for Root {
                                                                             "panel-frame-messages",
                                                                             layout,
                                                                         )
-                                                                    }))
-                                                                    .child(system24::panel_label("chat")),
+                                                                    })),
                                                             )
                                                             .child(composer)
                                                     } else {
@@ -21102,9 +21106,6 @@ impl Render for Root {
                                                                     "panel-frame-messages",
                                                                     layout,
                                                                 )
-                                                            }))
-                                                            .children(layout.map(|_| {
-                                                                system24::panel_label("chat")
                                                             }))
                                                     };
                                                     this.child(messages)

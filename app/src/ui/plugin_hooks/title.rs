@@ -32,7 +32,7 @@ impl Root {
         if self.activities.oauth_title_active {
             return;
         }
-        let wanted = window_base_title("gravecord");
+        let wanted = window_base_title("Cinder");
         if self.plugin_window_title.as_deref() != Some(wanted.as_str()) {
             self.plugin_window_title = Some(wanted.clone());
             window.set_window_title(&wanted);

@@ -110,7 +110,7 @@ fn warning_card() -> AnyElement {
              your account disabled.",
         ))
         .child(paragraph(
-            "Only use experiments if you know what you're doing. Gravecord is not responsible for any damage caused \
+            "Only use experiments if you know what you're doing. Cinder is not responsible for any damage caused \
              by enabling experiments. If you don't know what an experiment does, ignore it. Do not ask us what \
              experiments do either, we probably don't know.",
         ))

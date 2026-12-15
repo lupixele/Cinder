@@ -78,7 +78,7 @@ pub fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
 }
 
 pub fn ico() -> Vec<u8> {
-    include_bytes!("../../../app/assets/branding/gravecord/app/gravecord.ico").to_vec()
+    include_bytes!("../../../app/assets/icons/cinder.ico").to_vec()
 }
 
 #[cfg(test)]
@@ -104,6 +104,6 @@ mod tests {
         assert_eq!(&image[image.len() - 8..image.len() - 4], b"IEND");
         assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
         assert_eq!(adler32(b"Wikipedia"), 0x11e6_0398);
-        assert_eq!(&ico()[..6], [0, 0, 1, 0, 8, 0]);
+        assert_eq!(&ico()[..6], [0, 0, 1, 0, 9, 0]);
     }
 }

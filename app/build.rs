@@ -7,13 +7,13 @@
 mod version_info;
 
 fn main() {
-    println!("cargo:rerun-if-changed=assets/branding/gravecord/app/gravecord.ico");
+    println!("cargo:rerun-if-changed=assets/icons/cinder.ico");
     println!("cargo:rerun-if-changed=app.rc");
     println!("cargo:rerun-if-changed=../crates/dc-release/src/version_info.rs");
     println!("cargo:rerun-if-env-changed=GRAVECORD_BUILD_VERSION");
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     std::fs::copy(
-        "assets/branding/gravecord/app/gravecord.ico",
+        "assets/icons/cinder.ico",
         out.join("gravecord.ico"),
     )
     .unwrap();
@@ -25,7 +25,7 @@ fn main() {
     std::fs::write(
         out.join("version.rc"),
         version_info::rc(&version_info::Binary {
-            description: "gravecord",
+            description: "Cinder",
             internal_name: "gravecord",
             version: version.trim(),
         }),
