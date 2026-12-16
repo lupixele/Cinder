@@ -1792,7 +1792,7 @@ impl Root {
             .current_user
             .as_ref()
             .and_then(|me| self.stores.presence.get(me.id, None))
-            .map(|presence| presence.activities.clone())
+            .map(|presence| presence.activities.to_vec())
             .unwrap_or_default()
     }
 
@@ -1909,7 +1909,7 @@ impl Root {
             .stores
             .presence
             .get(sender.id, None)
-            .map(|presence| presence.activities.clone())
+            .map(|presence| presence.activities.to_vec())
             .unwrap_or_default();
         let candidates = nudge::candidate_applications(&game_id, None, &[]);
         let found = candidates.iter().find_map(|application| {

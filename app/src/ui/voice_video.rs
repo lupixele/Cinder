@@ -938,6 +938,7 @@ impl Root {
         };
         call.controls
             .set_video_gpu_adapter_luid(self.video.gpu_adapter_luid);
+        self.apply_disabled_cameras();
         call.controls
             .set_video_sink(Some(Arc::new(move |frame| frames.store(frame))));
         self.apply_stream_attenuation();
@@ -1492,6 +1493,7 @@ impl Root {
         let shown = match shown {
             _ if self.call_popped_out() => Shown::Whole,
             Shown::Contain(w, h) => Shown::Contain(w * scale, h * scale),
+            Shown::Cover(w, h) => Shown::Cover(w * scale, h * scale),
             Shown::Whole => Shown::Whole,
         };
         let now = std::time::Instant::now();
@@ -1691,12 +1693,19 @@ impl Root {
         frame: Arc<gpui::Nv12Frame>,
         corner_radius: gpui::Pixels,
     ) -> gpui::Canvas<()> {
+        Self::video_nv12_view_fitted(frame, corner_radius, gpui::ObjectFit::Contain)
+    }
+    pub(super) fn video_nv12_view_fitted(
+        frame: Arc<gpui::Nv12Frame>,
+        corner_radius: gpui::Pixels,
+        fit: gpui::ObjectFit,
+    ) -> gpui::Canvas<()> {
         gpui::canvas(
             |_, _, _| {},
             move |bounds, (), window, _| {
                 #[cfg(windows)]
                 {
-                    let fitted = gpui::ObjectFit::Contain.get_bounds(
+                    let fitted = fit.get_bounds(
                         bounds,
                         gpui::size(
                             gpui::DevicePixels(frame.width as i32),
@@ -1706,7 +1715,7 @@ impl Root {
                     window.paint_nv12_rounded(fitted, corner_radius, frame);
                 }
                 #[cfg(not(windows))]
-                let _ = (bounds, corner_radius, frame, window);
+                let _ = (bounds, corner_radius, frame, window, fit);
             },
         )
     }
@@ -2001,10 +2010,17 @@ impl Root {
 
     /// Whether we are sending a stream (`getCurrentUserActiveStream() != null`).
     pub(in crate::ui) fn own_stream_active(&self) -> bool {
+        self.own_stream_viewers().is_some()
+    }
+
+    /// An empty list still means we are sharing. Game cards only need
+    /// the current viewers, not a copy of the whole stream description.
+    pub(super) fn own_stream_viewers(&self) -> Option<&[u64]> {
         self.video
             .streams
             .values()
-            .any(|live| live.last.role == Role::Send)
+            .find(|live| live.last.role == Role::Send)
+            .map(|live| live.last.viewer_ids.as_slice())
     }
 
     /// Whether anyone but us is in the call's channel.
@@ -2340,6 +2356,38 @@ impl Root {
             _ => "usage: voice join | voice leave | voice state | voice engine | voice status <text|clear>"
                 .to_owned(),
         }
+    }
+
+    /// Supply two different pictures to the local DM call fixture without
+    /// opening a camera or contacting a peer. Use after fake-live watch.
+    #[cfg(feature = "capture")]
+    pub(super) fn fixture_cameras(
+        &mut self,
+        me: u64,
+        other: u64,
+        cx: &mut Context<Self>,
+    ) -> &'static str {
+        if !crate::inert::on() || self.call.is_none() {
+            return "requires an inert call";
+        }
+        if !self.video.pumping {
+            self.video_call_started(cx);
+        }
+        for (user, phase) in [(other, 7), (me, 83)] {
+            self.video.frames.store(dc_voice::RemoteFrame {
+                user,
+                source: dc_voice::VideoSource::Camera,
+                picture: dc_media::Picture::from_bytes(
+                    320,
+                    180,
+                    dc_media::Layout::I420,
+                    dc_media::synthetic::pattern_i420(320, 180, phase),
+                ),
+                colour: dc_media::Colour::default(),
+            });
+        }
+        cx.notify();
+        "two synthetic camera frames"
     }
 
     /// Capture only: a stream shown as live without a connection, ours (`watch` false) or the test person's that this

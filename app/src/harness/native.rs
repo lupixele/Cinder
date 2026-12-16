@@ -123,6 +123,148 @@ pub(crate) fn close(window: &mut gpui::Window, cx: &mut gpui::App) -> Result<(),
     }
 }
 
+#[cfg(windows)]
+fn replay_window(window: &gpui::Window) -> Result<windows::Win32::Foundation::HWND, String> {
+    let hwnd = owned_hidden_window(window)?;
+    if !std::env::var("GRAVECORD_REPLAY").is_ok_and(|url| url.starts_with("http://127.0.0.1:"))
+        || std::env::var("GRAVECORD_INERT").as_deref() != Ok("1")
+        || std::env::var("GRAVECORD_NO_SETTINGS_WRITE").as_deref() != Ok("1")
+    {
+        return Err("requires an inert local replay".into());
+    }
+    Ok(hwnd)
+}
+
+/// Exercise the actual Windows click counter at two independent positions.
+/// Only the capture process's own window on the private replay desktop.
+#[cfg(windows)]
+pub(crate) fn replay_click(window: &gpui::Window, at: Point<Pixels>) -> Result<(), String> {
+    use windows::Win32::{
+        Foundation::{LPARAM, WPARAM},
+        UI::WindowsAndMessaging::{PostMessageW, WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP},
+    };
+    let hwnd = replay_window(window)?;
+    let scale = window.scale_factor();
+    let x = (f32::from(at.x) * scale).round() as i32;
+    let y = (f32::from(at.y) * scale).round() as i32;
+    if x < 0 || y < 0 || x > i16::MAX as i32 || y > i16::MAX as i32 {
+        return Err("outside the test surface".into());
+    }
+    let pos = LPARAM((x | (y << 16)) as isize);
+    for (kind, flags) in [(WM_MOUSEMOVE, 0), (WM_LBUTTONDOWN, 1), (WM_LBUTTONUP, 0)] {
+        unsafe { PostMessageW(Some(hwnd), kind, WPARAM(flags), pos) }.map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Exercise both ways of delivering a composed Vietnamese syllable to
+/// our own replay window. No system input, hooks or clipboard access.
+#[cfg(windows)]
+pub(crate) fn telex_replacement(window: &gpui::Window, delivery: &str) -> Result<(), String> {
+    use windows::Win32::{
+        Foundation::{LPARAM, WPARAM},
+        UI::WindowsAndMessaging::{PostMessageW, WM_CHAR, WM_IME_CHAR, WM_KEYDOWN, WM_KEYUP},
+    };
+    let hwnd = replay_window(window)?;
+    let message = match delivery {
+        "char" => WM_CHAR,
+        "ime" => WM_IME_CHAR,
+        _ => return Err("expected char or ime".into()),
+    };
+    // SAFETY: the handle belongs to this hidden replay and all messages
+    // have fixed scalar values. They never enter the system input stream.
+    let post = |msg, code, flags| {
+        unsafe { PostMessageW(Some(hwnd), msg, WPARAM(code), LPARAM(flags)) }
+            .map_err(|e| e.to_string())
+    };
+    for (erase, text) in [
+        (0, "tie"),
+        (1, "ê"),
+        (0, "ng"),
+        (3, "ếng"),
+        (0, " Vie"),
+        (1, "ê"),
+        (1, "ệ"),
+        (0, "t Nam"),
+    ] {
+        for _ in 0..erase {
+            post(WM_KEYDOWN, 8, 0x000e0001)?;
+            post(WM_KEYUP, 8, 0xc00e0001u32 as isize)?;
+        }
+        for unit in text.encode_utf16() {
+            post(message, usize::from(unit), 1)?;
+        }
+    }
+    Ok(())
+}
+
+/// Queue a control shortcut through the Windows message pump used by this
+/// isolated replay. The harness yields to the pump before asking for
+/// "release". SetKeyboardState only affects the calling thread's table.
+/// Never place input in the desktop queue or change the foreground window.
+#[cfg(windows)]
+pub(crate) fn route_shortcut(window: &gpui::Window, key: &str) -> Result<(), String> {
+    use windows::Win32::{
+        Foundation::{LPARAM, WPARAM},
+        UI::{
+            Input::KeyboardAndMouse::{
+                MAPVK_VK_TO_VSC, MapVirtualKeyW, SetKeyboardState, VIRTUAL_KEY, VK_CONTROL,
+                VK_LCONTROL, VK_LSHIFT, VK_SHIFT, VK_TAB,
+            },
+            WindowsAndMessaging::{PostMessageW, WM_KEYDOWN, WM_KEYUP},
+        },
+    };
+    let hwnd = replay_window(window)?;
+    let (stroke, reverse) = match key.as_bytes() {
+        b"next" => (Some(VK_TAB), false),
+        b"previous" => (Some(VK_TAB), true),
+        [digit @ b'1'..=b'9'] => (Some(VIRTUAL_KEY(u16::from(*digit))), false),
+        b"release" => (None, false),
+        _ => return Err("expected next, previous, 1..9, or release".into()),
+    };
+    let mut state = [0u8; 256];
+    if stroke.is_some() {
+        for modifier in [VK_CONTROL, VK_LCONTROL] {
+            state[usize::from(modifier.0)] = 0x80;
+        }
+        if reverse {
+            for modifier in [VK_SHIFT, VK_LSHIFT] {
+                state[usize::from(modifier.0)] = 0x80;
+            }
+        }
+    }
+    // SAFETY: this UI thread owns hwnd on the hidden test desktop. The
+    // keyboard table lives through the call, and the messages contain
+    // only integer key codes and flags for this window.
+    unsafe { SetKeyboardState(&state) }.map_err(|e| e.to_string())?;
+    let post = |code: VIRTUAL_KEY, up: bool| {
+        let scan = unsafe { MapVirtualKeyW(u32::from(code.0), MAPVK_VK_TO_VSC) };
+        let flags = 1 | ((scan & 0xff) << 16) | if up { 0xc0000000 } else { 0 };
+        let message = if up { WM_KEYUP } else { WM_KEYDOWN };
+        unsafe {
+            PostMessageW(
+                Some(hwnd),
+                message,
+                WPARAM(code.0.into()),
+                LPARAM(flags as isize),
+            )
+        }
+        .map_err(|e| e.to_string())
+    };
+    if let Some(code) = stroke {
+        post(VK_CONTROL, false)?;
+        if reverse {
+            post(VK_SHIFT, false)?;
+        }
+        post(code, false)?;
+        post(code, true)?;
+    } else {
+        post(VK_SHIFT, true)?;
+        post(VK_CONTROL, true)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn activate(window: &gpui::Window, active: bool) -> Result<(), String> {
     #[cfg(windows)]
     {

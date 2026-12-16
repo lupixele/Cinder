@@ -7202,6 +7202,230 @@ index 74cd7cc7ce..5b8e2a7603 100644
                      });
                      &mut runs.last_mut().unwrap().glyphs
                  }
+diff --git a/crates/gpui_linux/src/linux.rs b/crates/gpui_linux/src/linux.rs
+index c5afc4a..fdfb345 100644
+--- a/crates/gpui_linux/src/linux.rs
++++ b/crates/gpui_linux/src/linux.rs
+@@ -1,3 +1,5 @@
++#[cfg(any(feature = "wayland", feature = "x11"))]
++mod clipboard_files;
+ mod dispatcher;
+ mod display_connection;
+ mod headless;
+diff --git a/crates/gpui_linux/src/linux/clipboard_files.rs b/crates/gpui_linux/src/linux/clipboard_files.rs
+new file mode 100644
+index 0000000..83bc1a0
+--- /dev/null
++++ b/crates/gpui_linux/src/linux/clipboard_files.rs
+@@ -0,0 +1,108 @@
++//! Decode file-manager copy offers. Plain text, including a typed
++//! file URL, must never be interpreted as an attachment.
++use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths};
++use url::Url;
++
++pub(crate) const GNOME_FILES: &str = "x-special/gnome-copied-files";
++pub(crate) const URI_LIST: &str = "text/uri-list";
++
++pub(crate) fn read(mime: &str, bytes: &[u8]) -> Option<ClipboardItem> {
++    let bytes = bytes.strip_suffix(&[0]).unwrap_or(bytes);
++    let mut lines = std::str::from_utf8(bytes).ok()?.lines();
++    match mime {
++        GNOME_FILES => match lines.next()? {
++            "copy" | "cut" => {}
++            _ => return None,
++        },
++        URI_LIST => {}
++        _ => return None,
++    }
++    let mut paths = ExternalPaths(Default::default());
++    for line in lines {
++        if line.is_empty() || (mime == URI_LIST && line.starts_with('#')) {
++            continue;
++        }
++        // Refuse the whole offer if any item isn't a local file.
++        // The source may also offer a normal link or some text.
++        if !line.starts_with("file:/")
++            || line.starts_with("file:////")
++            || line.chars().any(char::is_control)
++        {
++            return None;
++        }
++        let url = Url::parse(line).ok()?;
++        if url.host_str().is_some_and(|host| host != "localhost")
++            || url.query().is_some()
++            || url.fragment().is_some()
++            || url.path().starts_with("//")
++            || url
++                .path()
++                .as_bytes()
++                .windows(3)
++                .any(|s| s.eq_ignore_ascii_case(b"%2f"))
++        {
++            return None;
++        }
++        let path = url.to_file_path().ok()?;
++        if !path.is_absolute() || path.as_os_str().as_encoded_bytes().contains(&0) {
++            return None;
++        }
++        paths.0.push(path);
++    }
++    (!paths.0.is_empty()).then(|| ClipboardEntry::ExternalPaths(paths).into())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::path::PathBuf;
++
++    fn paths(mime: &str, data: &[u8]) -> Vec<PathBuf> {
++        let item = read(mime, data).expect("file list");
++        let [ClipboardEntry::ExternalPaths(files)] = item.entries() else {
++            panic!("expected a single file list");
++        };
++        files.paths().to_vec()
++    }
++
++    #[test]
++    fn local_files_keep_order_and_escapes() {
++        assert_eq!(
++            paths(URI_LIST,b"# clipboard\r\nfile:///tmp/a%20b%23c.txt\r\nfile://localhost/tmp/%C3%BC.png\r\n\0"),
++            [PathBuf::from("/tmp/a b#c.txt"),PathBuf::from("/tmp/ü.png")]
++        );
++        for action in ["cut", "copy"] {
++            assert_eq!(
++                paths(
++                    GNOME_FILES,
++                    format!("{action}\nfile:///tmp/a\nfile:///tmp/b").as_bytes()
++                ),
++                [PathBuf::from("/tmp/a"), PathBuf::from("/tmp/b")]
++            );
++        }
++    }
++
++    #[test]
++    fn ordinary_text_and_non_local_lists_are_not_files() {
++        assert!(read("text/plain", b"file:///tmp/test").is_none());
++        assert!(read(GNOME_FILES, b"file:///tmp/test").is_none());
++        assert!(read(GNOME_FILES, b"paste\nfile:///tmp/test").is_none());
++        for offer in [
++            "",
++            "# nothing\n",
++            "/tmp/a",
++            "file:relative",
++            "https://example.org/",
++            "file://server/share/report",
++            "file:////server/share",
++            "file:///tmp/a?b",
++            "file:///tmp/a#b",
++            "file:///tmp/a%00b",
++            "file:///tmp%2Fhidden",
++            "file:///tmp/ok\nhttps://example.org/",
++            "file:///tmp/a\0b",
++        ] {
++            assert!(read(URI_LIST, offer.as_bytes()).is_none(), "{offer:?}");
++        }
++    }
++}
+diff --git a/crates/gpui_linux/src/linux/wayland/clipboard.rs b/crates/gpui_linux/src/linux/wayland/clipboard.rs
+index 86dc7da..37bf060 100644
+--- a/crates/gpui_linux/src/linux/wayland/clipboard.rs
++++ b/crates/gpui_linux/src/linux/wayland/clipboard.rs
+@@ -10,13 +10,14 @@
+ use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
+ use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
+
++use crate::linux::clipboard_files;
+ use crate::linux::platform::{PIPE_READ_TIMEOUT, read_fd_with_timeout};
+ use gpui::{ClipboardEntry, ClipboardItem, Image, ImageFormat, hash};
+
+ /// Text mime types that we'll offer to other programs.
+ pub(crate) const TEXT_MIME_TYPES: [&str; 3] =
+     ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
+-pub(crate) const FILE_LIST_MIME_TYPE: &str = "text/uri-list";
++pub(crate) const FILE_LIST_MIME_TYPE: &str = clipboard_files::URI_LIST;
+
+ /// Text mime types that we'll accept from other programs.
+ pub(crate) const ALLOWED_TEXT_MIME_TYPES: [&str; 2] = ["text/plain;charset=utf-8", "UTF8_STRING"];
+@@ -93,6 +94,13 @@
+                 None
+             }
+         }
++    }
++
++    fn read_files(&self, connection: &Connection) -> Option<ClipboardItem> {
++        [clipboard_files::GNOME_FILES, clipboard_files::URI_LIST]
++            .into_iter()
++            .filter(|mime| self.has_mime_type(mime))
++            .find_map(|mime| clipboard_files::read(mime, &self.read_bytes(connection, mime)?))
+     }
+
+     fn read_text(&self, connection: &Connection) -> Option<ClipboardItem> {
+@@ -201,7 +209,8 @@
+         }
+
+         let item = offer
+-            .read_text(&self.connection)
++            .read_files(&self.connection)
++            .or_else(|| offer.read_text(&self.connection))
+             .or_else(|| offer.read_image(&self.connection))?;
+
+         self.cached_read = Some(item.clone());
+diff --git a/crates/gpui_linux/src/linux/x11/clipboard.rs b/crates/gpui_linux/src/linux/x11/clipboard.rs
+index 9835786..530144d 100644
+--- a/crates/gpui_linux/src/linux/x11/clipboard.rs
++++ b/crates/gpui_linux/src/linux/x11/clipboard.rs
+@@ -47,6 +47,7 @@
+     wrapper::ConnectionExt as _,
+ };
+
++use crate::linux::clipboard_files;
+ use gpui::{ClipboardItem, Image, ImageFormat, hash};
+ use strum::IntoEnumIterator;
+
+@@ -78,7 +79,8 @@
+         TEXT_MIME_UNKNOWN: b"text/plain",
+
+         // HTML: b"text/html",
+-        // URI_LIST: b"text/uri-list",
++        GNOME_FILES: clipboard_files::GNOME_FILES.as_bytes(),
++        URI_LIST: clipboard_files::URI_LIST.as_bytes(),
+
+         PNG__MIME: ImageFormat::mime_type(ImageFormat::Png ).as_bytes(),
+         JPEG_MIME: ImageFormat::mime_type(ImageFormat::Jpeg).as_bytes(),
+@@ -1037,13 +1039,29 @@
+             self.inner.atoms.TEXT_MIME_UNKNOWN,
+         ];
+
+-        // image formats first, as they are more specific, and read will return the first
+-        // format that the contents can be converted to
+-        let mut format_atoms = Vec::with_capacity(image_entries.len() + text_format_atoms.len());
++        // A file manager often also offers a thumbnail or the paths as text.
++        // Keep the primary selection (middle-click) as text or an image.
++        let mut format_atoms = Vec::with_capacity(2 + image_entries.len() + text_format_atoms.len());
++        if matches!(selection, ClipboardKind::Clipboard) {
++            format_atoms.extend([self.inner.atoms.GNOME_FILES, self.inner.atoms.URI_LIST]);
++        }
++        let files_end = format_atoms.len();
+         format_atoms.extend(image_entries.iter().map(|(atom, _)| *atom));
+         format_atoms.extend_from_slice(text_format_atoms);
+
+-        let result = self.inner.read(&format_atoms, selection)?;
++        let mut result = self.inner.read(&format_atoms, selection)?;
++        if format_atoms[..files_end].contains(&result.format) {
++            let mime = if result.format == self.inner.atoms.GNOME_FILES {
++                clipboard_files::GNOME_FILES
++            } else {
++                clipboard_files::URI_LIST
++            };
++            if let Some(files) = clipboard_files::read(mime, &result.bytes) {
++                return Ok(files);
++            }
++            // A browser can advertise ordinary web links as text/uri-list.
++            result = self.inner.read(&format_atoms[files_end..], selection)?;
++        }
+
+         log::trace!(
+             "read clipboard as format {:?}",
 diff --git a/crates/gpui_linux/src/linux/platform.rs b/crates/gpui_linux/src/linux/platform.rs
 index b24300bbc2..a8ff6de4eb 100644
 --- a/crates/gpui_linux/src/linux/platform.rs

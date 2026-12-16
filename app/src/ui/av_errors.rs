@@ -223,9 +223,54 @@ pub(super) fn stream_warning(errors: &[AvError]) -> Option<AvError> {
     errors.iter().copied().min_by_key(|error| error.rank())
 }
 
+/// Our own stream can be connected with no picture from the selected
+/// window. Use the existing RTC sample. A quiet desktop with one picture
+/// already sent, a paused share and a disabled local preview are normal.
+#[derive(Default)]
+struct OpeningWindow {
+    pending: Option<(u64, u64, Instant)>,
+}
+
+impl OpeningWindow {
+    fn candidate(
+        stream: &dc_voice::rtc_stats::StreamStats,
+        source: Option<dc_media::screen::SourceId>,
+        viewers: bool,
+    ) -> Option<(u64, u64)> {
+        let dc_media::screen::SourceId::Window(handle) = source? else {
+            return None;
+        };
+        (stream.sending
+            && stream.connected
+            && viewers
+            && !stream.paused
+            && stream.screenshare.as_ref()?.screenshare_frames == 0)
+            .then_some((stream.owner_id, handle))
+    }
+
+    fn sample(&mut self, candidate: Option<(u64, u64)>, now: Instant) {
+        self.pending = candidate.map(|(owner, handle)| match self.pending {
+            Some(last) if (last.0, last.1) == (owner, handle) => last,
+            _ => (owner, handle, now),
+        });
+    }
+
+    fn waiting(&self, owner: u64, now: Instant) -> bool {
+        self.pending.is_some_and(|(user, _, start)| {
+            owner == user && now.saturating_duration_since(start) >= Duration::from_secs(6)
+        })
+    }
+}
+
+const WINDOW_WAIT_MESSAGE: &str =
+    "No picture from the shared window yet. Restore it or select another window to share.";
+
 /// The histories and the warnings they raise.
 #[derive(Default)]
 pub(super) struct AvErrors {
+    opening: OpeningWindow,
+    #[cfg(feature = "capture")]
+    forced_wait: Option<u64>,
     /// By owner of the watched or sent stream (0 is our camera).
     history: HashMap<(u64, bool), VecDeque<Sample>>,
     /// When each watched stream's video began.
@@ -240,6 +285,13 @@ pub(super) struct AvErrors {
     hovered: Option<(String, Option<Instant>)>,
     /// Module 93067 (`isFocused`): icon toggled/focused via keyboard or click.
     focused: Option<String>,
+}
+
+impl AvErrors {
+    pub(super) fn dismiss(&mut self) {
+        self.hovered = None;
+        self.focused = None;
+    }
 }
 
 fn push(history: &mut VecDeque<Sample>, sample: Sample) {
@@ -286,6 +338,7 @@ impl Root {
         let me = self.stores.current_user.as_ref().map_or(0, |me| me.id);
         let now = Instant::now();
         let mut streams = HashMap::new();
+        let mut window = None;
         for stream in &snapshot.streams {
             let owner = stream.owner_id;
             let bad_net = stream_bad_network_quality(
@@ -297,7 +350,15 @@ impl Root {
                 let viewers = self
                     .video_stream_of(owner)
                     .is_some_and(|info| !info.viewer_ids.is_empty());
-                let max = self.own_started().map(|started| started.quality.1);
+                let started = self.own_started();
+                if owner == me {
+                    window = OpeningWindow::candidate(
+                        stream,
+                        started.as_ref().map(|s| s.info.id),
+                        viewers,
+                    );
+                }
+                let max = started.map(|started| started.quality.1);
                 let wins = if let Some(video) = stream.outbound.video.as_ref() {
                     let history = self.av_errors.history.entry((owner, true)).or_default();
                     push(
@@ -395,6 +456,7 @@ impl Root {
                 streams.insert(*owner, *error);
             }
         }
+        self.av_errors.opening.sample(window, now);
         self.av_errors.streams = streams;
     }
 
@@ -420,7 +482,13 @@ impl Root {
             self.av_errors.camera
         } else {
             self.av_errors.streams.get(&owner).copied()
-        }?;
+        };
+        let waiting = self.av_errors.opening.waiting(owner, Instant::now());
+        #[cfg(feature = "capture")]
+        let waiting = waiting || self.av_errors.forced_wait == Some(owner);
+        if error.is_none() && !waiting {
+            return None;
+        }
         let key = format!("av-warning-{place}-{owner}");
         let hovered = self.av_errors.hovered.as_ref().is_some_and(|(open, left)| {
             *open == key && left.is_none_or(|left| left.elapsed() < Duration::from_millis(250))
@@ -430,36 +498,51 @@ impl Root {
         let hover_key = key.clone();
         let popout_hover_key = key.clone();
         let focus_key = key.clone();
-        let code = error.code();
-        let message = error.message();
-        let dev_suffix = self
-            .developer_mode()
-            .then(|| format!(" ({})", error.av_name()));
-        let line = dc_intl::format_runs(
-            "If5Q0h",
-            &[
-                ("errorCode", (code as f64).into()),
-                ("helpDeskURL", CODES_ARTICLE.into()),
-            ],
-        );
-        let mut line: String = line.into_iter().map(|(run, _)| run).collect();
-        if let Some(suffix) = &dev_suffix {
-            line.push_str(suffix);
-        }
-        let aria_code = dc_intl::format("ejOT95", &[("errorCode", (code as f64).into())]);
-        let mut aria_label = format!("{message} {aria_code}");
-        if let Some(suffix) = &dev_suffix {
-            aria_label.push_str(suffix);
+        // A missing opening picture is a local hint. There is no Discord
+        // error number or help article for it.
+        let (line, mut aria_label) = if let Some(error) = error {
+            let message = error.message();
+            let code = error.code();
+            let dev_suffix = self
+                .developer_mode()
+                .then(|| format!(" ({})", error.av_name()));
+            let line = dc_intl::format_runs(
+                "If5Q0h",
+                &[
+                    ("errorCode", (code as f64).into()),
+                    ("helpDeskURL", CODES_ARTICLE.into()),
+                ],
+            );
+            let mut line: String = line.into_iter().map(|(run, _)| run).collect();
+            if let Some(suffix) = &dev_suffix {
+                line.push_str(suffix);
+            }
+            let aria_code = dc_intl::format("ejOT95", &[("errorCode", (code as f64).into())]);
+            let mut aria_label = format!("{message} {aria_code}");
+            if let Some(suffix) = &dev_suffix {
+                aria_label.push_str(suffix);
+            }
+            (Some(line), aria_label)
+        } else {
+            (None, String::new())
+        };
+        if waiting {
+            if !aria_label.is_empty() {
+                aria_label.push(' ');
+            }
+            aria_label.push_str(WINDOW_WAIT_MESSAGE);
         }
         // Module 93067 (`popout_0_PsGx`): 200px popout 8px below icon with a transparent hover
         // bridge (`top: 20px, pt: 8px`) so pointer transit never flickers, plus `--shadow-high`.
         let popout = open.then(|| {
-            div()
+            // Video tiles clip their content. Put the warning on the
+            // call's popout layer, including its transparent hover bridge.
+            let body = div()
                 .id(SharedString::from(format!("{key}-popout-bridge")))
-                .absolute()
-                .top(px(20.))
-                .left(px(-90.))
+                .occlude()
+                .w(px(200.))
                 .pt(px(8.))
+                .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
                 .on_hover(cx.listener(move |this, inside: &bool, _, cx| {
                     if *inside {
                         this.av_errors.hovered = Some((popout_hover_key.clone(), None));
@@ -490,23 +573,42 @@ impl Root {
                         .text_size(px(14.))
                         .line_height(px(18.))
                         .text_color(color("--text-default"))
-                        .child(message)
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("{key}-code")))
-                                .mt(px(8.))
-                                .text_size(px(14.))
-                                .line_height(px(18.))
-                                .font_weight(FontWeight(600.))
-                                .text_color(color("--text-muted"))
-                                .cursor_pointer()
-                                .child(line)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.follow_link(CODES_ARTICLE, "", cx);
-                                })),
-                        ),
+                        .when(waiting, |this| this.child(div().child(WINDOW_WAIT_MESSAGE)))
+                        .when_some(error, |this, error| {
+                            this.child(
+                                div()
+                                    .when(waiting, |label| label.mt(px(8.)))
+                                    .child(error.message()),
+                            )
+                        })
+                        .when_some(line, |this, line| {
+                            this.child(
+                                div()
+                                    .id(SharedString::from(format!("{key}-code")))
+                                    .mt(px(8.))
+                                    .text_size(px(14.))
+                                    .line_height(px(18.))
+                                    .font_weight(FontWeight(600.))
+                                    .text_color(color("--text-muted"))
+                                    .cursor_pointer()
+                                    .child(line)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.follow_link(CODES_ARTICLE, "", cx);
+                                    })),
+                            )
+                        }),
+                );
+            div().absolute().top(px(20.)).left(px(10.)).size_0().child(
+                gpui::deferred(
+                    gpui::anchored()
+                        .position_mode(gpui::AnchoredPositionMode::Local)
+                        .anchor(gpui::Anchor::TopCenter)
+                        .snap_to_window_with_margin(px(8.))
+                        .child(body),
                 )
+                .with_priority(2),
+            )
         });
         Some(
             div()
@@ -563,6 +665,11 @@ impl Root {
                 self.av_errors.streams.values().collect::<Vec<_>>(),
                 self.av_errors.camera
             ),
+            ["window-wait", owner] => {
+                self.av_errors.forced_wait = owner.parse::<u64>().ok().filter(|id| *id != 0);
+                cx.notify();
+                format!("waiting {:?}", self.av_errors.forced_wait)
+            }
             ["force", who, code] => {
                 let error = match *code {
                     "1001" => AvError::StreamSoundshareFailed,
@@ -606,6 +713,45 @@ mod tests {
             .iter()
             .map(|&(packets, lost, fps)| Sample { packets, lost, fps })
             .collect()
+    }
+
+    #[test]
+    fn waiting_for_a_window_requires_the_same_live_empty_source_with_viewers() {
+        use dc_media::screen::SourceId;
+        use dc_voice::rtc_stats::StreamStats;
+        let window = Some(SourceId::Window(42));
+        let mut stream = StreamStats {
+            owner_id: 31,
+            connected: true,
+            sending: true,
+            screenshare: Some(Default::default()),
+            ..Default::default()
+        };
+        let mut watch = OpeningWindow::default();
+        let start = Instant::now();
+        let later = |s| start + Duration::from_secs(s);
+        let source = OpeningWindow::candidate(&stream, window, true);
+        assert_eq!(source, Some((31, 42)));
+        watch.sample(source, start);
+        watch.sample(source, later(4));
+        assert!(!watch.waiting(31, later(5)));
+        assert!(!watch.waiting(32, later(7)));
+        assert!(watch.waiting(31, later(6)));
+        watch.sample(Some((31, 43)), later(7));
+        assert!(!watch.waiting(31, later(9)));
+        assert_eq!(OpeningWindow::candidate(&stream, window, false), None);
+        assert_eq!(
+            OpeningWindow::candidate(&stream, Some(SourceId::Display(42)), true),
+            None
+        );
+        stream.paused = true;
+        assert_eq!(OpeningWindow::candidate(&stream, window, true), None);
+        stream.paused = false;
+        stream.screenshare.as_mut().unwrap().screenshare_frames = 1;
+        watch.sample(OpeningWindow::candidate(&stream, window, true), later(12));
+        assert!(!watch.waiting(31, later(20)));
+        stream.screenshare = None;
+        assert_eq!(OpeningWindow::candidate(&stream, window, true), None);
     }
 
     #[test]

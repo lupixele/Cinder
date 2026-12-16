@@ -228,20 +228,17 @@ impl Shell {
             .map(|cached| std::mem::take(&mut cached.pictures))
             .unwrap_or_default();
         // With nothing kept from the last run there is nothing true to draw before READY: the connecting screen
-        // covers the window as the official's does (module 596339 `NU`), its spinner read or fetched off the UI thread.
+        // covers the window as the official's does (module 596339 `NU`), its bundled spinner decoded off the UI thread.
         // Capture builds: `GRAVECORD_NO_CONNECTING=1` starts as the build before the connecting screen did (a recording
         // run keeps the screen's work out of the server times it records), `GRAVECORD_NO_SPINNER=1` shows the screen
-        // without fetching and decoding its clip.
+        // without decoding its clip.
         let switch =
             |name: &str| cfg!(feature = "capture") && std::env::var(name).as_deref() == Ok("1");
         let connecting = cached.is_none() && !switch("GRAVECORD_NO_CONNECTING");
         if connecting && !switch("GRAVECORD_NO_SPINNER") {
             let spinner_tx = hook_tx.clone();
-            self.handle.spawn(async move {
-                let Ok(client) = dc_http::Client::new(Token::new(""), Identity::new()) else {
-                    return;
-                };
-                if let Some(clip) = crate::spinner::load(&client).await {
+            self.handle.spawn_blocking(move || {
+                if let Some(clip) = crate::spinner::load_cached() {
                     let _ = spinner_tx.send(net::Update::Spinner(std::sync::Arc::new(clip)));
                 }
             });

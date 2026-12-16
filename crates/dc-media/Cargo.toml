@@ -6,13 +6,15 @@ license.workspace = true
 publish.workspace = true
 # Camera and screen capture, H.264 encoding and decoding, and system-audio capture. No network and no Discord code.
 # Adapted from Serein's discord-voice and platform crates (MIT OR Apache-2.0). The OS calls live
-# in the `#![allow(unsafe_code)]` modules under camera/, screen/, encode/, decode/ and gpu.rs, so everything else stays safe.
+# in isolated modules under camera/, screen/, encode/, decode/ and gpu.rs. clip_opus is the sole Opus FFI boundary.
 
 [features]
 # Simulated devices for the call simulator (crates/dc-callsim): test pictures instead of cameras and screens.
 sim = []
 
 [dependencies]
+# Same libopus that opus2 uses, to save the decoder state for exact seeks in the clip editor.
+libopus_sys = { version = "=0.3.3", default-features = false, features = ["static", "bundled"] }
 openh264.workspace = true
 rav1d.workspace = true
 rtrb.workspace = true

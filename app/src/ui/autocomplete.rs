@@ -671,13 +671,10 @@ impl Root {
                 }
                 Entry::Sticker { sticker, .. } => self.request_sticker_art(sticker),
                 Entry::Emoji { item, .. } => match item {
-                    picker::Item::Custom { id, animated, .. } => {
-                        let ext = if *animated { "gif" } else { "webp" };
-                        self.request_image(
-                            format!("custom:{id}"),
-                            format!("https://cdn.discordapp.com/emojis/{id}.{ext}?size=48"),
-                        );
-                    }
+                    picker::Item::Custom { id, .. } => self.request_image(
+                        item.image_key(0),
+                        super::media_image::custom_reaction_emoji_url(*id, false, false),
+                    ),
                     picker::Item::Unicode(index) => {
                         let emoji = &EMOJIS[usize::from(*index)];
                         if emoji.sprite.is_none() {
@@ -1003,23 +1000,11 @@ impl Root {
                 ),
             ),
             Entry::Emoji { item, name, .. } => {
-                let picture = match item {
-                    picker::Item::Unicode(at) => {
-                        self.images.get(&item.image_key(0)).or_else(|| {
-                            self.images
-                                .get(&format!("emoji:{}", EMOJIS[usize::from(*at)].surrogates))
-                        })
-                    }
-                    picker::Item::Custom { .. } => self.images.get(&item.image_key(0)),
-                };
-                let image = div()
-                    .size(px(20.))
-                    .flex_none()
-                    .children(picture.map(|image| img(image.clone()).size(px(20.))));
+                let image = self.emoji_preview(item, 0, 20., selected, false);
                 (
                     4.,
                     self.row_content(
-                        Some(image.into_any_element()),
+                        Some(image),
                         &format!(":{name}:"),
                         None,
                         String::new(),

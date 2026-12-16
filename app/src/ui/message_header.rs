@@ -1520,11 +1520,11 @@ impl Root {
                                 cx.notify();
                             }
                             GuildProfileCta::AdoptTag => {
-                                let new_tag = dc_state::ServerTag {
+                                let new_tag = std::sync::Arc::new(dc_state::ServerTag {
                                     guild_id: guild,
                                     badge: badge_hash.clone(),
                                     tag: adopted_tag.clone(),
-                                };
+                                });
                                 let _ = this.requests.send(Request::Rest {
                                     key: None,
                                     method: reqwest::Method::PUT,

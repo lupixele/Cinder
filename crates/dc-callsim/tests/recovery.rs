@@ -341,7 +341,7 @@ fn audio_only_call_measures_outbound_packet_loss_from_twcc_and_rr() {
             dc_callsim::Shape::default(),
         );
         wait("TWCC reports outbound loss >= 5%", Duration::from_secs(10), || {
-            a_log.any(|event| matches!(event, Event::OutboundLoss { percent } if *percent >= 5.0))
+            a_log.any(|event| matches!(event, Event::OutboundLoss { percent: Some(percent) } if *percent >= 5.0))
         })
         .await;
 
@@ -355,7 +355,7 @@ fn audio_only_call_measures_outbound_packet_loss_from_twcc_and_rr() {
         wait("outbound loss recovers below 5%", Duration::from_secs(10), || {
             a_log.events.lock().unwrap()[mark..]
                 .iter()
-                .any(|event| matches!(event, Event::OutboundLoss { percent } if *percent < 5.0))
+                .any(|event| matches!(event, Event::OutboundLoss { percent: Some(percent) } if *percent < 5.0))
         })
         .await;
 
@@ -377,9 +377,45 @@ fn audio_only_call_measures_outbound_packet_loss_from_twcc_and_rr() {
         wait("RR reports outbound loss >= 5%", Duration::from_secs(10), || {
             a_log.events.lock().unwrap()[mark_rr..]
                 .iter()
-                .any(|event| matches!(event, Event::OutboundLoss { percent } if *percent >= 5.0))
+                .any(|event| matches!(event, Event::OutboundLoss { percent: Some(percent) } if *percent >= 5.0))
         })
         .await;
+
+        // No feedback while speech still flows is unknown, never a reported 0%.
+        let absent = a_log.events.lock().unwrap().len();
+        server.set_feedback(dc_callsim::Feedback {
+            transport_cc: false, receiver_reports: false, remb: false,
+        });
+        wait("uplink measurement expires", Duration::from_secs(12), || {
+            a_log.events.lock().unwrap()[absent..].iter()
+                .any(|e| matches!(e, Event::OutboundLoss { percent: None }))
+        }).await;
+        let restored = a_log.events.lock().unwrap().len();
+        server.set_shape("loss-a", Default::default(), Default::default());
+        server.set_feedback(dc_callsim::Feedback {
+            transport_cc: true, receiver_reports: true, remb: false,
+        });
+        wait("feedback resumes", Duration::from_secs(10), || {
+            a_log.events.lock().unwrap()[restored..].iter()
+                .any(|e| matches!(e, Event::OutboundLoss { percent: Some(p) } if *p < 5.))
+        }).await;
+
+        // Drop only the path from the server to the listener. No outgoing
+        // packet from that listener needs to be lost for the receiving row to rise.
+        let baseline = b_log.events.lock().unwrap().len();
+        server.set_shape("loss-b", Default::default(), dc_callsim::Shape {
+            loss_percent: 25., ..Default::default()
+        });
+        wait("listener detects inbound loss", Duration::from_secs(10), || {
+            b_log.events.lock().unwrap()[baseline..].iter()
+                .any(|e| matches!(e, Event::InboundAudioLoss { percent: Some(p) } if *p >= 5.))
+        }).await;
+        let clean = b_log.events.lock().unwrap().len();
+        server.set_shape("loss-b", Default::default(), Default::default());
+        wait("listener recovers", Duration::from_secs(10), || {
+            b_log.events.lock().unwrap()[clean..].iter()
+                .any(|e| matches!(e, Event::InboundAudioLoss { percent: Some(p) } if *p < 5.))
+        }).await;
 
         a.disconnect();
         b.disconnect();

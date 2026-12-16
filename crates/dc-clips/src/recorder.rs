@@ -8,7 +8,9 @@
 //! RTC connection flag `ALLOW_VOICE_RECORDING` of each participant) is not read by this client yet.
 use crate::audio::TrackEncoder;
 use crate::autoclip::{AutoClipDetector, AutoClipTrigger};
-use crate::buffer::{AudioPacket, AudioRing, MAX_VIDEO_BYTES, PACKET_MS, VideoRing, now_ms};
+use crate::buffer::{
+    AudioPacket, AudioRing, MAX_VIDEO_BYTES, PACKET_MS, SavedFrames, VideoData, VideoRing, now_ms,
+};
 use crate::metadata::ClipMetadata;
 use crate::mp4::{self, AudioInput, VideoInput, VideoSample};
 use crate::sps;
@@ -76,6 +78,9 @@ pub enum SnapshotError {
     /// The first keyframe has no usable parameter sets.
     #[error("the stream has no parameter sets")]
     NoParameterSets,
+    /// An overlapping save needs a keyframe from a completed clip.
+    #[error("a saved video frame could not be read or has changed")]
+    SavedFrameUnavailable,
 }
 
 struct TrackBuf {
@@ -181,7 +186,7 @@ pub struct Recorder {
     /// The generation attached by Go Live (`attach_stream`), 0 when the source is standalone game capture or none.
     stream_generation: AtomicU64,
     next_generation: AtomicU64,
-    inner: Mutex<Inner>,
+    inner: std::sync::Arc<Mutex<Inner>>,
 }
 
 /// A recorder of its own, for tests and replays; it lives as long as the process.
@@ -191,7 +196,7 @@ pub fn standalone() -> &'static Recorder {
         live: AtomicU64::new(0),
         stream_generation: AtomicU64::new(0),
         next_generation: AtomicU64::new(1),
-        inner: Mutex::new(Inner::new()),
+        inner: std::sync::Arc::new(Mutex::new(Inner::new())),
     }))
 }
 
@@ -203,7 +208,7 @@ pub fn recorder() -> &'static Recorder {
         live: AtomicU64::new(0),
         stream_generation: AtomicU64::new(0),
         next_generation: AtomicU64::new(1),
-        inner: Mutex::new(Inner::new()),
+        inner: std::sync::Arc::new(Mutex::new(Inner::new())),
     })
 }
 
@@ -419,12 +424,12 @@ impl Recorder {
         }
     }
 
-    /// Bytes of video and the number of audio packets held, for the log.
+    /// In-memory video bytes and the number of audio packets held, for the log.
     pub fn held(&self) -> (usize, usize, usize) {
         let inner = self.lock();
         let voice_packets: usize = inner.voices.values().map(|buf| buf.ring.len()).sum();
         (
-            inner.video.bytes(),
+            inner.video.resident_bytes(),
             inner.application.ring.len(),
             voice_packets,
         )
@@ -506,8 +511,8 @@ impl Recorder {
         }
         // The last picture's duration was a guess (the one before it); the others are exact.
         let video = VideoInput {
-            sps: params.0.clone(),
-            pps: params.1.clone(),
+            sps: params.0,
+            pps: params.1,
             info,
             samples,
         };
@@ -608,9 +613,17 @@ impl Recorder {
             }
         }
 
-        // The thumbnail's input: the parameter sets, then the first keyframe, so it decodes on its own.
-        let first_keyframe = crate::preview::annex_b(&params.0, &params.1, true, &frames[0].data);
+        // The snapshot now owns the samples. Reading its first picture
+        // from an overlapping clip must never block capture on file I/O.
+        drop(guard);
+        let mut scratch = Vec::new();
+        let picture = video.samples[0]
+            .data
+            .read_into(&mut scratch)
+            .map_err(|_| SnapshotError::SavedFrameUnavailable)?;
+        let first_keyframe = crate::preview::annex_b(&video.sps, &video.pps, true, picture);
         Ok(Snapshot {
+            origin: std::sync::Arc::downgrade(&self.inner),
             source,
             start_ms: first_arrival,
             end_ms: end_of_clip,
@@ -757,13 +770,14 @@ impl Drop for TapGuard {
 
 /// A cut window, ready to be written.
 pub struct Snapshot {
+    origin: std::sync::Weak<Mutex<Inner>>,
     pub source: SourceInfo,
     /// The steady-clock times the window covers.
     pub start_ms: u64,
     pub end_ms: u64,
     /// Length of the video in milliseconds: the clip's `length`.
     pub duration_ms: u64,
-    pub video: VideoInput,
+    pub video: VideoInput<VideoData>,
     pub audio: Vec<AudioInput>,
     /// The first picture (a keyframe, Annex B, with the parameter sets in front), for the thumbnail.
     pub first_keyframe: Vec<u8>,
@@ -785,11 +799,13 @@ impl Snapshot {
         let result = (|| {
             let file = fs::File::create(&part)?;
             let mut writer = BufWriter::new(file);
-            let size = mp4::write(
+            let mut offsets = Vec::with_capacity(self.video.samples.len());
+            let size = mp4::write_indexed(
                 &mut writer,
                 &self.video,
                 &self.audio,
                 meta.to_json().as_bytes(),
+                |offset| offsets.push(offset),
             )?;
             use std::io::Write;
             writer.flush()?;
@@ -797,7 +813,16 @@ impl Snapshot {
                 .into_inner()
                 .map_err(|e| e.into_error())?
                 .sync_all()?;
+            // Take a read handle before publishing the file. The directory
+            // may be write-only. In that case saving still works and the
+            // recorder keeps the original bytes until normal eviction.
+            let reader = fs::File::open(&part).ok();
             fs::rename(&part, path)?;
+            if let (Some(file), Some(origin)) = (reader, self.origin.upgrade()) {
+                let saved = SavedFrames::new(file, &self.video.samples, offsets);
+                let mut inner = origin.lock().unwrap_or_else(|e| e.into_inner());
+                inner.video.use_saved(&saved);
+            }
             Ok(size)
         })();
         if result.is_err()
@@ -885,12 +910,12 @@ mod tests {
         let first = recorder.snapshot_at(100).unwrap();
         let second = recorder.snapshot_at(100).unwrap();
         assert_eq!(first.video.samples.len(), 2);
-        assert_eq!(first.video.samples[0].data, expected);
+        assert_eq!(first.video.samples[0].data.memory().unwrap(), &expected);
         assert_eq!(
-            first.video.samples[1].data,
-            mp4::to_length_prefixed(&delta.data)
+            first.video.samples[1].data.memory().unwrap(),
+            &mp4::to_length_prefixed(&delta.data)
         );
-        let reference = Arc::downgrade(&first.video.samples[0].data);
+        let reference = Arc::downgrade(first.video.samples[0].data.memory().unwrap());
         {
             let inner = recorder.lock();
             let window = inner.video.cut(100, 2_000).unwrap();
@@ -901,8 +926,14 @@ mod tests {
                 .zip(&second.video.samples)
                 .zip(window)
             {
-                assert!(Arc::ptr_eq(&a.data, &frame.data));
-                assert!(Arc::ptr_eq(&b.data, &frame.data));
+                assert!(Arc::ptr_eq(
+                    a.data.memory().unwrap(),
+                    frame.data.memory().unwrap()
+                ));
+                assert!(Arc::ptr_eq(
+                    b.data.memory().unwrap(),
+                    frame.data.memory().unwrap()
+                ));
             }
         }
         keyframe.timestamp = 90_000;
@@ -914,7 +945,7 @@ mod tests {
         assert_eq!(recorder.held(), (0, 0, 0));
         tap.finish();
         drop(first);
-        assert_eq!(second.video.samples[0].data, expected);
+        assert_eq!(second.video.samples[0].data.memory().unwrap(), &expected);
         assert!(dc_media::h264::has_parameter_sets(&second.first_keyframe));
         assert!(dc_media::h264::is_keyframe(&second.first_keyframe));
         drop(second);

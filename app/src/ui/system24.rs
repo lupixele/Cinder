@@ -11,24 +11,9 @@ pub(super) const FONT_WEIGHT: f32 = 400.;
 pub(super) const DIVIDER_THICKNESS: f32 = 4.;
 pub(super) const PANEL_LABEL_SIZE: f32 = 16.;
 
-fn top_tabs() -> Option<super::plugin_hooks::channel_tabs::Cfg> {
-    super::plugin_hooks::channel_tabs::config().filter(|config| {
-        config.tab_bar_position == crate::plugins::channel_tabs::TabBarPosition::Top
-    })
-}
-
-/// The height of the primary titlebar control row (buttons, window controls, and tabs row).
-pub(super) fn titlebar_row_height() -> f32 {
-    top_tabs().map_or(36., |config| {
-        super::plugin_hooks::channel_tabs::tab_row_height(&config)
-    })
-}
-
 /// The top bar matches System24's 36px chrome height (with 6px gap below for panel labels).
 pub(super) fn titlebar_height() -> f32 {
-    top_tabs().map_or(36., |config| {
-        super::plugin_hooks::channel_tabs::top_chrome_height(&config)
-    })
+    36.
 }
 
 /// Gap below the top bar so `-9px` panel labels sit cleanly without clipping.
@@ -122,7 +107,6 @@ mod tests {
         assert!(layout.rail_full_height);
         assert!(layout.shell.border_hover.is_some());
         assert_eq!(layout.shell.border_transition.ms, 200.);
-        assert_eq!(super::titlebar_row_height(), 36.);
         assert_eq!(super::titlebar_height(), 36.);
         assert_eq!(super::titlebar_bottom_margin(), 6.);
         assert!(!super::actions_in_channel_header());

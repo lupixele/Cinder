@@ -4,10 +4,10 @@
 //! `OUT_DIR` and compile it with the rest of their resources.
 
 /// The repository the binaries are built from.
-pub const REPOSITORY: &str = "https://github.com/LoreanXavier/gravecord";
-pub const PRODUCT: &str = "gravecord";
+pub const REPOSITORY: &str = "https://github.com/lupixele/cinder";
+pub const PRODUCT: &str = "Cinder";
 pub const COPYRIGHT: &str =
-    "Copyright (C) gravecord contributors. Licensed under GPL-3.0-or-later.";
+    "Copyright (C) Cinder contributors. Licensed under GPL-3.0-or-later.";
 
 /// What differs between the two binaries.
 pub struct Binary<'a> {
@@ -113,12 +113,12 @@ mod tests {
         assert!(text.starts_with("1 VERSIONINFO\nFILEVERSION 0,3,0,0\n"));
         assert!(text.contains("FILEFLAGS 0x2L"));
         for field in [
-            "\"CompanyName\", \"gravecord\"",
+            "\"CompanyName\", \"Cinder\"",
             "\"FileDescription\", \"gravecord Setup\"",
             "\"FileVersion\", \"0.3.0-nightly.1\"",
             "\"InternalName\", \"gravecord-setup\"",
             "\"OriginalFilename\", \"gravecord-setup.exe\"",
-            "\"ProductName\", \"gravecord\"",
+            "\"ProductName\", \"Cinder\"",
             "\"ProductVersion\", \"0.3.0-nightly.1\"",
             "GPL-3.0-or-later",
             "BLOCK \"040904B0\"",

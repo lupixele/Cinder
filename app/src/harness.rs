@@ -243,6 +243,45 @@ pub async fn run(
                     let _ = writeln!(output, "pulse: {pulses}");
                 }
             }
+            #[cfg(windows)]
+            ["native", "click", x, y] => {
+                if let Some(position) = at(x, y) {
+                    let result = window
+                        .update(cx, |_, window, _| native::replay_click(window, position))
+                        .map_err(|e| e.to_string())
+                        .and_then(|r| r);
+                    let _ = writeln!(output, "native click {x} {y}: {result:?}");
+                }
+            }
+            #[cfg(windows)]
+            ["native", "telex", delivery] => {
+                let result = window
+                    .update(cx, |_, window, _| {
+                        native::telex_replacement(window, delivery)
+                    })
+                    .map_err(|error| error.to_string())
+                    .and_then(|result| result);
+                let _ = writeln!(output, "native telex {delivery}: {result:?}");
+            }
+            #[cfg(windows)]
+            ["native", "telex-check"] => {
+                let mut valid = false;
+                with_composer(cx, window, &root, |editor, window, cx| {
+                    valid = editor.focus_handle(cx).is_focused(window)
+                        && editor.text() == "tiếng Việt Nam";
+                });
+                let _ = writeln!(output, "native telex result: {valid}");
+            }
+            #[cfg(windows)]
+            // Native channel navigation in a headless replay. Wait for the
+            // new frame/focus before sending `native route release`.
+            ["native", "route", key] => {
+                let result = window
+                    .update(cx, |_, window, _| native::route_shortcut(window, key))
+                    .map_err(|error| error.to_string())
+                    .and_then(|result| result);
+                let _ = writeln!(output, "native route {key}: {result:?}");
+            }
             ["native", "leave"] => {
                 let result = native::leave(window, cx).await;
                 let _ = writeln!(output, "native leave: {result}");
@@ -2500,6 +2539,10 @@ pub async fn run(
             ["spotify", "premium"] => {
                 root.update(cx, |root, cx| root.script_spotify_premium(cx));
             }
+            ["spotify", "party", mode] => {
+                let line = root.update(cx, |root, cx| root.script_spotify_party(mode, cx));
+                let _ = writeln!(output, "spotify party: {line}");
+            }
             ["spotify", "state"] => {
                 let state = root.read_with(cx, |root, _| root.script_spotify_state());
                 let _ = writeln!(output, "spotify: {state}");
@@ -2668,6 +2711,25 @@ pub async fn run(
                     (_, Err(_)) => format!("popout key: cannot parse {stroke}"),
                 };
                 let _ = writeln!(output, "{line}");
+            }
+            // Snapshot only the current scene. The normal capture path forces a
+            // draw first, which can obscure a stalled animation or stale tile.
+            ["perf", "scene", path] => {
+                let path = PathBuf::from(path);
+                let result = cx.update(|cx| {
+                    window.update(cx, |_, window, _| {
+                        let image = window.render_to_image()?;
+                        crate::save_frame(&image, &path)
+                    })
+                });
+                match result {
+                    Ok(Ok(())) => {
+                        let _ = writeln!(output, "presented: {}", path.display());
+                    }
+                    Ok(Err(error)) | Err(error) => {
+                        let _ = writeln!(output, "scene read failed: {error}");
+                    }
+                }
             }
             // `shot <png>`: the main window as it is now, so one run can keep several frames (one sign-in for many
             // checks).
@@ -2926,6 +2988,13 @@ pub async fn run(
                     crate::perf::watch_end()
                 );
             }
+            // Inert mode also serves the UI crawler, which records each line
+            // that was painted. Long replays can discard that trace between
+            // actions without enabling input or clearing any application cache.
+            ["perf", "clear-crawl-text"] => {
+                gpui::inert_text_clear();
+                let _ = writeln!(output, "perf cleared crawler text");
+            }
             ["perf", "sample", label @ ..] => {
                 let renders = crate::perf::RENDERS.load(std::sync::atomic::Ordering::Relaxed);
                 let (working, private, private_peak) = crate::perf::memory();
@@ -2944,6 +3013,12 @@ pub async fn run(
             }
             // `perf release <reason>`: what the window leaving sight or memory pressure releases
             // (`ui::memory_release`), as if that had happened.
+            ["perf", "nameplate-atlas", mode @ ("evict" | "stats")] => {
+                let result = root.update(cx, |root, cx| {
+                    root.script_nameplate_atlas(*mode == "evict", cx)
+                });
+                let _ = writeln!(output, "nameplate atlas {mode}: {result}");
+            }
             ["perf", "release", reason] => {
                 let reason = match *reason {
                     "unfocused" => Some(crate::ui::memory_release::Reason::Unfocused),
@@ -3377,6 +3452,10 @@ pub async fn run(
                 let report =
                     root.update(cx, |root, cx| root.script_keyboard_explainer(command, cx));
                 let _ = writeln!(output, "keyboard-explainer: {report}");
+            }
+            ["desktop-tabs", label] => {
+                let state = root.read_with(cx, |root, _| root.desktop_tab_report());
+                let _ = writeln!(output, "desktop-tabs {label}: {state}");
             }
             // Which element has focus, by name and kind, for asserting keyboard focus in the run log.
             ["focus", label @ ..] => {

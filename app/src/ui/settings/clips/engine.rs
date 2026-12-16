@@ -638,6 +638,16 @@ impl Root {
         .detach();
     }
 
+    /// Only an installed save hook can claim a keypad press in the focused window.
+    #[cfg(windows)]
+    pub(in crate::ui) fn hooked_clip_shortcut(&self) -> Option<&[[u32; 3]]> {
+        self.clips
+            .engine
+            .hook
+            .as_ref()
+            .map(|_| self.clips.keybind.as_slice())
+    }
+
     /// The system-wide `SAVE_CLIP` keybind (module 596339): watched while Enable Clipping is on, never in a capture run,
     /// and not while the keybind is being recorded. It fires on key down only.
     pub(in crate::ui) fn sync_clips_hook(&mut self) {

@@ -43,7 +43,10 @@ pub(crate) fn clips_mode_subtexts(keybind: Option<&str>) -> (String, String) {
 
 /// How far the exported video's front can be before the handle: the copy starts at the keyframe at or before the
 /// start, so it runs from there (`ClipFile::trimmed`).
-pub(super) fn keyframe_lead_ms(file: &mp4::ClipFile, start_ms: u64) -> u64 {
+pub(super) fn keyframe_lead_ms(
+    file: &mp4::ClipFile<impl mp4::SampleBytes + Clone>,
+    start_ms: u64,
+) -> u64 {
     let (starts, _) = file.video_starts_ms();
     starts
         .iter()
@@ -105,8 +108,7 @@ pub(super) fn export_trimmed(
     folder: &Path,
     stem: &str,
 ) -> std::io::Result<Exported> {
-    let mut reader = std::io::BufReader::new(std::fs::File::open(source)?);
-    let file = mp4::read_clip(&mut reader)?;
+    let file = mp4::read_for_export(std::fs::File::open(source)?)?;
     let lead_ms = keyframe_lead_ms(&file, start_ms);
     let mut part = file.trimmed(start_ms, end_ms).ok_or_else(|| {
         std::io::Error::new(

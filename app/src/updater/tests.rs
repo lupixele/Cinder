@@ -175,7 +175,7 @@ fn redirects_stay_on_the_feed_host_and_github_may_use_its_download_host() {
     let github = Url::parse(DEFAULT_FEED).unwrap();
     assert!(go(
         &github,
-        "https://github.com/LoreanXavier/gravecord/releases/download/v1/gravecord-setup.exe"
+        "https://github.com/lupixele/cinder/releases/download/v1/gravecord-setup.exe"
     ));
     assert!(go(
         &github,
@@ -189,6 +189,38 @@ fn redirects_stay_on_the_feed_host_and_github_may_use_its_download_host() {
 
 fn feed() -> Url {
     Url::parse("https://example.com/releases/latest/download/update.json").unwrap()
+}
+
+#[test]
+fn a_nightly_with_an_arch_package_still_picks_the_windows_setup() {
+    let setup = b"signed setup";
+    let arch = "gravecord-0.6.0.nightly.202612162000-1-x86_64.pkg.tar.zst";
+    let asset = |name: &str, data: &[u8]| {
+        serde_json::json!({
+            "name": name, "browser_download_url": name,
+            "size": data.len(), "digest": format!("sha256:{}", hex(&digest(data))),
+        })
+    };
+    let mut release = serde_json::json!({
+        "tag_name": "nightly", "name": "0.6.0-nightly.202612162000", "prerelease": true,
+        "assets": [asset(arch, b"arch package")],
+    });
+    let parse = |doc: &serde_json::Value, kind| {
+        Manifest::parse_for(doc.to_string().as_bytes(), &feed(), Policy::STRICT, kind)
+    };
+    assert!(parse(&release, Asset::Setup).is_err());
+    release["assets"]
+        .as_array_mut()
+        .unwrap()
+        .push(asset("gravecord-setup.exe", setup));
+    for _ in 0..2 {
+        let manifest = parse(&release, Asset::Setup).unwrap();
+        assert_eq!(manifest.name, "gravecord-setup.exe");
+        assert_eq!(manifest.sha256, digest(setup));
+        assert_eq!(manifest.size, setup.len() as u64);
+        assert!(parse(&release, Asset::AppImage).is_err());
+        release["assets"].as_array_mut().unwrap().reverse();
+    }
 }
 
 #[test]
@@ -882,24 +914,23 @@ fn nightly_builds_update_in_order_and_channels_do_not_cross_by_themselves() {
 
 #[test]
 fn each_channel_has_a_feed_on_github_and_its_downloads_are_allowed() {
-    let repository = "https://github.com/LoreanXavier/gravecord";
+    let repository = "https://github.com/lupixele/cinder";
     assert_eq!(Channel::Stable.feed(repository), DEFAULT_FEED);
     let nightly = Channel::Nightly.feed(&format!("{repository}/"));
     assert_eq!(
         nightly,
-        "https://api.github.com/repos/LoreanXavier/gravecord/releases/tags/nightly"
+        "https://api.github.com/repos/lupixele/cinder/releases/tags/nightly"
     );
     let feed = Policy::STRICT.feed_url(&nightly).unwrap();
     let go = |to: &str| redirect_allowed(&feed, &Url::parse(to).unwrap(), Policy::STRICT);
     assert!(go(
-        "https://github.com/LoreanXavier/gravecord/releases/download/nightly/gravecord-setup.exe"
+        "https://github.com/lupixele/cinder/releases/download/nightly/gravecord-setup.exe"
     ));
     assert!(go("https://release-assets.githubusercontent.com/x"));
     assert!(go("https://objects.githubusercontent.com/x"));
     assert!(!go("https://example.com/x"));
     // The API names the file on github.com, which the API's answer may point at; another host may not.
-    let at =
-        "https://github.com/LoreanXavier/gravecord/releases/download/nightly/gravecord-setup.exe";
+    let at = "https://github.com/lupixele/cinder/releases/download/nightly/gravecord-setup.exe";
     let json = feed_json("0.0.0-nightly.202611171830", at, b"x");
     let manifest = Manifest::parse(json.as_bytes(), &feed, Policy::STRICT).unwrap();
     assert_eq!(manifest.url.as_str(), at);

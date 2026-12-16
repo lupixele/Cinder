@@ -142,6 +142,17 @@ impl Item {
             Item::Custom { id, .. } => format!("custom:{id}"),
         }
     }
+
+    /// Grid cells follow animateEmoji (920134). Autocomplete requests
+    /// motion on selection. Neither can use a still image cached by chat.
+    fn preview_motion(&self, play: bool, focused: bool, reduced: bool) -> Option<(Id, String)> {
+        match self {
+            Self::Custom {
+                id, animated: true, ..
+            } if play && focused && !reduced => Some((*id, format!("custom-animated:{id}"))),
+            _ => None,
+        }
+    }
 }
 
 /// `diversitySurrogate`: an emoji with skin tones shows the chosen one's variant.
@@ -311,11 +322,10 @@ impl Root {
                 candidates.push(key);
             } else if !self.images.contains_key(&key) {
                 match item {
-                    Item::Custom { id, animated, .. } => {
-                        let ext = if *animated { "gif" } else { "webp" };
+                    Item::Custom { id, .. } => {
                         images.push((
                             key,
-                            format!("https://cdn.discordapp.com/emojis/{id}.{ext}?size=48"),
+                            super::media_image::custom_reaction_emoji_url(*id, false, false),
                         ));
                     }
                     Item::Unicode(index) => {
@@ -368,21 +378,7 @@ impl Root {
 
     /// Requests missing cells for the emoji picker's currently visible rows plus lookahead.
     pub(super) fn request_visible_picker_cells(&mut self) {
-        let Some(range) = self.picker.as_ref().map(|picker| {
-            let top = picker.list.logical_scroll_top();
-            let measured_h = f32::from(picker.list.viewport_bounds().size.height);
-            let viewport_h = if measured_h > 0. {
-                measured_h
-            } else {
-                DEFAULT_LIST_VIEWPORT_HEIGHT
-            };
-            visible_row_range(
-                &picker.rows,
-                top.item_ix,
-                f32::from(top.offset_in_item),
-                viewport_h,
-            )
-        }) else {
+        let Some(range) = self.picker.as_ref().map(Picker::cell_range) else {
             return;
         };
         self.request_picker_cells_in_range(range);
@@ -522,6 +518,22 @@ fn search_placeholder(target: Target) -> String {
 }
 
 impl Picker {
+    fn cell_range(&self) -> std::ops::Range<usize> {
+        let top = self.list.logical_scroll_top();
+        let measured_h = f32::from(self.list.viewport_bounds().size.height);
+        let viewport_h = if measured_h > 0. {
+            measured_h
+        } else {
+            DEFAULT_LIST_VIEWPORT_HEIGHT
+        };
+        visible_row_range(
+            &self.rows,
+            top.item_ix,
+            f32::from(top.offset_in_item),
+            viewport_h,
+        )
+    }
+
     /// Inspecting a cell changes the hint, never the search text or the
     /// selection. Ignore a late leave when a new cell is already active.
     fn inspect_cell(&mut self, position: (usize, usize), inside: bool, cx: &mut Context<Root>) {
@@ -1267,16 +1279,14 @@ impl Root {
         let list = ListState::new(rows.len(), ListAlignment::Top, px(400.));
         {
             let weak = cx.weak_entity();
-            list.set_scroll_handler(move |event, _, cx| {
-                let range = event
-                    .visible_range
-                    .start
-                    .saturating_sub(CELL_LOOKAHEAD_BEFORE)
-                    ..event.visible_range.end.saturating_add(CELL_LOOKAHEAD_AFTER);
-                weak.update(cx, |this, _| {
-                    this.request_picker_cells_in_range(range);
-                })
-                .ok();
+            list.set_scroll_handler(move |_, _, cx| {
+                // Read the destination once the list releases its mutable borrow.
+                // The event's range describes the rows before this wheel tick.
+                let weak = weak.clone();
+                cx.defer(move |cx| {
+                    weak.update(cx, |this, _| this.request_visible_picker_cells())
+                        .ok();
+                });
             });
         }
         let hovered = first_cell(&rows);
@@ -1859,7 +1869,7 @@ impl Root {
             .into_any_element()
     }
 
-    fn picker_row(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn picker_row(&self, index: usize, animate: bool, cx: &mut Context<Self>) -> AnyElement {
         let Some(picker) = self.picker.as_ref() else {
             return div().into_any_element();
         };
@@ -1886,7 +1896,6 @@ impl Root {
                     .children(items[start..end].iter().enumerate().map(|(offset, item)| {
                         let position = (section, start + offset);
                         let selected = picker.hovered == Some(position);
-                        let picture = self.images.get(&item.image_key(self.skin_tone())).cloned();
                         let chosen = item.clone();
                         let menu_item = item.clone();
                         let fav_key = drag_favorites.then(|| item_favorite_key(item));
@@ -1946,21 +1955,7 @@ impl Root {
                                     cx.stop_propagation();
                                 }),
                             )
-                            .children(picture.map(|picture| {
-                                let art = img(picture)
-                                    .size(px(40.))
-                                    .when(locked, |img| img.opacity(0.45));
-                                // An animated emoji plays under the pointer only (module 565645: hover or
-                                // interaction); the renderer advances the frames of an identified image.
-                                if selected {
-                                    art.id(SharedString::from(format!(
-                                        "picker-art-{index}-{offset}"
-                                    )))
-                                    .into_any_element()
-                                } else {
-                                    art.into_any_element()
-                                }
-                            }))
+                            .child(self.emoji_preview(item, self.skin_tone(), 40., animate, locked))
                             .when(locked, |this| {
                                 this.child(
                                     div()
@@ -2288,11 +2283,87 @@ impl Root {
             .into_any_element()
     }
 
+    /// The list, inspector and autocomplete share the same poster and one clock per emoji.
+    /// Keep the poster until a frame is available.
+    pub(super) fn emoji_preview(
+        &self,
+        item: &Item,
+        tone: u8,
+        size: f32,
+        play: bool,
+        locked: bool,
+    ) -> AnyElement {
+        let poster = self
+            .images
+            .get(&item.image_key(tone))
+            .or_else(|| match item {
+                Item::Unicode(index) => self
+                    .images
+                    .get(&format!("emoji:{}", EMOJIS[usize::from(*index)].surrogates)),
+                Item::Custom { .. } => None,
+            });
+        let motion = item
+            .preview_motion(
+                play,
+                super::motion::window_active(),
+                super::motion::reduced(),
+            )
+            .and_then(|(id, key)| {
+                let Some(image) = self.images.get(&key) else {
+                    self.images.want(
+                        key,
+                        super::media_image::custom_reaction_emoji_url(id, true, true),
+                    );
+                    return None;
+                };
+                super::gif_tiles::animated(image.bytes()).then(|| (id, image.clone()))
+            });
+        let Some((id, image)) = motion else {
+            return match poster {
+                Some(image) => img(image.clone())
+                    .size(px(size))
+                    .flex_none()
+                    .when(locked, |art| art.opacity(0.45))
+                    .into_any_element(),
+                None => div().size(px(size)).flex_none().into_any_element(),
+            };
+        };
+        // Both paints use the larger cell's decode size. Alternating 28/40 on a shared
+        // tile would invalidate the decoder twice on every frame.
+        let pixels = (40. * self.ui_scale.get().max(1.)).ceil() as u32;
+        let key = format!("emoji-preview:{id}");
+        let ready = self
+            .gif_tiles
+            .borrow()
+            .has_frame_for(&key, &image, (pixels, pixels), false);
+        div()
+            .relative()
+            .size(px(size))
+            .flex_none()
+            .when(locked, |art| art.opacity(0.45))
+            .when_some(poster.filter(|_| !ready), |this, image| {
+                this.child(img(image.clone()).absolute().inset_0().size_full())
+            })
+            .child(self.media_tile_weak(
+                &key,
+                image,
+                super::gif_tiles::TileLook {
+                    pixels: (pixels, pixels),
+                    radius: 0.,
+                    cover: false,
+                    post: None,
+                    wanted: true,
+                },
+            ))
+            .into_any_element()
+    }
+
     fn picker_inspector(&self) -> AnyElement {
         let Some(picker) = self.picker.as_ref() else {
             return div().into_any_element();
         };
         let hovered = picker.highlighted();
+        let play = self.pref_on("animate_emojis", true);
         let preview = picker
             .highlighted_preview()
             .map(|(_, expanded)| availability::preview_label(expanded));
@@ -2310,18 +2381,6 @@ impl Root {
             .items_center()
             .when_some(preview, |this, text| this.child(text))
             .when_some(hovered, |this, item| {
-                let picture = match item {
-                    Item::Unicode(index) => {
-                        let surrogates = EMOJIS[usize::from(*index)].surrogates;
-                        self.images
-                            .get(&item.image_key(self.skin_tone()))
-                            .or_else(|| self.images.get(&format!("emoji:{surrogates}")))
-                            .cloned()
-                    }
-                    Item::Custom { .. } => {
-                        self.images.get(&item.image_key(self.skin_tone())).cloned()
-                    }
-                };
                 let favorite = picker
                     .all
                     .iter()
@@ -2351,99 +2410,99 @@ impl Root {
                     },
                     _ => None,
                 };
-                this.child(div().size(px(28.)).flex_none().children(
-                    picture.map(|picture| img(picture).id("picker-inspector-art").size(px(28.))),
-                ))
-                .child(if let Some(pack) = pack {
-                    let (prefix, suffix) = nitro_packs::inspector_pack_parts(&pack);
-                    div()
-                        .ml(px(8.))
-                        .min_w(px(0.))
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .text_size(px(15.))
-                                .line_height(px(18.))
-                                .font_weight(FontWeight(600.))
-                                .text_color(color("--text-default"))
-                                .truncate()
-                                .child(format!(":{}:", item.name())),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .text_size(px(12.))
-                                .line_height(px(16.))
-                                .font_weight(FontWeight(400.))
-                                .text_color(color("--text-subtle"))
-                                .when(!prefix.is_empty(), |this| this.child(prefix))
-                                .child(
-                                    svg()
-                                        .path("icons/nitro_wheel.svg")
-                                        .size(px(10.))
-                                        .flex_none()
-                                        .text_color(color("--text-subtle")),
-                                )
-                                .child(suffix),
-                        )
-                        .into_any_element()
-                } else if let Some(guild) = guild {
-                    div()
-                        .ml(px(8.))
-                        .min_w(px(0.))
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .text_size(px(15.))
-                                .line_height(px(18.))
-                                .font_weight(FontWeight(600.))
-                                .text_color(color("--text-default"))
-                                .truncate()
-                                .child(item.all_names()),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .text_size(px(12.))
-                                .line_height(px(16.))
-                                .text_color(color("--text-subtle"))
-                                .child(self.picker_guild_icon(guild.id, &guild.name, 14.))
-                                .child(div().min_w(px(0.)).truncate().child(guild.name.clone())),
-                        )
-                        .into_any_element()
-                } else {
-                    div()
-                        .ml(px(8.))
-                        .text_size(px(16.))
-                        .line_height(px(20.))
-                        .font_weight(FontWeight(600.))
-                        .text_color(color("--text-default"))
-                        .min_w(px(0.))
-                        .truncate()
-                        .child(item.all_names())
-                        .into_any_element()
-                })
-                .when(favorite, |row| {
-                    row.child(
+                this.child(self.emoji_preview(item, self.skin_tone(), 28., play, false))
+                    .child(if let Some(pack) = pack {
+                        let (prefix, suffix) = nitro_packs::inspector_pack_parts(&pack);
                         div()
-                            .flex_none()
-                            .ml(px(6.))
-                            .debug_selector(|| "picker-favorite-star".into())
-                            .child(super::icon("clips_star", 16., "--yellow-300")),
-                    )
-                })
-                .when(locked, |row| {
-                    row.child(div().flex_none().ml(px(6.)).child(super::icon(
-                        "sticker_tier_lock",
-                        14.,
-                        "--text-muted",
-                    )))
-                })
+                            .ml(px(8.))
+                            .min_w(px(0.))
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_size(px(15.))
+                                    .line_height(px(18.))
+                                    .font_weight(FontWeight(600.))
+                                    .text_color(color("--text-default"))
+                                    .truncate()
+                                    .child(format!(":{}:", item.name())),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .text_size(px(12.))
+                                    .line_height(px(16.))
+                                    .font_weight(FontWeight(400.))
+                                    .text_color(color("--text-subtle"))
+                                    .when(!prefix.is_empty(), |this| this.child(prefix))
+                                    .child(
+                                        svg()
+                                            .path("icons/nitro_wheel.svg")
+                                            .size(px(10.))
+                                            .flex_none()
+                                            .text_color(color("--text-subtle")),
+                                    )
+                                    .child(suffix),
+                            )
+                            .into_any_element()
+                    } else if let Some(guild) = guild {
+                        div()
+                            .ml(px(8.))
+                            .min_w(px(0.))
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_size(px(15.))
+                                    .line_height(px(18.))
+                                    .font_weight(FontWeight(600.))
+                                    .text_color(color("--text-default"))
+                                    .truncate()
+                                    .child(item.all_names()),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .text_size(px(12.))
+                                    .line_height(px(16.))
+                                    .text_color(color("--text-subtle"))
+                                    .child(self.picker_guild_icon(guild.id, &guild.name, 14.))
+                                    .child(
+                                        div().min_w(px(0.)).truncate().child(guild.name.clone()),
+                                    ),
+                            )
+                            .into_any_element()
+                    } else {
+                        div()
+                            .ml(px(8.))
+                            .text_size(px(16.))
+                            .line_height(px(20.))
+                            .font_weight(FontWeight(600.))
+                            .text_color(color("--text-default"))
+                            .min_w(px(0.))
+                            .truncate()
+                            .child(item.all_names())
+                            .into_any_element()
+                    })
+                    .when(favorite, |row| {
+                        row.child(
+                            div()
+                                .flex_none()
+                                .ml(px(6.))
+                                .debug_selector(|| "picker-favorite-star".into())
+                                .child(super::icon("clips_star", 16., "--yellow-300")),
+                        )
+                    })
+                    .when(locked, |row| {
+                        row.child(div().flex_none().ml(px(6.)).child(super::icon(
+                            "sticker_tier_lock",
+                            14.,
+                            "--text-muted",
+                        )))
+                    })
             })
             .into_any_element()
     }
@@ -3491,9 +3550,19 @@ impl Root {
                 .child(dc_intl::t("IxxiKF"))
                 .into_any_element();
         }
+        // Discord 920134 passes the account setting to each row. Limit
+        // requests to the same area as posters, not the full measurement
+        // buffer. The media player only advances tiles in the paint mask.
+        let animated = if self.pref_on("animate_emojis", true) {
+            picker.cell_range()
+        } else {
+            0..0
+        };
         list(
             picker.list.clone(),
-            cx.processor(|this, index, _, cx| this.picker_row(index, cx)),
+            cx.processor(move |this, index, _, cx| {
+                this.picker_row(index, animated.contains(&index), cx)
+            }),
         )
         .size_full()
         .into_any_element()
@@ -3504,6 +3573,27 @@ impl Root {
 mod tests {
     use super::{EMOJIS, favorite_key, resolve_tone, tone_surrogate, unicode_matches};
     use crate::ui::emoji_popout::Kind;
+
+    #[test]
+    fn a_cached_poster_does_not_replace_animated_picker_cells() {
+        use super::Item;
+        let custom = |animated| Item::Custom {
+            id: 42,
+            name: "mint".into(),
+            animated,
+        };
+        let item = custom(true);
+        assert_eq!(item.image_key(0), custom(false).image_key(0));
+        let (id, key) = item.preview_motion(true, true, false).unwrap();
+        assert_eq!(id, 42);
+        assert_eq!(key, "custom-animated:42");
+        assert_ne!(key, item.image_key(0));
+        assert_eq!(item.preview_motion(false, true, false), None);
+        assert_eq!(item.preview_motion(true, false, false), None);
+        assert_eq!(item.preview_motion(true, true, true), None);
+        assert_eq!(custom(false).preview_motion(true, true, false), None);
+        assert_eq!(Item::Unicode(0).preview_motion(true, true, false), None);
+    }
 
     #[test]
     fn favorite_keys_follow_module_554375() {

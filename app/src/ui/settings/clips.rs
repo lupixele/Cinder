@@ -15,7 +15,8 @@ use super::model::{ButtonKind, Choice, Runs};
 use super::render::{self, PANEL};
 use super::voice::{
     KEYBOARD_KEY, MOUSE_BUTTON, RawModifierTrack, push_recorded_part, release_recorded_part,
-    resolved_modifier_codes, shortcut_text, windows_code,
+    resolved_key_down_parts, resolved_key_up_parts, resolved_modifier_codes, shortcut_text,
+    windows_code,
 };
 use super::{Page, Root, button, color, divider, mask_icon};
 use crate::parity::Parity;
@@ -1916,7 +1917,7 @@ impl Root {
             self.clips.recording_held.clear();
             self.sync_clips_hook();
             self.sync_mouse_record_tap();
-        } else if let Some(code) = windows_code(key) {
+        } else if let Some(code) = resolved_key_down_parts(key, &self.clips.recording_held) {
             if raw.is_active() {
                 for modifier in current_mods {
                     self.clips_record_part(KEYBOARD_KEY, modifier);
@@ -1936,7 +1937,7 @@ impl Root {
         if !self.clips.recording {
             return;
         }
-        if let Some(code) = windows_code(&keystroke.key) {
+        if let Some(code) = resolved_key_up_parts(&keystroke.key, &self.clips.recording_held) {
             self.clips_release(KEYBOARD_KEY, code);
         }
         let raw = self.active_raw_modifiers();

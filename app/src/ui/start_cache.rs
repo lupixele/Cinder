@@ -1469,7 +1469,7 @@ impl Root {
                     member["presence"] = json!({
                         "user": {"id": user.id.to_string()},
                         "status": status,
-                        "activities": presence.map(|presence| presence.activities.clone()).unwrap_or_default(),
+                        "activities": presence.map(|presence| presence.activities.as_slice()).unwrap_or_default(),
                         "client_status": presence.map_or(Value::Null, |presence| presence.clients.to_value()),
                     });
                     items.push(json!({ "member": member }));

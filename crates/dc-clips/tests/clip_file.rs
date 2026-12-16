@@ -130,6 +130,254 @@ fn a_cut_window_is_written_read_back_and_decoded() {
     recorder.configure(false, 5_000);
 }
 
+fn save_metadata() -> ClipMetadata {
+    ClipMetadata::new_manual(
+        "00000000-0000-4000-8000-000000000074".into(),
+        1_700_000_000_000,
+        "Pattern".into(),
+        vec!["1".into()],
+    )
+}
+
+#[test]
+fn overlapping_saves_reuse_only_persisted_samples_and_keep_the_output_identical() {
+    let recorder = standalone();
+    let end = feed(recorder, 10_000, 8);
+    let dir = scratch("overlap");
+    let path = dir.join("first.mp4");
+    let initial = recorder.held();
+    let mut meta = save_metadata();
+    let expected = {
+        let whole = recorder.snapshot_at(end).unwrap();
+        meta.length = whole.duration_ms;
+        let mut bytes = Vec::new();
+        mp4::write(
+            &mut bytes,
+            &whole.video,
+            &whole.audio,
+            meta.to_json().as_bytes(),
+        )
+        .unwrap();
+        bytes
+    };
+    let earlier = recorder.snapshot_at(end - 3_000).unwrap();
+    let thumbnail = earlier.first_keyframe.clone();
+    earlier.write(&path, &mut meta).unwrap();
+    drop(earlier);
+    let partial = recorder.held();
+    assert!(partial.0 < initial.0 && partial.0 > 0);
+    assert_eq!((initial.1, initial.2), (partial.1, partial.2));
+
+    // A rename or an edit replacing the file at its original path cannot
+    // change the old samples that a subsequent, longer window still needs.
+    let moved = dir.join("renamed.mp4");
+    fs::rename(&path, &moved).unwrap();
+    fs::write(&path, b"different content").unwrap();
+    let second = dir.join("second.mp4");
+    let next = recorder.snapshot_at(end).unwrap();
+    assert!(dc_media::h264::is_keyframe(&next.first_keyframe));
+    assert_eq!(next.first_keyframe, thumbnail);
+    next.write(&second, &mut meta).unwrap();
+    drop(next);
+    assert_eq!(fs::read(&second).unwrap(), expected);
+    assert_eq!(recorder.held().0, 0);
+    fs::remove_file(&moved).unwrap();
+    fs::remove_file(&path).unwrap();
+    // A saved snapshot still owns its handles even if the original path
+    // is removed and the live buffer has been turned off.
+    let pending = recorder.snapshot_at(end).unwrap();
+    recorder.configure(false, 10_000);
+    assert_eq!(recorder.held(), (0, 0, 0));
+    fs::remove_file(second).unwrap();
+    pending.write(&path, &mut meta).unwrap();
+    drop(pending);
+    assert_eq!(fs::read(&path).unwrap(), expected);
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn a_shorter_window_starts_from_the_correct_saved_keyframe_after_eviction() {
+    let recorder = standalone();
+    let end = feed(recorder, 10_000, 8);
+    let dir = scratch("saved-sync");
+    let path = dir.join("source.mp4");
+    let first = recorder.snapshot_at(end).unwrap();
+    let mut meta = save_metadata();
+    recorder.configure(true, 3_000);
+    let shorter = recorder.snapshot_at(end).unwrap();
+    assert!(shorter.start_ms > first.start_ms);
+    first.write(&path, &mut meta).unwrap();
+    drop(first);
+    assert_eq!(recorder.held().0, 0);
+    let new = recorder.snapshot_at(end).unwrap();
+    assert_eq!(new.first_keyframe, shorter.first_keyframe);
+    assert_eq!(new.duration_ms, shorter.duration_ms);
+    assert_eq!(new.start_ms, shorter.start_ms);
+    drop(new);
+    recorder.configure(false, 3_000);
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn saving_only_keyframes_releases_their_payload_and_keeps_new_capture_in_ram() {
+    let recorder = standalone();
+    recorder.configure(true, 1_000);
+    let tap = recorder.attach();
+    let mut source = dc_media::synthetic::Generator::new(320, 180, 10, 300_000).unwrap();
+    for n in 0..5 {
+        let mut frame = source.next(true).unwrap().unwrap();
+        assert!(frame.keyframe);
+        frame.timestamp = n * 9_000;
+        tap.push_video_at(&frame, 1_000 + u64::from(n) * 100);
+    }
+    let dir = scratch("all-sync");
+    let path = dir.join("clip.mp4");
+    let before = recorder.snapshot_at(1_400).unwrap();
+    let start_picture = before.first_keyframe.clone();
+    let mut metadata = save_metadata();
+    before.write(&path, &mut metadata).unwrap();
+    drop(before);
+    assert_eq!(recorder.held().0, 0);
+    assert!(recorder.is_ready());
+    assert_eq!(
+        recorder.snapshot_at(1_400).unwrap().first_keyframe,
+        start_picture
+    );
+    let mut added = source.next(true).unwrap().unwrap();
+    added.timestamp = 45_000;
+    tap.push_video_at(&added, 1_500);
+    let expected = mp4::to_length_prefixed(&added.data).len();
+    assert_eq!(recorder.held().0, expected);
+    let second = recorder.snapshot_at(1_500).unwrap();
+    assert_eq!(second.video.samples.len(), 6);
+    assert_eq!(second.first_keyframe, start_picture);
+    drop(second);
+    added.timestamp = 135_000;
+    tap.push_video_at(&added, 2_500);
+    assert_eq!(recorder.held().0, expected * 2);
+    assert_eq!(recorder.snapshot_at(2_500).unwrap().video.samples.len(), 2);
+    tap.finish();
+    assert_eq!(recorder.held().0, 0);
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn a_late_or_failed_save_cannot_evict_the_new_recording() {
+    let recorder = standalone();
+    let end = feed(recorder, 10_000, 3);
+    let first = recorder.snapshot_at(end).unwrap();
+    let dir = scratch("stale");
+    let before = recorder.held();
+    let mut meta = save_metadata();
+    let file = dir.join("occupied");
+    fs::write(&file, b"not a directory").unwrap();
+    assert!(first.write(&file.join("failed.mp4"), &mut meta).is_err());
+    assert_eq!(recorder.held(), before);
+    // Exact same timestamps and picture contents on a fresh capture.
+    recorder.configure(false, 10_000);
+    feed(recorder, 10_000, 3);
+    let fresh = recorder.held();
+    let path = dir.join("old.mp4");
+    first.write(&path, &mut meta).unwrap();
+    assert_eq!(recorder.held(), fresh);
+    recorder.configure(false, 10_000);
+    fs::remove_file(path).unwrap();
+    fs::remove_file(file).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn external_changes_cannot_silently_corrupt_an_overlapping_clip() {
+    let recorder = standalone();
+    let end = feed(recorder, 10_000, 3);
+    let dir = scratch("in-place-change");
+    let path = dir.join("source.mp4");
+    let mut meta = save_metadata();
+    recorder
+        .snapshot_at(end)
+        .unwrap()
+        .write(&path, &mut meta)
+        .unwrap();
+    let index = mp4::read_video_index(&mut fs::File::open(&path).unwrap()).unwrap();
+    let delta = index
+        .samples
+        .iter()
+        .find(|s| !s.sync && s.size > 0)
+        .unwrap();
+    let mut bytes = fs::read(&path).unwrap();
+    bytes[delta.offset as usize] ^= 1;
+    fs::write(&path, &bytes).unwrap();
+    let copy = dir.join("next.mp4");
+    let result = recorder.snapshot_at(end).unwrap().write(&copy, &mut meta);
+    assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+    assert!(!copy.exists() && !copy.with_extension("mp4.part").exists());
+    // Corrupt the initial keyframe too. Even the thumbnail must be
+    // validated and must not silently use the altered picture.
+    let first = &index.samples[0];
+    assert!(first.sync && first.size > 0);
+    bytes[first.offset as usize] ^= 1;
+    fs::write(&path, &bytes).unwrap();
+    assert_eq!(
+        recorder.snapshot_at(end).err(),
+        Some(SnapshotError::SavedFrameUnavailable)
+    );
+    recorder.configure(false, 10_000);
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn streaming_export_matches_resident_trim_through_rename_and_audio_mix() {
+    let recorder = standalone();
+    let end = feed(recorder, 10_000, 5);
+    let dir = scratch("indexed-cut");
+    let source = dir.join("source.mp4");
+    let mut meta = save_metadata();
+    recorder
+        .snapshot_at(end)
+        .unwrap()
+        .write(&source, &mut meta)
+        .unwrap();
+    recorder.configure(false, 10_000);
+    let original = mp4::read_clip(&mut fs::File::open(&source).unwrap()).unwrap();
+    let indexed = mp4::read_for_export(fs::File::open(&source).unwrap()).unwrap();
+    assert!(indexed.metadata.is_none());
+    assert_eq!(original.video_starts_ms(), indexed.video_starts_ms());
+    let moved = dir.join("moved.mp4");
+    fs::rename(&source, &moved).unwrap();
+    fs::write(&source, b"different content").unwrap();
+
+    for (start, stop, mix) in [(0, 6000, false), (2351, 2968, true), (1027, 4139, false)] {
+        let mut a = original.trimmed(start, stop).unwrap();
+        let mut b = indexed.trimmed(start, stop).unwrap();
+        assert_eq!(a.video_starts_ms(), b.video_starts_ms());
+        if mix {
+            a.fold_audio_to_single_stereo();
+            b.fold_audio_to_single_stereo();
+        }
+        let mut expected = Vec::new();
+        let mut actual = Vec::new();
+        a.write(&mut expected, &[]).unwrap();
+        b.write(&mut actual, &[]).unwrap();
+        assert!(expected == actual);
+    }
+    assert!(indexed.trimmed(0, 0).is_none());
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&moved)
+        .unwrap()
+        .set_len(0)
+        .unwrap();
+    assert!(indexed.write(&mut std::io::sink(), &[]).is_err());
+    drop(indexed);
+    fs::remove_file(source).unwrap();
+    fs::remove_file(moved).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
 #[test]
 fn the_buffer_never_holds_much_more_than_the_clip_length() {
     let recorder = standalone();

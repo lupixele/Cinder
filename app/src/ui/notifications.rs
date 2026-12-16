@@ -447,12 +447,19 @@ impl Root {
         if deliver_flash {
             self.notification_runtime.flash(true);
         }
-        if let Some(channel) = message["channel_id"]
-            .as_str()
-            .and_then(|id| id.parse::<Id>().ok())
-            && let Some(author) = dc_state::User::from_value(&message["author"])
+        // Equicord listens for RPC_NOTIFICATION_CREATE, not the raw gateway event.
+        // Module 534765 excludes in-game notices and runs before the desktop toast preference.
+        if decision.notification
+            && !overlay_handles
+            && crate::plugin_on!("AutoJumpToMessage")
+            && let Some(channel) = message["channel_id"]
+                .as_str()
+                .and_then(|id| id.parse::<Id>().ok())
+            && let Some(author) = message["author"]["id"]
+                .as_str()
+                .and_then(|id| id.parse::<Id>().ok())
         {
-            self.auto_jump_on_notification(channel, author.id, cx);
+            self.auto_jump_on_notification(channel, author, cx);
         }
         // Module 348639 `MESSAGE_CREATE`: a Join, Ask to Join or Request to Stream message is the overlay's activity toast
         // (`lx` whatever the status) and then no text toast.

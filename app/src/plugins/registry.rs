@@ -1756,7 +1756,7 @@ pub(crate) const DEFS: &[Def] = &[
     Def {
         id: "AutoJumpToMessage",
         name: "AutoJumpToMessage",
-        description: "Automatically opens the channel from new messages.",
+        description: "Switches to the channel of a new message notification, even while gravecord is in the background.",
         origin: Origin::Equicord,
         source: "src/equicordplugins/autoJumpToMessage/index.ts",
         authors: &["k304"],
@@ -1764,7 +1764,7 @@ pub(crate) const DEFS: &[Def] = &[
         settings: &[Setting {
             key: "onlyWhenUnfocused",
             label: "Only When Unfocused",
-            description: "Only automatically jump to messages when Discord's window is unfocused.",
+            description: "Only switch while gravecord is in the background. Disable the plugin to stop automatic switching.",
             kind: Kind::Switch { default: true },
         }],
     },
@@ -3050,7 +3050,7 @@ pub(crate) const DEFS: &[Def] = &[
             "justjxke",
             "Key",
         ],
-        default_on: true,
+        default_on: false,
         settings: &[
             Setting {
                 key: "onStartup",
@@ -3075,7 +3075,7 @@ pub(crate) const DEFS: &[Def] = &[
                 key: "showBookmarkBar",
                 label: "Show Bookmark Bar",
                 description: "Show the bookmark bar below or beside tabs.",
-                kind: Kind::Switch { default: false },
+                kind: Kind::Switch { default: true },
             },
             Setting {
                 key: "bookmarkNotificationDot",
@@ -3368,7 +3368,7 @@ pub(crate) const DEFS: &[Def] = &[
                 key: "showResizeHandle",
                 label: "Show Tab Resize Controls",
                 description: "Show resize controls to adjust tab width.",
-                kind: Kind::Switch { default: false },
+                kind: Kind::Switch { default: true },
             },
             Setting {
                 key: "openNewTabsInCompactMode",
@@ -14517,15 +14517,16 @@ pub(crate) const DEFS: &[Def] = &[
 
 #[cfg(test)]
 mod tests {
-    /// A fresh install has the plugins' master switch on with ChannelTabs and MessageClickActions enabled by default.
+    /// A fresh install has the plugins' master switch on and exactly one plugin on: MessageClickActions
+    /// (double-click to edit). Everything else starts as the pinned client.
     #[test]
-    fn default_enabled_plugins_match_cinder_defaults() {
+    fn only_message_click_actions_is_on_by_default() {
         let on: Vec<&str> = DEFS
             .iter()
             .filter(|def| def.default_on)
             .map(|def| def.id)
             .collect();
-        assert_eq!(on, ["ChannelTabs", "MessageClickActions"]);
+        assert_eq!(on, ["MessageClickActions"]);
     }
 
     use super::*;

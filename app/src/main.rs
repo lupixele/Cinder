@@ -53,6 +53,7 @@ mod spinner;
 mod spotify;
 mod start_trace;
 mod storage;
+mod stored_frame;
 mod system_events;
 mod text_buffer;
 mod themes;
@@ -960,6 +961,8 @@ fn run() -> Result<()> {
                             ..Default::default()
                         },
                         move |window, cx| {
+                            #[cfg(windows)]
+                            editor::install_ime_input(window);
                             notifications::observe_window(window);
                             start_trace::mark("window_created");
                             let cached = cache_task.and_then(|task| task.join().ok()).flatten();

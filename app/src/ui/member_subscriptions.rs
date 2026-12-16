@@ -384,6 +384,34 @@ impl Root {
     /// subscription over. Nothing is sent anywhere.
     #[cfg(feature = "capture")]
     pub(crate) fn script_members(&mut self, words: &[&str]) -> String {
+        // Capture-only counts for comparing the sidebar before and after
+        // a channel switch. Read only visible-list members and no names.
+        if words == ["stats"] {
+            let Some(guild) = self.guild else {
+                return "members: not in a guild".into();
+            };
+            let Some(list) = self.stores.member_lists.get(&guild) else {
+                return "members: no list".into();
+            };
+            let (mut loaded, mut active, mut detail, mut playing) = (0, 0, 0, 0);
+            for row in list.rows.populated_values() {
+                if let member_list::Row::Member { user, status, .. } = row {
+                    loaded += 1;
+                    if status != "offline" && status != "invisible" {
+                        active += 1;
+                    }
+                    if let Some(presence) = self.stores.presence.get(user.id, Some(guild)) {
+                        detail += 1;
+                        if !presence.activities.is_empty() {
+                            playing += 1;
+                        }
+                    }
+                }
+            }
+            return format!(
+                "members: loaded={loaded} active={active} presences={detail} activities={playing}"
+            );
+        }
         let ["sim", guild, members] = words else {
             return "members: usage `members sim <guild id> <member count>`".to_owned();
         };

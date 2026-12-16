@@ -115,39 +115,23 @@ pub(in crate::ui) struct Editor {
     /// Escape and Enter as its own actions before any key listener).
     pub shell: gpui::FocusHandle,
     pub refocus: Cell<bool>,
-    pub audio_clip: Option<Arc<dc_voice::voice_player::Clip>>,
     /// The waveform's bars and the row width (in whole pixels) they were computed for.
     pub waveform: Option<(u32, Arc<Vec<f32>>)>,
+    waveform_pending: bool,
+    waveform_resize: waveform::Resize,
+    waveform_peak: Option<f32>,
     _title_events: Subscription,
 }
 
-fn mix_editor_audio(
+fn editor_audio_tracks(
     tracks: &[player::AudioTrack],
     edit: &Edit,
-) -> Option<Arc<dc_voice::voice_player::Clip>> {
-    let mut keep = tracks
+) -> Vec<Arc<dc_clips::preview_audio::PreviewTrack>> {
+    tracks
         .iter()
-        .filter(|(name, clip)| edit.keeps_track(name) && !clip.samples().is_empty())
-        .map(|(_, clip)| clip);
-    let first = keep.next()?;
-    // A single track is already clamped, mono and at playback rate.
-    let Some(second) = keep.next() else {
-        return Some(first.clone());
-    };
-    let mut mixed = first.samples().to_vec();
-    for clip in std::iter::once(second).chain(keep) {
-        let samples = clip.samples();
-        if samples.len() > mixed.len() {
-            mixed.resize(samples.len(), 0.0);
-        }
-        for (dst, &src) in mixed.iter_mut().zip(samples) {
-            *dst += src;
-        }
-    }
-    for sample in &mut mixed {
-        *sample = sample.clamp(-1.0, 1.0);
-    }
-    Some(Arc::new(dc_voice::voice_player::Clip::from_samples(mixed)))
+        .filter(|(name, clip)| edit.keeps_track(name) && !clip.is_empty())
+        .map(|(_, clip)| Arc::clone(clip))
+        .collect()
 }
 
 impl Drop for Editor {
@@ -210,8 +194,10 @@ impl Editor {
             title_editing: false,
             shell: cx.focus_handle(),
             refocus: Cell::new(true),
-            audio_clip: None,
             waveform: None,
+            waveform_pending: false,
+            waveform_resize: waveform::Resize::default(),
+            waveform_peak: None,
             _title_events: events,
         }
     }
@@ -231,12 +217,24 @@ impl Editor {
         format!("clip-editor:{}", self.generation)
     }
 
-    pub(super) fn rebuild_audio_clip(&mut self) {
-        let Some(tracks) = self.player.shared.audio_tracks.get() else {
-            self.audio_clip = None;
-            return;
-        };
-        self.audio_clip = mix_editor_audio(tracks, &self.edit);
+    /// Keep only references to the original tracks. The playback worker
+    /// sums the selected samples as it fills the speaker queue.
+    fn play_audio(&self) {
+        let engine = Self::audio_engine();
+        let key = self.audio_key();
+        let tracks = self
+            .player
+            .shared
+            .audio_tracks
+            .get()
+            .map(|tracks| editor_audio_tracks(tracks, &self.edit))
+            .unwrap_or_default();
+        if !tracks.is_empty() {
+            engine.set_speed(1.0);
+            engine.set_volume(1.0);
+            engine.set_muted(false);
+        }
+        engine.play_tracks(&key, tracks, self.position);
     }
 
     pub(super) fn duration(&self) -> f64 {
@@ -320,16 +318,7 @@ impl Editor {
             to: (crop.end * 1000.).round() as u64,
             serial: self.serial,
         });
-        let engine = Self::audio_engine();
-        let key = self.audio_key();
-        if let Some(clip) = self.audio_clip.clone() {
-            engine.set_speed(1.0);
-            engine.set_volume(1.0);
-            engine.set_muted(false);
-            engine.play(&key, clip, self.position);
-        } else if engine.status().key.as_deref() == Some(key.as_str()) {
-            engine.pause();
-        }
+        self.play_audio();
     }
 
     pub(super) fn pause(&mut self) {
@@ -442,17 +431,9 @@ impl Editor {
         }
         if !self.audio_loaded && shared.audio_tracks.get().is_some() {
             self.audio_loaded = true;
-            self.rebuild_audio_clip();
             self.waveform = None;
             if self.playing {
-                let engine = Self::audio_engine();
-                let key = self.audio_key();
-                if let Some(clip) = self.audio_clip.clone() {
-                    engine.set_speed(1.0);
-                    engine.set_volume(1.0);
-                    engine.set_muted(false);
-                    engine.play(&key, clip, self.position);
-                }
+                self.play_audio();
             }
             changed = true;
         }
@@ -563,25 +544,55 @@ impl Editor {
                 request: self.thumbs_request,
             });
         }
-        // The waveform is computed once audio tracks finish decoding (or when the row width changes).
+        // At most one mix runs while resizing. Keep using the previous bars
+        // until it finishes. The next poll will pick up the latest width.
         let row = layout.strip.floor() as u32;
-        if self.audio_loaded && self.waveform.as_ref().is_none_or(|(width, _)| *width != row) {
-            let voice: Vec<&[f32]> = self
+        if self.audio_loaded
+            && !self.waveform_pending
+            && self.waveform_resize.needs_bars(
+                self.waveform.as_ref().map(|(width, _)| *width),
+                row,
+                std::time::Instant::now(),
+            )
+        {
+            let voice: Vec<_> = self
                 .player
                 .shared
                 .audio_tracks
                 .get()
-                .map(|tracks| {
-                    tracks
-                        .iter()
-                        .filter(|(name, _)| waveform::is_voice(name))
-                        .map(|(_, clip)| clip.samples())
-                        .collect()
-                })
-                .unwrap_or_default();
-            let found = waveform::bars(&voice, layout.strip);
-            self.waveform = Some((row, Arc::new(found)));
-            return true;
+                .into_iter()
+                .flatten()
+                .filter(|(name, _)| waveform::is_voice(name))
+                .map(|(_, clip)| Arc::clone(clip))
+                .collect();
+            if voice.is_empty() {
+                self.waveform = Some((row, Arc::new(Vec::new())));
+                return true;
+            }
+            self.waveform_pending = true;
+            let mut peak = self.waveform_peak;
+            let cancelled = self.player.shared.audio_cancelled.clone();
+            let generation = self.generation;
+            cx.spawn(async move |this, cx| {
+                let (bars, peak) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let bars = waveform::preview_bars(voice, row as f32, &mut peak, &cancelled);
+                        (bars, peak)
+                    })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(editor) = this.clips_editor_mut()
+                        && editor.generation == generation
+                    {
+                        editor.waveform_pending = false;
+                        editor.waveform_peak = peak;
+                        editor.waveform = Some((row, Arc::new(bars)));
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
         }
         false
     }
@@ -953,18 +964,8 @@ impl Root {
                 "application" => editor.edit.application_audio ^= true,
                 _ => editor.edit.voice_audio ^= true,
             }
-            editor.rebuild_audio_clip();
             if editor.playing {
-                let engine = Editor::audio_engine();
-                let key = editor.audio_key();
-                if let Some(clip) = editor.audio_clip.clone() {
-                    engine.set_speed(1.0);
-                    engine.set_volume(1.0);
-                    engine.set_muted(false);
-                    engine.play(&key, clip, editor.position);
-                } else if engine.status().key.as_deref() == Some(key.as_str()) {
-                    engine.pause();
-                }
+                editor.play_audio();
             }
             cx.notify();
         }
@@ -976,18 +977,8 @@ impl Root {
             if !editor.edit.muted_users.remove(&user_id) {
                 editor.edit.muted_users.insert(user_id);
             }
-            editor.rebuild_audio_clip();
             if editor.playing {
-                let engine = Editor::audio_engine();
-                let key = editor.audio_key();
-                if let Some(clip) = editor.audio_clip.clone() {
-                    engine.set_speed(1.0);
-                    engine.set_volume(1.0);
-                    engine.set_muted(false);
-                    engine.play(&key, clip, editor.position);
-                } else if engine.status().key.as_deref() == Some(key.as_str()) {
-                    engine.pause();
-                }
+                editor.play_audio();
             }
             cx.notify();
         }
@@ -1021,11 +1012,11 @@ mod tests {
     }
 
     #[test]
-    fn preview_reuses_one_track_and_only_mixes_multiple_enabled_tracks() {
+    fn preview_shares_the_selected_tracks_and_skips_muted_sources() {
         let track = |name: &str, samples| {
             (
                 name.to_owned(),
-                Arc::new(dc_voice::voice_player::Clip::from_samples(samples)),
+                dc_clips::preview_audio::PreviewTrack::from_mono(samples),
             )
         };
         let tracks = [
@@ -1044,13 +1035,16 @@ mod tests {
             soundboard_audio: true,
             muted_users: Default::default(),
         };
-        let both = mix_editor_audio(&tracks, &edit).unwrap();
-        assert_eq!(both.samples(), &[1., -1., 0.1]);
+        let both = editor_audio_tracks(&tracks, &edit);
+        assert_eq!(both.len(), 2);
+        assert!(Arc::ptr_eq(&both[0], &tracks[0].1));
+        assert!(Arc::ptr_eq(&both[1], &tracks[1].1));
         edit.voice_audio = false;
-        let sound = mix_editor_audio(&tracks, &edit).unwrap();
-        assert!(Arc::ptr_eq(&sound, &tracks[0].1));
+        let sound = editor_audio_tracks(&tracks, &edit);
+        assert_eq!(sound.len(), 1);
+        assert!(Arc::ptr_eq(&sound[0], &tracks[0].1));
         edit.application_audio = false;
-        assert!(mix_editor_audio(&tracks, &edit).is_none());
+        assert!(editor_audio_tracks(&tracks, &edit).is_empty());
     }
 
     #[test]

@@ -11,6 +11,7 @@ use super::{color, editor_style, icon, window_controls};
 use crate::editor::{Editor, EditorEvent};
 use crate::login_art::ArtBytes;
 use crate::ui::motion::Posed as _;
+use dc_auth::api::normalize_mfa_code;
 use dc_auth::errors::classify;
 use dc_auth::flow::{Command, Event, login_event};
 use dc_auth::qr::{self, Matrix};
@@ -348,6 +349,9 @@ impl LoginView {
                 let mut editor = Editor::new(editor_style(), cx);
                 editor.set_keeps_text(true);
                 editor.set_masked(masked);
+                // Paste and Backspace/Delete must also notify the view so the MFA Confirm button and phone-code chip
+                // update immediately when a code or number is pasted in.
+                editor.set_reports_all_edits(true);
                 // The form's `<input>`s are in the tab order: Tab from the email reaches the password, also where the
                 // window's own Tab handling moves the focus (the Add Account dialog).
                 editor.set_tab_stop(true, cx);
@@ -1010,18 +1014,19 @@ impl LoginView {
     }
 
     fn confirm_mfa(&mut self, cx: &mut Context<Self>) {
-        let code = self.code.read(cx).text().trim().to_owned();
+        let raw = self.code.read(cx).text().to_owned();
         let Dialog::Mfa(mfa) = &mut self.dialog else {
             return;
         };
-        if mfa.busy || code.is_empty() {
-            return;
-        }
         let kind = match mfa.step {
             Step::Sms => MfaKind::Sms,
             Step::Backup => MfaKind::Backup,
             _ => MfaKind::Totp,
         };
+        let code = normalize_mfa_code(kind, &raw);
+        if mfa.busy || code.is_empty() {
+            return;
+        }
         mfa.busy = true;
         mfa.error = None;
         let _ = self.commands.send(Command::Mfa { kind, code });
@@ -1428,7 +1433,10 @@ impl LoginView {
             self.captcha_for_qr = false;
             self.captcha_host = None;
             self.dialog = match self.captcha_behind.take() {
-                Some(mfa) => Dialog::Mfa(mfa),
+                Some(mut mfa) => {
+                    mfa.busy = false;
+                    Dialog::Mfa(mfa)
+                }
                 None => Dialog::None,
             };
             self.busy = false;
@@ -2397,7 +2405,13 @@ impl LoginView {
         let several = mfa.challenge.methods.len() > 1;
         let verify_else = button("mfa-else", "Verify with something else", Look::Secondary)
             .on_click(cx.listener(|this, _, _, cx| this.goto_step(Step::Select, cx)));
-        let confirm_enabled = !mfa.busy && !self.code.read(cx).text().trim().is_empty();
+        let code_kind = match mfa.step {
+            Step::Sms => MfaKind::Sms,
+            Step::Backup => MfaKind::Backup,
+            _ => MfaKind::Totp,
+        };
+        let confirm_enabled =
+            !mfa.busy && !normalize_mfa_code(code_kind, self.code.read(cx).text()).is_empty();
         let confirm = button_with(
             "mfa-confirm",
             if mfa.busy {

@@ -17,6 +17,317 @@ fn wait(what: &str, limit: Duration, mut done: impl FnMut() -> bool) {
 }
 
 #[test]
+#[ignore = "real-time offscreen grace plus a full subscription refresh (~40s)"]
+fn a_hidden_viewer_stops_cameras_without_silencing_the_call() {
+    let sim = Sim::start(
+        Setup {
+            me: 5500,
+            my_session: "hidden-viewer".into(),
+            guild: 0,
+            channel: 5600,
+            people: vec![5501, 5502],
+        },
+        Arc::new(|_, _| {}),
+    )
+    .unwrap();
+    let timeout = Duration::from_secs(20);
+    for name in ["speaker", "viewer"] {
+        sim.peer_add(name, false);
+    }
+    wait("both peers connect", timeout, || {
+        sim.peer_connected("speaker") && sim.peer_connected("viewer")
+    });
+    let viewer = sim.peer_session("viewer").unwrap();
+    let plan = dc_voice::sim::plan(&sim.peer_session("speaker").unwrap());
+    let tone = plan.tone_hz.unwrap();
+    let hears_voice = || {
+        dc_voice::sim::report(&viewer)
+            .tones
+            .iter()
+            .any(|(hz, amplitude)| *hz == tone && *amplitude > 0.001)
+    };
+    let level = || {
+        sim.conn_report("speaker", false)
+            .and_then(|r| r.requested_level)
+    };
+    let report = || sim.conn_report("viewer", false).unwrap();
+    sim.peer_camera("speaker", true);
+    wait("voice and camera arrive", timeout, || {
+        level() == Some(100) && hears_voice()
+    });
+    sim.peer_stream_start("speaker", 320, 180, 15, dc_media::sim::Content::Motion);
+    std::thread::sleep(Duration::from_millis(300));
+    sim.peer_watch("viewer", "speaker");
+    wait("video reaches the viewer", timeout, || {
+        sim.peer_summary("viewer", "speaker", "stream", Duration::from_secs(2))
+            .is_some_and(|s| s.pictures > 0)
+    });
+    let before = report();
+    sim.peer_video_hidden("viewer", true);
+    wait(
+        "the offscreen grace expires",
+        Duration::from_secs(45),
+        || level() == Some(0),
+    );
+    let hidden = report();
+    // The simulator forwards audio independently. Check the actual wildcard
+    // as well, so it cannot hide a request that silences other media.
+    assert!(
+        hidden.media_default > 0,
+        "op 15 must disable only camera SSRCs"
+    );
+    std::thread::sleep(Duration::from_secs(6));
+    let later = report();
+    assert_eq!(level(), Some(0));
+    assert!(later.media_default > 0);
+    assert!(later.audio_down.0 > hidden.audio_down.0);
+    assert!(
+        hears_voice(),
+        "the speaker's tone is still in the last second of output"
+    );
+    sim.peer_video_hidden("viewer", false);
+    wait("camera resumes with the same call", timeout, || {
+        level() == Some(100)
+            && sim
+                .peer_summary("viewer", "speaker", "camera", Duration::from_secs(2))
+                .is_some_and(|s| s.pictures > 0)
+    });
+    assert_eq!(report().audio_ssrc, before.audio_ssrc);
+    for name in ["viewer", "speaker"] {
+        sim.peer_leave(name);
+    }
+}
+
+#[test]
+fn camera_preferences_follow_joins_and_keep_other_receivers_independent() {
+    let sim = Sim::start(
+        Setup {
+            me: 5100,
+            my_session: "camera-grid".into(),
+            guild: 0,
+            channel: 5200,
+            people: vec![5101, 5102, 5103],
+        },
+        Arc::new(|_, _| {}),
+    )
+    .unwrap();
+    let timeout = Duration::from_secs(20);
+    let names = ["first", "second", "listener"];
+    for name in names {
+        sim.peer_add(name, false);
+    }
+    wait("the camera call connects", timeout, || {
+        names.iter().all(|name| sim.peer_connected(name))
+    });
+    let first = sim.peer_user("first").unwrap();
+    let second = sim.peer_user("second").unwrap();
+    // One viewer of both cameras. The other endpoints only send, so
+    // their own requests cannot raise the maximum for either camera.
+    sim.peer_disabled_cameras("first", &[second]);
+    sim.peer_disabled_cameras("second", &[first]);
+    let request = |name| sim.conn_report(name, false).and_then(|r| r.requested_level);
+    let receiving = |name| {
+        sim.peer_summary("listener", name, "camera", Duration::from_secs(2))
+            .is_some_and(|s| s.pictures > 0)
+    };
+    sim.peer_camera("first", true);
+    wait("a single full-size camera", timeout, || {
+        request("first") == Some(100) && receiving("first")
+    });
+    sim.peer_camera("second", true);
+    wait("two cameras share the budget", timeout, || {
+        request("first") == Some(90)
+            && request("second") == Some(90)
+            && receiving("first")
+            && receiving("second")
+    });
+    sim.peer_disabled_cameras("listener", &[second]);
+    wait("only the second camera stops", timeout, || {
+        request("first") == Some(100)
+            && request("second") == Some(0)
+            && receiving("first")
+            && !receiving("second")
+    });
+    let before = sim.conn_report("listener", false).unwrap();
+    sim.peer_disabled_cameras("first", &[]);
+    wait(
+        "a different receiver still gets the second camera",
+        timeout,
+        || {
+            request("second") == Some(100)
+                && sim
+                    .peer_summary("first", "second", "camera", Duration::from_secs(2))
+                    .is_some_and(|s| s.pictures > 0)
+        },
+    );
+    assert!(!receiving("second"));
+    sim.peer_disabled_cameras("listener", &[]);
+    wait(
+        "the listener can resume without a reconnect",
+        timeout,
+        || {
+            receiving("second")
+                && receiving("first")
+                && request("first") == Some(90)
+                && request("second") == Some(100)
+        },
+    );
+    let after = sim.conn_report("listener", false).unwrap();
+    assert_eq!(after.audio_ssrc, before.audio_ssrc);
+    assert!(after.audio_down.0 > before.audio_down.0);
+    assert_eq!((after.audio_down.1, after.audio_down.2), (0, 0));
+    for name in names {
+        sim.peer_leave(name);
+    }
+}
+
+/// Two motion patterns share a single downlink. Test with a quiet build
+/// machine so scheduling delays do not look like packet loss.
+#[test]
+#[ignore = "real-time two-camera bandwidth replay (~18s)"]
+fn constrained_camera_grid_keeps_audio_and_both_pictures_moving() {
+    constrained_grid(false);
+}
+
+#[test]
+#[ignore = "real-time two-camera full-quality peers (~22s)"]
+fn constrained_camera_grid_recovers_when_other_receivers_need_full_size() {
+    constrained_grid(true);
+}
+
+#[test]
+#[ignore = "real-time two-camera sustained bottleneck and recovery (~130s)"]
+fn full_size_camera_grid_retains_audio_during_rate_recovery() {
+    let sim = camera_room(true);
+    let duration = Duration::from_secs(10);
+    std::thread::sleep(duration);
+    let mut prev = sim.conn_report("listener", false).unwrap();
+    let mut healthy = true;
+    let mut final_kbps = 0;
+    for i in 0..12 {
+        if i == 6 {
+            sim.set_link(
+                "listener",
+                dc_callsim::Shape {
+                    capacity_bps: Some(9_500_000),
+                    delay_ms: 26,
+                    jitter_ms: 5,
+                    queue_ms: 160,
+                    ..Default::default()
+                },
+            );
+        }
+        std::thread::sleep(duration);
+        let now = sim.conn_report("listener", false).unwrap();
+        let packets = now.audio_down.0 - prev.audio_down.0;
+        let drops = now.audio_down.2 - prev.audio_down.2;
+        let cameras = ["red", "blue"].map(|name| {
+            let view = sim
+                .peer_summary("listener", name, "camera", duration)
+                .unwrap_or_default();
+            (view.fps, view.longest_gap_ms)
+        });
+        let bytes: u64 = now.series.video_out.iter().rev().skip(1).take(9).sum();
+        final_kbps = bytes * 8 / 9_000;
+        eprintln!(
+            "step {i} video {final_kbps} kbps, cameras {cameras:?}, audio {packets} drops {drops}, keyframes {}, nacks {}",
+            now.plis_from - prev.plis_from,
+            now.nacks_from - prev.nacks_from
+        );
+        healthy &= packets > 300
+            && drops * 100 < packets
+            && cameras.iter().all(|&(fps, gap)| fps >= 15. && gap < 1000);
+        prev = now;
+    }
+    for name in ["red", "blue", "listener"] {
+        sim.peer_leave(name);
+    }
+    assert!(healthy, "camera adaptation interrupted the call");
+    assert!(
+        final_kbps > 3_600,
+        "the camera budget must rise again on the clear path"
+    );
+}
+
+fn camera_room(other_viewers: bool) -> Sim {
+    let sim = Sim::start(
+        Setup {
+            me: 5300,
+            my_session: "constrained-camera-grid".into(),
+            guild: 0,
+            channel: 5400,
+            people: vec![5301, 5302, 5303],
+        },
+        Arc::new(|_, _| {}),
+    )
+    .unwrap();
+    let names = ["red", "blue", "listener"];
+    for name in names {
+        sim.peer_add(name, false);
+    }
+    wait("camera endpoints ready", Duration::from_secs(20), || {
+        names.iter().all(|name| sim.peer_connected(name))
+    });
+    let red = sim.peer_user("red").unwrap();
+    let blue = sim.peer_user("blue").unwrap();
+    if !other_viewers {
+        sim.peer_disabled_cameras("red", &[blue]);
+        sim.peer_disabled_cameras("blue", &[red]);
+    }
+    let level = if other_viewers { 100 } else { 90 };
+    sim.set_link(
+        "listener",
+        dc_callsim::Shape {
+            capacity_bps: Some(2_800_000),
+            delay_ms: 26,
+            jitter_ms: 5,
+            queue_ms: 160,
+            ..Default::default()
+        },
+    );
+    sim.peer_camera("red", true);
+    std::thread::sleep(Duration::from_millis(460));
+    sim.peer_camera("blue", true);
+    wait(
+        "both publishers see the highest requested level",
+        Duration::from_secs(15),
+        || {
+            ["red", "blue"].iter().all(|name| {
+                sim.conn_report(name, false)
+                    .is_some_and(|c| c.requested_level == Some(level))
+            })
+        },
+    );
+    sim
+}
+
+fn constrained_grid(other_viewers: bool) {
+    let sim = camera_room(other_viewers);
+    let names = ["red", "blue", "listener"];
+    // Exclude the initial camera starts and observe the settled stream.
+    std::thread::sleep(Duration::from_secs(if other_viewers { 10 } else { 6 }));
+    let before = sim.conn_report("listener", false).unwrap();
+    let duration = Duration::from_secs(10);
+    std::thread::sleep(duration);
+    let after = sim.conn_report("listener", false).unwrap();
+    let summary = ["red", "blue"].map(|name| {
+        sim.peer_summary("listener", name, "camera", duration)
+            .unwrap_or_default()
+    });
+    let audio_packets = after.audio_down.0 - before.audio_down.0;
+    let dropped = after.audio_down.2 - before.audio_down.2;
+    eprintln!("audio: {audio_packets} packets, {dropped} queue drops, video: {summary:?}");
+    eprintln!("{}", sim.stats(duration));
+    for name in names {
+        sim.peer_leave(name);
+    }
+    assert!(audio_packets > 300 && dropped * 100 < audio_packets);
+    for view in summary {
+        assert!(view.fps >= 15. && view.longest_gap_ms < 1000);
+    }
+}
+
+#[test]
 fn a_stream_flows_end_to_end_and_survives_feedback_changes() {
     let dispatches: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
     let seen = dispatches.clone();

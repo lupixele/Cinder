@@ -180,11 +180,13 @@ pub struct User {
     pub avatar: Option<String>,
     pub discriminator: String,
     /// `primary_guild`: the server tag shown after the name, when the user turned it on.
-    pub tag: Option<ServerTag>,
+    /// Keep optional cosmetics out of the inline record. Snapshots can
+    /// share them until a later profile update replaces the value.
+    pub tag: Option<std::sync::Arc<ServerTag>>,
     pub bot: bool,
     /// `system`: an official Discord account; a DM with one is a system DM (`isSystemDM`, module 95701).
     pub system: bool,
-    pub nameplate: Option<collectibles::Nameplate>,
+    pub nameplate: Option<std::sync::Arc<collectibles::Nameplate>>,
     pub avatar_decoration: Option<Box<collectibles::AvatarDecoration>>,
     /// `flags` and `public_flags` of the user object; 619019's `hasFlag` reads both.
     pub flags: u64,
@@ -246,10 +248,12 @@ impl User {
             avatar: text(&value["avatar"]),
             discriminator: text(&value["discriminator"]).unwrap_or_else(|| "0".to_owned()),
             tag: ServerTag::from_value(&value["primary_guild"])
-                .or_else(|| ServerTag::from_value(&value["clan"])),
+                .or_else(|| ServerTag::from_value(&value["clan"]))
+                .map(std::sync::Arc::new),
             bot: value["bot"].as_bool().unwrap_or(false),
             system: value["system"].as_bool().unwrap_or(false),
-            nameplate: collectibles::Nameplate::from_value(&value["collectibles"]["nameplate"]),
+            nameplate: collectibles::Nameplate::from_value(&value["collectibles"]["nameplate"])
+                .map(std::sync::Arc::new),
             avatar_decoration: collectibles::AvatarDecoration::from_value(
                 &value["avatar_decoration_data"],
             )
@@ -280,13 +284,15 @@ impl User {
         }
         if value.get("primary_guild").is_some() || value.get("clan").is_some() {
             self.tag = ServerTag::from_value(&value["primary_guild"])
-                .or_else(|| ServerTag::from_value(&value["clan"]));
+                .or_else(|| ServerTag::from_value(&value["clan"]))
+                .map(std::sync::Arc::new);
         }
         if let Some(bot) = value["bot"].as_bool() {
             self.bot = bot;
         }
         if let Some(collectibles) = value.get("collectibles") {
-            self.nameplate = collectibles::Nameplate::from_value(&collectibles["nameplate"]);
+            self.nameplate = collectibles::Nameplate::from_value(&collectibles["nameplate"])
+                .map(std::sync::Arc::new);
         }
         if let Some(decoration) = value.get("avatar_decoration_data") {
             self.avatar_decoration =
@@ -325,14 +331,16 @@ impl User {
         }
         if self.tag.is_none() {
             self.tag = ServerTag::from_value(&value["primary_guild"])
-                .or_else(|| ServerTag::from_value(&value["clan"]));
+                .or_else(|| ServerTag::from_value(&value["clan"]))
+                .map(std::sync::Arc::new);
         }
         if !self.bot && value["bot"].as_bool() == Some(true) {
             self.bot = true;
         }
         if self.nameplate.is_none() {
             self.nameplate =
-                collectibles::Nameplate::from_value(&value["collectibles"]["nameplate"]);
+                collectibles::Nameplate::from_value(&value["collectibles"]["nameplate"])
+                    .map(std::sync::Arc::new);
         }
         if self.avatar_decoration.is_none() {
             self.avatar_decoration =
@@ -2267,9 +2275,16 @@ impl Message {
     pub fn forwarded_copy(&self) -> Option<Message> {
         let forwarded = self.forwarded.as_ref()?;
         let mut extra = self.extra.clone();
-        extra.has_components = !forwarded.components.is_empty();
-        extra.components = forwarded.components.clone();
-        extra.soundboard_sounds = forwarded.soundboard_sounds.clone();
+        if extra.has_components || !extra.components.is_empty() || !forwarded.components.is_empty()
+        {
+            extra.has_components = !forwarded.components.is_empty();
+            extra.components.clone_from(&forwarded.components);
+        }
+        if !extra.soundboard_sounds.is_empty() || !forwarded.soundboard_sounds.is_empty() {
+            extra
+                .soundboard_sounds
+                .clone_from(&forwarded.soundboard_sounds);
+        }
         Some(Message {
             content: forwarded.content.clone(),
             attachments: forwarded.attachments.clone(),
@@ -3032,9 +3047,10 @@ impl Stores {
             }
             "PRESENCE_UPDATE" => self.set_presence(data),
             "GUILD_MEMBERS_CHUNK" => {
+                let guild = id(&data["guild_id"]);
                 for member in data["members"].as_array().into_iter().flatten() {
                     if member["user"].is_object() {
-                        self.merge_user(&member["user"]);
+                        self.merge_member_user(guild, &member["user"]);
                     }
                 }
                 for presence in data["presences"].as_array().into_iter().flatten() {
@@ -3053,7 +3069,7 @@ impl Stores {
                             .chain(std::iter::once(&op["item"]))
                         {
                             if item["member"]["user"].is_object() {
-                                self.merge_user(&item["member"]["user"]);
+                                self.merge_member_user(Some(guild), &item["member"]["user"]);
                             }
                         }
                     }
@@ -4985,7 +5001,11 @@ impl Stores {
         if let Some(flags) = data["flags"].as_u64() {
             known.flags = flags;
         }
-        if data["components"].is_array() {
+        if let Some(parts) = data["components"].as_array()
+            && (!parts.is_empty()
+                || known.extra.has_components
+                || !known.extra.components.is_empty())
+        {
             known.extra.components = components::parse(&data["components"]);
             known.extra.has_components = !known.extra.components.is_empty();
         }
@@ -5041,6 +5061,29 @@ impl Stores {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(channel);
         self.typing.get(&channel).into_iter().flatten()
+    }
+
+    /// Member dispatch has already parsed this event. Share identical
+    /// decorations without treating a partial update as a full profile
+    /// or counting the lookup as a request to redraw that member.
+    fn merge_member_user(&mut self, guild: Option<Id>, value: &Value) {
+        let Some(user) = self.merge_user(value) else {
+            return;
+        };
+        if user.tag.is_none() && user.nameplate.is_none() {
+            return;
+        }
+        let id = user.id;
+        if let Some(member) = guild.and_then(|guild| self.members.find(guild, id))
+            && let Some(user) = self.users.get_mut(&id)
+        {
+            if member.user.tag == user.tag {
+                user.tag.clone_from(&member.user.tag);
+            }
+            if member.user.nameplate == user.nameplate {
+                user.nameplate.clone_from(&member.user.nameplate);
+            }
+        }
     }
 
     /// Merges a user object into `UserStore` (`287809` `mergeUser` / `USER_PROFILE_FETCH_SUCCESS`), updating present
@@ -5679,9 +5722,12 @@ impl Stores {
         if let Some(sync) = self.spotify.syncing_with() {
             user_pins.insert(sync.user_id);
         }
-        report.presences_evicted =
-            self.presence
-                .prune_to(budget.max_presences, &pins.active_guilds, &user_pins);
+        report.presences_evicted = self.presence.prune_with_rows(
+            budget.max_presences,
+            &pins.active_guilds,
+            &user_pins,
+            self.member_lists.populated_members(),
+        );
         if self.presences.len() > budget.max_presences {
             let excess = self.presences.len() - budget.max_presences;
             let mut candidates: Vec<(bool, bool, u64, Id)> = self
@@ -5833,7 +5879,7 @@ impl Stores {
     fn passive_update(&mut self, data: &Value) {
         let guild_id = id(&data["guild_id"]);
         for member in data["updated_members"].as_array().into_iter().flatten() {
-            self.merge_user(&member["user"]);
+            self.merge_member_user(guild_id, &member["user"]);
         }
         if let Some(guild) = guild_id {
             for value in data["updated_voice_states"]
@@ -7581,6 +7627,25 @@ mod tests {
     }
 
     #[test]
+    fn component_edits_allocate_when_needed_and_detach_from_previews() {
+        let mut stores = Stores::default();
+        stores.dispatch("MESSAGE_CREATE", &message("5", "plain"));
+        let mut edit = json!({"id":"5", "channel_id":"23", "components":[]});
+        stores.dispatch("MESSAGE_UPDATE", &edit);
+        assert!(stores.messages[&23][0].extra.allocated_fields().is_none());
+        edit["components"] = json!([{"type": 10, "id": 1, "content": "notice"}]);
+        stores.dispatch("MESSAGE_UPDATE", &edit);
+        let preview = stores.messages[&23][0].clone();
+        assert!(preview.extra.has_components);
+        edit["components"] = json!([]);
+        stores.dispatch("MESSAGE_UPDATE", &edit);
+        let updated = &stores.messages[&23][0];
+        assert!(!updated.extra.has_components && updated.extra.components.is_empty());
+        assert_eq!(preview.extra.components.len(), 1);
+        assert!(preview.extra.has_components);
+    }
+
+    #[test]
     fn a_reply_to_a_deleted_message_reads_deleted() {
         let mut stores = Stores::default();
         stores.dispatch("MESSAGE_CREATE", &message("5", "b"));
@@ -7920,6 +7985,69 @@ mod tests {
         }))
         .unwrap();
         assert!(!other.is_video());
+    }
+
+    #[test]
+    fn cloned_user_cosmetics_share_storage_until_an_update_replaces_them() {
+        use std::sync::Arc;
+        let mut user = User::from_value(&json!({
+            "id": "9", "username": "example",
+            "primary_guild": { "identity_enabled": true, "identity_guild_id": "44", "tag":"TEST", "badge":"abc" },
+            "collectibles": { "nameplate": { "sku_id":"98", "palette":"crimson", "label":"example" } }
+        })).unwrap();
+        let old = user.clone();
+        user.merge_value(&json!({"global_name":"Example"}));
+        assert!(Arc::ptr_eq(
+            user.tag.as_ref().unwrap(),
+            old.tag.as_ref().unwrap()
+        ));
+        assert!(Arc::ptr_eq(
+            user.nameplate.as_ref().unwrap(),
+            old.nameplate.as_ref().unwrap()
+        ));
+        user.merge_value(&json!({"primary_guild":null, "collectibles":null}));
+        assert!(user.tag.is_none() && user.nameplate.is_none());
+        assert_eq!(old.tag.as_deref().unwrap().tag, "TEST");
+        assert_eq!(old.nameplate.as_deref().unwrap().sku_id, 98);
+        if cfg!(target_pointer_width = "64") {
+            assert!(std::mem::size_of::<User>() <= 168);
+        }
+    }
+
+    #[test]
+    fn member_chunks_share_cosmetics_without_losing_newer_user_data() {
+        use std::sync::Arc;
+        let mut stores = Stores::default();
+        let chunk = |user: Value| json!({"guild_id":"11","members":[{"user":user,"roles":[]}]});
+        stores.dispatch(
+            "GUILD_MEMBERS_CHUNK",
+            &chunk(json!({
+                "id":"9","username":"ada",
+                "primary_guild":{"identity_enabled":true,"identity_guild_id":"11","tag":"TAG"},
+                "collectibles":{"nameplate":{"sku_id":"12","label":"sample","palette":"sky"}}
+            })),
+        );
+        let member = &stores.members.find(11, 9).unwrap().user;
+        let global = &stores.users[&9];
+        assert!(Arc::ptr_eq(
+            member.tag.as_ref().unwrap(),
+            global.tag.as_ref().unwrap()
+        ));
+        assert!(Arc::ptr_eq(
+            member.nameplate.as_ref().unwrap(),
+            global.nameplate.as_ref().unwrap()
+        ));
+        let revision = stores.members.revision();
+        stores.merge_user(
+            &json!({"id":"9", "primary_guild":null, "collectibles":{"nameplate":{"sku_id":"13","label":"sample","palette":"sky"}}}),
+        );
+        stores.dispatch(
+            "GUILD_MEMBERS_CHUNK",
+            &chunk(json!({"id":"9","username":"ada2"})),
+        );
+        assert!(stores.users[&9].tag.is_none());
+        assert_eq!(stores.users[&9].nameplate.as_ref().unwrap().sku_id, 13);
+        assert_eq!(stores.members.revision(), revision);
     }
 
     #[test]

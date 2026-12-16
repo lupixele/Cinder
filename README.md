@@ -567,7 +567,8 @@ Plugin names are the ones the Plugins page shows. Plugins marked † can reach a
 
 ## Status
 
-gravecord is **pre-1.0 and Windows only**. The current release is 0.5.0.
+Cinder is **pre-1.0**. The [stable release](https://github.com/lupixele/cinder/releases/latest)
+is for Windows. [Linux](#linux) support is experimental.
 
 - **Parity:** no screen is formally green yet. Pixel differences and layout probes are measured per screen; matching
   probes alone do not count as full parity.
@@ -680,9 +681,12 @@ build one yourself with `cargo xtask package --portable-zip`). A portable copy d
 
 ### Linux
 
-Linux is experimental. Prebuilt Linux binaries are not attached to GitHub releases yet. Windows binaries are on the
-Releases page, and Linux can be built and packaged from source with `cargo xtask package-linux` (`--arch`, `--appimage`)
-or `packaging/arch/PKGBUILD`. The packaging task produces three x86_64 outputs:
+Linux support is experimental. On x86_64 Arch Linux and CachyOS, look for the `.pkg.tar.zst` file under
+[**Nightly → Assets**](https://github.com/lupixele/cinder/releases/tag/nightly). Check its SHA-256
+against the release notes before installing. Download a new package to update a local install.
+
+You can also [build from source](docs/installer.md#linux) with `packaging/arch/PKGBUILD` or run
+`cargo xtask package-linux`. The packaging task can produce three x86_64 formats:
 
 - **AppImage** (`gravecord-<version>-x86_64.AppImage`), for any distribution. Make it executable and run it:
 
@@ -706,16 +710,16 @@ KWallet) when one is running.
 
 ## Automatic updates
 
-Only an installed copy updates itself: the install folder holds the setup's `install.manifest`. Portable folders and
-development builds never replace themselves.
+On Windows the updater runs for installs with `install.manifest` in the installation folder. Portable folders and
+development builds never replace themselves. See [Linux](#linux) for updates on each Linux package format.
 
 - **When it checks:** once when the app starts, then every hour. It also checks when you use the tray's update check
-  or Check for Updates on Settings > Gravecord > Updates.
+  or Check for Updates on Settings > Cinder > Updates.
 - **Where it looks:** GitHub's REST API, without signing in.
-  - Stable channel: `https://api.github.com/repos/LoreanXavier/gravecord/releases/latest`. Pre-releases are ignored.
+  - Stable channel: `https://api.github.com/repos/lupixele/cinder/releases/latest`. Pre-releases are ignored.
   - Nightly channel: the rolling `nightly` pre-release (`/releases/tags/nightly`), whose name carries the version.
-- **What a release must contain:** one asset, `gravecord-setup.exe`. The app takes the asset's SHA-256 digest from
-  GitHub's answer. An unchanged release answers `304 Not Modified`, so hourly checks stay far inside GitHub's limit for
+- **Windows installer.** The updater looks for `gravecord-setup.exe` by name and reads its SHA-256 digest from
+  GitHub's response. An unchanged release answers `304 Not Modified`, so hourly checks stay far inside GitHub's limit for
   unsigned requests.
 - **What counts as an update:** only a newer version is offered. After switching channel, any other version is taken,
   because a nightly sorts below the stable release it leads to.

@@ -486,7 +486,7 @@ impl Root {
     }
 
     pub(super) fn thread_side_resize_move(&mut self, x: f32, cx: &mut Context<Self>) {
-        let page = self.viewport.0 - self.combined_sidebar_width();
+        let page = self.page_width_for(self.viewport.0);
         let Some(side) = self.thread_side.as_mut() else {
             return;
         };
@@ -1067,7 +1067,7 @@ impl Root {
             .and_then(|guild| guild.threads.iter().find(|t| t.id == thread))
             .map(|t| t.name.clone())
             .unwrap_or_default();
-        let page = self.viewport.0 - self.combined_sidebar_width();
+        let page = self.page_width_for(self.viewport.0);
         let width = side.width;
         let float = floating(page, width);
         let dragging = side.resizing.is_some();
@@ -1316,7 +1316,7 @@ impl Root {
     pub(super) fn thread_side_docked(&self) -> bool {
         self.thread_side.is_some()
             && !floating(
-                self.viewport.0 - self.combined_sidebar_width(),
+                self.page_width_for(self.viewport.0),
                 self.thread_side_width(),
             )
     }

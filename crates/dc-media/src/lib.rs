@@ -14,6 +14,7 @@
 pub mod av1_obu;
 pub mod background;
 pub mod camera;
+pub mod clip_opus;
 pub mod decode;
 pub mod gpu;
 pub mod h264;

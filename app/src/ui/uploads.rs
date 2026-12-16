@@ -555,7 +555,7 @@ impl Root {
         }
     }
 
-    fn attach_files_for_inactive_channel(
+    pub(super) fn attach_files_for_inactive_channel(
         &mut self,
         channel: dc_state::Id,
         guild: Option<dc_state::Id>,

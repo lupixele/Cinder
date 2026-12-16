@@ -1742,8 +1742,8 @@ pub(crate) async fn run(
                             }
                         }
                     }
-                    if let Some(percent) = loss_tracker.poll_emit(now, false) {
-                        outbound_loss_rate = Some(percent);
+                    if let Some(update) = loss_tracker.poll_emit(now, false) {
+                        outbound_loss_rate = update.percent;
                     }
                 } else {
                     // Watching: audio flows directly into CallPlayout (or legacy VideoHub fallback if headless).
@@ -2238,8 +2238,8 @@ pub(crate) async fn run(
                                 }
                             }
                         }
-                        if saw_rr && let Some(rate) = loss_tracker.poll_emit(now, true) {
-                            outbound_loss_rate = Some(rate);
+                        if saw_rr && let Some(update) = loss_tracker.poll_emit(now, true) {
+                            outbound_loss_rate = update.percent;
                         }
                     }
                     if let Some(sender) = sender.as_mut()

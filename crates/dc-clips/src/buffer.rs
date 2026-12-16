@@ -6,8 +6,12 @@
 //!
 //! The native module's own ring is not in the bundle (plan section 4); this one meets the observable contract: the
 //! buffer holds `clipsLength` of the stream, a save cuts the newest window of that length.
-use std::collections::VecDeque;
-use std::sync::{Arc, OnceLock};
+use crate::mp4::{SampleBytes, VideoSample};
+use std::collections::{HashMap, VecDeque};
+use std::fs::File;
+use std::hash::Hasher;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 /// Milliseconds on the steady clock the buffer and the metadata timeline use (the media engine's
@@ -24,6 +28,129 @@ pub const MAX_VIDEO_BYTES: usize = 384 * 1024 * 1024;
 /// An SPS and a PPS NAL unit (without start codes).
 pub type ParameterSets = (Vec<u8>, Vec<u8>);
 
+/// A saved sample stays readable through an open handle if its clip is
+/// renamed, replaced by an edit or deleted. No path is reopened for a
+/// later save. Only frames already written to a finished clip can use this.
+#[derive(Clone, Debug)]
+pub struct VideoData(Storage);
+
+#[derive(Clone, Debug)]
+enum Storage {
+    Memory(Arc<[u8]>),
+    Saved {
+        reader: Arc<Mutex<File>>,
+        offset: u64,
+        len: usize,
+        checksum: u64,
+    },
+}
+
+impl VideoData {
+    pub(crate) fn memory(&self) -> Option<&Arc<[u8]>> {
+        match &self.0 {
+            Storage::Memory(data) => Some(data),
+            Storage::Saved { .. } => None,
+        }
+    }
+
+    // A snapshot owns its source allocations throughout the handoff. Even
+    // if recording restarts with identical timestamps, these addresses
+    // cannot be reused until the handoff is over.
+    fn identity(&self) -> Identity {
+        match &self.0 {
+            Storage::Memory(data) => Identity::Memory(data.as_ptr()),
+            Storage::Saved { reader, offset, .. } => Identity::Saved(Arc::as_ptr(reader), *offset),
+        }
+    }
+}
+
+fn checksum(bytes: &[u8]) -> u64 {
+    let mut hash = std::hash::DefaultHasher::new();
+    hash.write(bytes);
+    hash.finish()
+}
+
+impl SampleBytes for VideoData {
+    fn size_bytes(&self) -> usize {
+        match &self.0 {
+            Storage::Memory(data) => data.len(),
+            Storage::Saved { len, .. } => *len,
+        }
+    }
+
+    fn write_sample(&self, out: &mut impl Write, scratch: &mut Vec<u8>) -> io::Result<()> {
+        out.write_all(self.read_into(scratch)?)
+    }
+}
+
+impl VideoData {
+    /// Borrow a live frame directly, or verify a saved frame before using it
+    /// for either the thumbnail or the next clip. Call outside the ring lock.
+    pub(crate) fn read_into<'a>(&'a self, scratch: &'a mut Vec<u8>) -> io::Result<&'a [u8]> {
+        match &self.0 {
+            Storage::Memory(bytes) => Ok(bytes),
+            Storage::Saved {
+                reader,
+                offset,
+                len,
+                checksum: expected,
+            } => {
+                scratch.resize(*len, 0);
+                {
+                    let mut src = reader.lock().unwrap_or_else(|e| e.into_inner());
+                    src.seek(SeekFrom::Start(*offset))?;
+                    src.read_exact(scratch)?;
+                }
+                // Never silently splice unrelated data into another recording
+                // if an external editor overwrote this file in place.
+                if checksum(scratch) != *expected {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "saved video changed during the clip window",
+                    ));
+                }
+                Ok(scratch)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum Identity {
+    Memory(*const u8),
+    Saved(*const Mutex<File>, u64),
+}
+
+pub(crate) struct SavedFrames(HashMap<Identity, VideoData>);
+
+impl SavedFrames {
+    /// Calculate checksums outside the recorder lock. A later snapshot
+    /// only materializes the one keyframe needed for its thumbnail.
+    pub(crate) fn new(reader: File, samples: &[VideoSample<VideoData>], offsets: Vec<u64>) -> Self {
+        let reader = Arc::new(Mutex::new(reader));
+        let mut saved = HashMap::with_capacity(samples.len());
+        for (sample, offset) in samples.iter().zip(offsets) {
+            if sample.data.size_bytes() == 0 {
+                continue;
+            }
+            let signature = match &sample.data.0 {
+                Storage::Memory(bytes) => checksum(bytes),
+                Storage::Saved { checksum, .. } => *checksum,
+            };
+            saved.insert(
+                sample.data.identity(),
+                VideoData(Storage::Saved {
+                    reader: reader.clone(),
+                    offset,
+                    len: sample.data.size_bytes(),
+                    checksum: signature,
+                }),
+            );
+        }
+        Self(saved)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct VideoFrame {
     /// When the access unit arrived.
@@ -32,7 +159,7 @@ pub struct VideoFrame {
     pub pts: u64,
     pub keyframe: bool,
     /// MP4-ready sample. A save retains the same allocation while the ring continues rolling.
-    pub data: Arc<[u8]>,
+    pub data: VideoData,
     /// The parameter sets this unit carries, if it carries both.
     pub params: Option<ParameterSets>,
 }
@@ -41,6 +168,7 @@ pub struct VideoFrame {
 pub struct VideoRing {
     frames: VecDeque<VideoFrame>,
     bytes: usize,
+    backed: usize,
     last_timestamp: Option<u32>,
     pts: u64,
     last_params: Option<ParameterSets>,
@@ -57,6 +185,23 @@ impl VideoRing {
 
     pub fn bytes(&self) -> usize {
         self.bytes
+    }
+
+    /// Bytes of encoded video that still need RAM. The length limit and
+    /// eviction budget continue to use the full logical size.
+    pub fn resident_bytes(&self) -> usize {
+        self.bytes - self.backed
+    }
+
+    pub(crate) fn use_saved(&mut self, saved: &SavedFrames) {
+        for frame in &mut self.frames {
+            if let Some(replacement) = saved.0.get(&frame.data.identity()) {
+                if frame.data.memory().is_some() {
+                    self.backed += frame.data.size_bytes();
+                }
+                frame.data = replacement.clone();
+            }
+        }
     }
 
     pub fn has_keyframe(&self) -> bool {
@@ -107,7 +252,7 @@ impl VideoRing {
             arrival_ms,
             pts: self.pts,
             keyframe,
-            data,
+            data: VideoData(Storage::Memory(data)),
             params,
         });
     }
@@ -139,7 +284,10 @@ impl VideoRing {
 
     fn drop_front(&mut self, count: usize) {
         for frame in self.frames.drain(..count) {
-            self.bytes -= frame.data.len();
+            self.bytes -= frame.data.size_bytes();
+            if frame.data.memory().is_none() {
+                self.backed -= frame.data.size_bytes();
+            }
         }
     }
 
@@ -280,9 +428,12 @@ mod tests {
         );
         let unit = ring.cut(0, 100).unwrap()[0];
         assert_eq!(unit.params, Some((vec![0x67, 1], vec![0x68, 2])));
-        assert_eq!(&*unit.data, &[0, 0, 0, 2, 6, 3, 0, 0, 0, 3, 0x65, 4, 5]);
         assert_eq!(
-            crate::preview::annex_b(&[0x67, 1], &[0x68, 2], true, &unit.data),
+            &**unit.data.memory().unwrap(),
+            &[0, 0, 0, 2, 6, 3, 0, 0, 0, 3, 0x65, 4, 5]
+        );
+        assert_eq!(
+            crate::preview::annex_b(&[0x67, 1], &[0x68, 2], true, unit.data.memory().unwrap()),
             [
                 0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2, 0, 0, 0, 1, 6, 3, 0, 0, 0, 1, 0x65, 4, 5
             ]

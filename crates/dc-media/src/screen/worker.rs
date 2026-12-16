@@ -51,7 +51,7 @@ fn u8_to_codec(raw: u8) -> VideoCodec {
 }
 
 struct State {
-    stop: AtomicBool,
+    stop: Arc<AtomicBool>,
     finished: AtomicBool,
     keyframe: AtomicBool,
     bitrate: AtomicU32,
@@ -116,9 +116,24 @@ impl Worker {
         video: impl FnMut(EncodedFrame) + Send + 'static,
         audio: impl FnMut(AudioChunk) + Send + 'static,
     ) -> Result<Self> {
+        Self::start_until(settings, bitrate, Arc::default(), video, audio)
+    }
+
+    /// Start on a background thread. The picker can set the same stop
+    /// flag while the OS is still waiting for a capture decision.
+    pub fn start_until(
+        settings: Settings,
+        bitrate: u32,
+        stop: Arc<AtomicBool>,
+        video: impl FnMut(EncodedFrame) + Send + 'static,
+        audio: impl FnMut(AudioChunk) + Send + 'static,
+    ) -> Result<Self> {
         settings.validate()?;
+        if stop.load(Ordering::Acquire) {
+            return Err(Error::unavailable("Screen capture cancelled"));
+        }
         let state = Arc::new(State {
-            stop: AtomicBool::new(false),
+            stop,
             finished: AtomicBool::new(false),
             keyframe: AtomicBool::new(true),
             bitrate: AtomicU32::new(settings.clamp_bitrate(bitrate)),
@@ -178,6 +193,9 @@ impl Worker {
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 return Err(Error::failed("screen worker ended"));
             }
+        }
+        if worker.state.stop.load(Ordering::Acquire) {
+            return Err(Error::unavailable("Screen capture cancelled"));
         }
         if settings.audio {
             let started = start_audio(settings.source, audio);
@@ -738,8 +756,12 @@ fn run(
     };
     // Declared BEFORE `last_frame` and `encoder` so reverse declaration drop order ALWAYS releases `encoder` (which
     // borrows `capture`'s `IMFDXGIDeviceManager`) and any pooled GPU `last_frame` strictly before `capture` drops.
+    #[cfg(windows)]
+    let prepare = Capture::prepare;
+    #[cfg(not(windows))]
+    let prepare = Capture::start;
     #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut capture = Capture::start(
+    let mut capture = prepare(
         settings.source,
         settings.cursor,
         settings.fps,
@@ -751,14 +773,6 @@ fn run(
     state
         .hdr_capable
         .store(capture.hdr_capable(), Ordering::Release);
-    #[cfg(windows)]
-    tracing::info!(
-        method = ?capture.method(),
-        border_required = ?capture.border_required(),
-        "screen capture started"
-    );
-    let _ = started.try_send(Ok(()));
-
     let clips_preset = settings.overrides.clips_preset;
     let mut active_codec = u8_to_codec(state.requested_codec.load(Ordering::Acquire));
     state
@@ -855,8 +869,19 @@ fn run(
                 }
             }
         }
+        if state.stop.load(Ordering::Acquire) {
+            return Err(Error::unavailable("Screen capture cancelled"));
+        }
         ready.store(true, Ordering::Release);
+        capture.begin_frames()?;
+        tracing::info!(
+            method = ?capture.method(),
+            border_required = ?capture.border_required(),
+            "screen capture started"
+        );
     }
+    let _ = started.try_send(Ok(()));
+
     let mut last_encoded = Instant::now();
     let mut last_preview = Instant::now() - PREVIEW_INTERVAL;
     // Standalone clips have no stream tile. Don't allocate an upload thumbnail
@@ -869,6 +894,13 @@ fn run(
     let mut last_out: Option<Duration> = None;
     // The last fresh frame and the stale-source steps taken since.
     let mut last_fresh = Instant::now();
+    let recovery = |elapsed, taken, _opening: bool| {
+        #[cfg(windows)]
+        if _opening && matches!(settings.source, super::SourceId::Window(_)) {
+            return super::capture::opening_window_step(elapsed, taken);
+        }
+        stale_step(elapsed, taken)
+    };
     let mut stale_taken = 0u32;
     let mut window = WindowDrop::default();
 
@@ -953,8 +985,15 @@ fn run(
                 // Held frames are skipped on purpose; only a source that stopped delivering is stale.
                 if state.held.load(Ordering::Acquire) {
                     last_fresh = Instant::now();
-                } else if let Some(step) = stale_step(last_fresh.elapsed(), stale_taken) {
-                    tracing::debug!(?step, "screen share source is stale");
+                } else if let Some(step) =
+                    recovery(last_fresh.elapsed(), stale_taken, last_frame.is_none())
+                {
+                    tracing::debug!(
+                        ?step,
+                        captured = state.captured.load(Ordering::Relaxed),
+                        encoded = state.encoded.load(Ordering::Relaxed),
+                        "screen share source is stale"
+                    );
                     if !capture.refresh(step) {
                         if capture.is_source_alive() {
                             return Err(Error::unavailable(
@@ -1900,6 +1939,32 @@ impl WindowDrop {
 mod tests {
     /// A capture thread stuck closing its session (an unanswered `StopCapture`) no longer holds the caller: stopping
     /// gives up after the limit and leaves it running. One that stops in time is joined.
+    #[test]
+    fn an_abandoned_open_does_not_ask_the_os_for_video_or_audio() {
+        use crate::screen::{Source, SourceId, Resolution};
+        let source = Source {
+            id: SourceId::Window(u64::MAX),
+            name: "Cancelled test".into(),
+            width: 1280,
+            height: 720,
+            refresh_hz: 60,
+            icon: None,
+        };
+        let settings = Settings::new(&source, Resolution::P720, 30, true, true).unwrap();
+        let cancel = Arc::new(AtomicBool::new(true));
+        let result = Worker::start_until(
+            settings,
+            settings.bitrate,
+            cancel,
+            |_| panic!("video after cancellation"),
+            |_| panic!("sound after cancellation"),
+        );
+        let Some(error) = result.err() else {
+            panic!("unexpected capture")
+        };
+        assert!(error.to_string().contains("cancelled"), "{error}");
+    }
+
     #[test]
     fn stopping_waits_a_bounded_time_for_the_capture_thread() {
         let (release, stuck) = mpsc::channel::<()>();

@@ -762,6 +762,8 @@ impl Root {
     pub(in crate::ui) fn dismiss_transient_on_blur(&mut self, cx: &mut Context<Self>) {
         self.dismiss_route_layers(cx);
         self.dismiss_tips_on_blur();
+        self.call_cameras.cancel();
+        self.av_errors.dismiss();
         // A release over the next application won't come back to this window.
         self.selection.borrow_mut().end();
         self.guild_menu = false;

@@ -3121,6 +3121,30 @@ pub(crate) fn stale_step(since_fresh: Duration, taken: u32) -> Option<Stale> {
     })
 }
 
+/// Request an opening picture sooner than a keepalive on a still
+/// desktop. Never retry faster than the normal interval after that.
+pub(crate) fn opening_window_step(elapsed: Duration, taken: u32) -> Option<Stale> {
+    if taken == 0 {
+        return (elapsed >= Duration::from_millis(750)).then_some(Stale::Repaint);
+    }
+    let delay =
+        Duration::from_secs(2).saturating_add(GRAPHICS_CAPTURE_STALE.saturating_mul(taken - 1));
+    (elapsed >= delay).then_some(Stale::Reset)
+}
+
+/// Count reasons a frame could be missing. Read only on a stale source.
+/// No window handles, titles or image data go into the diagnostic.
+#[derive(Default)]
+struct ArrivalCounts {
+    callbacks: AtomicU64,
+    empty: AtomicU64,
+    skipped: AtomicU64,
+    busy: AtomicU64,
+    unavailable: AtomicU64,
+    errors: AtomicU64,
+    last_hresult: std::sync::atomic::AtomicI32,
+}
+
 type SharedReader = Arc<Mutex<Locked<(Reader, Box<dyn FnMut(Frame) + Send>)>>>;
 
 pub(crate) struct Capture {
@@ -3155,6 +3179,7 @@ enum Backend {
         item: GraphicsCaptureItem,
         arrived: i64,
         closed: i64,
+        counts: Arc<ArrivalCounts>,
     },
     /// A thread acquiring desktop duplication frames until `stop` is set.
     Duplication {
@@ -3192,20 +3217,37 @@ impl Capture {
         deliver: impl FnMut(Frame) + Send + 'static,
         on_closed: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self> {
+        let capture = Self::prepare(source, cursor, fps, cancel, want, deliver, on_closed)?;
+        capture.begin_frames()?;
+        Ok(capture)
+    }
+
+    /// Set up consent, the chosen item, the frame pool and its D3D device.
+    /// A still window may supply just one frame. Let the worker open its
+    /// encoder on that device before asking Windows to supply that frame.
+    pub(crate) fn prepare(
+        source: SourceId,
+        cursor: bool,
+        fps: u32,
+        cancel: &AtomicBool,
+        want: impl Fn() -> bool + Send + Sync + 'static,
+        deliver: impl FnMut(Frame) + Send + 'static,
+        on_closed: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self> {
         let method = duplication::method(
             duplication::os_build(),
             source,
             GraphicsCaptureSession::IsSupported().unwrap_or(false),
         );
-        Self::start_with(
+        Self::prepare_with(
             method, source, cursor, fps, cancel, want, deliver, on_closed,
         )
     }
 
-    /// Starts capturing `source` with `method`. A display duplication DXGI refuses falls back to Windows Graphics
+    /// Prepare the selected source using the requested method. A display duplication DXGI refuses falls back to Windows Graphics
     /// Capture.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn start_with(
+    fn prepare_with(
         method: Method,
         source: SourceId,
         cursor: bool,
@@ -3241,6 +3283,15 @@ impl Capture {
             }
         }
         Self::start_graphics_capture(source, cursor, fps, cancel, want, deliver, on_closed)
+    }
+
+    /// Start WGC only once the callback can accept the opening frame.
+    /// DXGI duplication starts its own acquisition loop during setup.
+    pub(crate) fn begin_frames(&self) -> Result<()> {
+        if let Backend::GraphicsCapture { session, .. } = &self.backend {
+            session.StartCapture().map_err(|e| refusal(&e))?;
+        }
+        Ok(())
     }
 
     /// The method feeding this capture.
@@ -3487,8 +3538,10 @@ impl Capture {
             },
             Box::new(deliver) as Box<dyn FnMut(Frame) + Send>,
         ))));
+        let counts = Arc::new(ArrivalCounts::default());
         let handler = {
             let reader = reader.clone();
+            let counts = Arc::clone(&counts);
             TypedEventHandler::<Direct3D11CaptureFramePool, IInspectable>::new(move |pool, _| {
                 // Keep WinRT's free-threaded frame-arrival thread-pool thread out of Windows EcoQoS throttling
                 // while the app is unfocused (e.g. Alt-Tabbed to a game/fullscreen window during screen share).
@@ -3499,24 +3552,35 @@ impl Capture {
                 let Some(pool) = pool.as_ref() else {
                     return Ok(());
                 };
+                counts.callbacks.fetch_add(1, Ordering::Relaxed);
                 let Some(frame) =
                     drain_latest(|| pool.TryGetNextFrame().ok().map(|f| ClosingFrame(Some(f))))
                 else {
+                    counts.empty.fetch_add(1, Ordering::Relaxed);
                     return Ok(());
                 };
                 if !want() {
+                    counts.skipped.fetch_add(1, Ordering::Relaxed);
                     return Ok(());
                 }
                 let at = Instant::now();
                 let Ok(mut guard) = reader.try_lock() else {
+                    counts.busy.fetch_add(1, Ordering::Relaxed);
                     return Ok(());
                 };
                 let Locked((reader, deliver)) = &mut *guard;
                 if reader.stopped {
                     return Ok(());
                 }
-                if let Ok(Some(captured)) = read_frame(reader, pool, frame, at) {
-                    deliver(captured);
+                match read_frame(reader, pool, frame, at) {
+                    Ok(Some(captured)) => deliver(captured),
+                    Ok(None) => {
+                        counts.unavailable.fetch_add(1, Ordering::Relaxed);
+                    }
+                    Err(error) => {
+                        counts.last_hresult.store(error.code().0, Ordering::Relaxed);
+                        counts.errors.fetch_add(1, Ordering::Relaxed);
+                    }
                 }
                 Ok(())
             })
@@ -3535,7 +3599,6 @@ impl Capture {
         let closed = item
             .Closed(&closed_handler)
             .map_err(|e| failed("close events", &e))?;
-        session.StartCapture().map_err(|e| refusal(&e))?;
         Ok(Self {
             reader,
             adapter_luid,
@@ -3557,6 +3620,7 @@ impl Capture {
                 item,
                 arrived,
                 closed,
+                counts,
             },
             border_required,
             _unthrottled: crate::throttle::Guard::acquire(),
@@ -3973,6 +4037,27 @@ impl Capture {
     pub(crate) fn refresh(&self, step: Stale) -> bool {
         if !self.is_source_alive() {
             return false;
+        }
+        if let Backend::GraphicsCapture { counts, .. } = &self.backend {
+            let hidden = self
+                .window
+                .is_some_and(|h| is_window_minimized_or_cloaked(HWND(h as usize as _)));
+            tracing::debug!(
+                callbacks = counts.callbacks.load(Ordering::Relaxed),
+                empty = counts.empty.load(Ordering::Relaxed),
+                skipped = counts.skipped.load(Ordering::Relaxed),
+                busy = counts.busy.load(Ordering::Relaxed),
+                unavailable = counts.unavailable.load(Ordering::Relaxed),
+                errors = counts.errors.load(Ordering::Relaxed),
+                last_hresult = counts.last_hresult.load(Ordering::Relaxed),
+                hidden,
+                "WGC frame delivery totals"
+            );
+            // A minimized or cloaked window cannot yield a live picture.
+            // Keep the original capture item and let Windows resume it.
+            if hidden {
+                return true;
+            }
         }
         match step {
             Stale::Repaint => {
@@ -5093,6 +5178,18 @@ mod tests {
     }
 
     #[test]
+    fn a_window_with_no_first_picture_retries_early_then_at_the_normal_interval() {
+        let step = |ms, n| opening_window_step(Duration::from_millis(ms), n);
+        assert_eq!(step(749, 0), None);
+        assert_eq!(step(750, 0), Some(Stale::Repaint));
+        assert_eq!(step(1_999, 1), None);
+        assert_eq!(step(2_000, 1), Some(Stale::Reset));
+        assert_eq!(step(6_999, 2), None);
+        assert_eq!(step(7_000, 2), Some(Stale::Reset));
+        assert_eq!(step(12_000, 3), Some(Stale::Reset));
+    }
+
+    #[test]
     fn a_stale_source_is_repainted_after_five_seconds_then_reset_every_five() {
         let s = Duration::from_secs;
         assert_eq!(GRAPHICS_CAPTURE_STALE, s(5));
@@ -5179,6 +5276,117 @@ mod tests {
         }
     }
 
+    /// Use an offscreen window on the composited desktop. Other desktops
+    /// cannot create WGC sessions. Paint exactly once before capture begins.
+    #[test]
+    #[ignore = "requires WGC and a desktop, captures only the test's own window"]
+    fn a_still_window_keeps_its_opening_picture_until_delivery_begins() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, GetSystemMetrics, SM_CXVIRTUALSCREEN, WS_EX_LAYERED,
+            SetLayeredWindowAttributes, LWA_ALPHA, SM_XVIRTUALSCREEN, WS_EX_NOACTIVATE,
+            WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
+        };
+        struct TestWindow(HWND);
+        impl Drop for TestWindow {
+            fn drop(&mut self) {
+                // SAFETY: this thread owns the window and destroys it only once.
+                unsafe {
+                    let _ = DestroyWindow(self.0);
+                }
+            }
+        }
+        // Keep the synthetic window outside every connected display, on the
+        // compositor's desktop. Do not take focus or cover a running app.
+        // SAFETY: read-only queries of virtual desktop dimensions.
+        let right =
+            unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) };
+        // SAFETY: a system class with constant UTF-16 names. The owned
+        // window stays alive until the capture has been dropped.
+        let window = TestWindow(
+            unsafe {
+                CreateWindowExW(
+                    WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
+                    windows::core::w!("STATIC"),
+                    windows::core::w!("Gravecord capture test"),
+                    WS_POPUP | WS_VISIBLE,
+                    right + 128,
+                    16,
+                    400,
+                    300,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            }
+            .expect("test window"),
+        );
+        // DWM can skip ordinary GDI surfaces outside the virtual screen.
+        // A fully opaque layered window has a backing bitmap even there.
+        // Paint it once and leave it unchanged while the encoder starts.
+        use windows::Win32::Graphics::{
+            Dwm::DwmFlush,
+            Gdi::{GetDC, PatBlt, ReleaseDC, UpdateWindow, WHITENESS},
+        };
+        // SAFETY: only draw to our own window with its own device context,
+        // and release it here on the thread that acquired it.
+        unsafe {
+            SetLayeredWindowAttributes(window.0, Default::default(), 255, LWA_ALPHA)
+                .expect("opaque test bitmap");
+            let _ = UpdateWindow(window.0);
+            let dc = GetDC(Some(window.0));
+            assert!(!dc.0.is_null());
+            let painted = PatBlt(dc, 0, 0, 400, 300, WHITENESS);
+            let _ = ReleaseDC(Some(window.0), dc);
+            assert!(painted.as_bool());
+            DwmFlush().expect("present the synthetic window");
+        }
+        assert!(!is_window_minimized_or_cloaked(window.0));
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        let capture = Capture::prepare_with(
+            Method::GraphicsCapture,
+            SourceId::Window(window.0.0 as usize as u64),
+            false,
+            30,
+            &AtomicBool::new(false),
+            || true,
+            move |frame| {
+                let light = frame
+                    .data
+                    .chunks_exact(4)
+                    .any(|px| px[0] > 128 && px[1] > 128 && px[2] > 128);
+                let _ = send.try_send((frame.width, frame.height, light));
+            },
+            || {},
+        )
+        .expect("prepare test window");
+        for _ in 0..15 {
+            capture.pump_events();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let Backend::GraphicsCapture { counts, .. } = &capture.backend else {
+            panic!("expected window capture")
+        };
+        assert_eq!(counts.callbacks.load(Ordering::Acquire), 0);
+        assert!(receive.try_recv().is_err());
+        capture.begin_frames().expect("start delivery");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            capture.pump_events();
+            if let Ok((w, h, light)) = receive.recv_timeout(Duration::from_millis(20)) {
+                assert!(w > 0 && h > 0 && w <= 400 && h <= 300 && light);
+                println!("window capture after warmup {w}x{h}");
+                return;
+            }
+        }
+        panic!(
+            "no opening picture, callbacks={}, unavailable={}, read errors={}",
+            counts.callbacks.load(Ordering::Relaxed),
+            counts.unavailable.load(Ordering::Relaxed),
+            counts.errors.load(Ordering::Relaxed)
+        );
+    }
+
     fn primary_display() -> SourceId {
         use windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTOPRIMARY;
         // SAFETY: read-only monitor handle query returning the primary display.
@@ -5190,7 +5398,7 @@ mod tests {
     fn first_frame(method: Method, cursor: bool) -> (Capture, Frame) {
         let (send, receive) = std::sync::mpsc::sync_channel::<Frame>(1);
         let cancel = AtomicBool::new(false);
-        let capture = Capture::start_with(
+        let capture = Capture::prepare_with(
             method,
             primary_display(),
             cursor,
@@ -5202,7 +5410,8 @@ mod tests {
             },
             || {},
         )
-        .expect("capture starts");
+        .expect("prepare capture");
+        capture.begin_frames().expect("capture starts");
         let frame = receive
             .recv_timeout(Duration::from_secs(3))
             .expect("a first frame");
@@ -5233,7 +5442,7 @@ mod tests {
     fn a_duplicated_display_converts_to_nv12_on_the_gpu() {
         let (send, receive) = std::sync::mpsc::sync_channel::<Frame>(4);
         let cancel = AtomicBool::new(false);
-        let capture = Capture::start_with(
+        let capture = Capture::prepare_with(
             Method::Duplication,
             primary_display(),
             true,
@@ -5245,7 +5454,8 @@ mod tests {
             },
             || {},
         )
-        .expect("capture starts");
+        .expect("prepare capture");
+        capture.begin_frames().expect("capture starts");
         assert_eq!(capture.method(), Method::Duplication);
         assert!(capture.set_gpu_output(Some((1280, 720))));
         let deadline = Instant::now() + Duration::from_secs(5);

@@ -344,6 +344,16 @@ impl Controls {
             state.video_request = state.video_request.wrapping_add(1);
         });
     }
+    /// Stop requesting these participants' cameras without changing their voice or Go Live.
+    pub fn set_disabled_cameras(&self, users: impl IntoIterator<Item = u64>) {
+        self.shared.hub.set_disabled_cameras(users);
+    }
+
+    /// Give the selected camera the full quality level, or return to the grid.
+    pub fn set_focused_camera(&self, user: Option<u64>) {
+        self.shared.hub.set_focused_camera(user);
+    }
+
     /// Stops decoding remote video while nothing can show it, and resumes at the next keyframe, which is asked for
     /// at once; see `VideoHub::set_decode_paused`.
     pub fn set_video_decode_paused(&self, paused: bool) {
@@ -484,7 +494,12 @@ pub enum Event {
     },
     /// What the server reports losing of what this client sends, in percent (`OutboundLossRate`).
     OutboundLoss {
-        percent: f32,
+        /// None when the server is no longer reporting delivery.
+        percent: Option<f32>,
+    },
+    /// Missing packets from incoming Opus sources over the last three seconds.
+    InboundAudioLoss {
+        percent: Option<f32>,
     },
     ClientConnected {
         user_id: u64,
