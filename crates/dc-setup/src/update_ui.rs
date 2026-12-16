@@ -366,7 +366,7 @@ impl SplashApp {
                     .map(|v| format!(" {v}"))
                     .unwrap_or_default();
                 let details = format!(
-                    "gravecord updater{ver}\nInstall folder: {}\n\n{err}",
+                    "Cinder updater{ver}\nInstall folder: {}\n\n{err}",
                     self.dir.display()
                 );
                 self.copied = Some(winsys::copy_text(self.hwnd, &details));
@@ -557,7 +557,7 @@ impl SplashApp {
             for (button, rect) in self.buttons() {
                 let (label, primary) = match button {
                     Button::Retry => ("Retry update", true),
-                    Button::LaunchOld => ("Open gravecord", false),
+                    Button::LaunchOld => ("Open Cinder", false),
                     Button::Copy => (copy_label, false),
                     Button::Close => ("Close", false),
                 };
@@ -625,11 +625,11 @@ fn run_install_steps(
         hwnd,
         INDETERMINATE,
         "Installing update\u{2026}",
-        "Closing gravecord\u{2026}",
+        "Closing Cinder\u{2026}",
     );
     anyhow::ensure!(
         winsys::ask_to_close(&app_exe, Duration::from_secs(10)),
-        "gravecord is still running. Close it and click Retry update."
+        "Cinder is still running. Close it and click Retry update."
     );
 
     let mut last_pct = u32::MAX;
@@ -651,7 +651,7 @@ fn run_install_steps(
     shared.set_stage(
         hwnd,
         1000,
-        "Starting gravecord\u{2026}",
+        "Starting Cinder\u{2026}",
         "Launching new version\u{2026}",
     );
     // Drop the installer lock before launching so the new `gravecord.exe` never bounces back to us.
@@ -895,7 +895,7 @@ pub fn run_update(options: Options, exe: &Path, default_dir: PathBuf) -> anyhow:
         let hwnd = match CreateWindowExW(
             WS_EX_APPWINDOW,
             class,
-            w!("gravecord Updater"),
+            w!("Cinder Updater"),
             style,
             CW_USEDEFAULT,
             CW_USEDEFAULT,

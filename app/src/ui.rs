@@ -778,9 +778,6 @@ pub(crate) fn theme_panel(
         .relative()
         .group("themed-panel")
         .group(id)
-        .when_some(system24::panel_label_name(id), |panel, label| {
-            panel.group(label)
-        })
         .rounded(px(layout.radius))
         .bg(theme_panel_fill(layout))
         .child(content)
@@ -9512,15 +9509,56 @@ impl Root {
                     .into_any_element(),
             }
         });
-        div()
+        let top_tabs = self.channel_tabs_titlebar_parts(cx);
+        let row_h = system24::titlebar_row_height();
+        let bar = div()
             .parity("titlebar")
             .relative()
             .flex_none()
             .h(px(system24::titlebar_height()))
             .w_full()
+            .flex()
+            .flex_col()
             .text_size(px(12.))
             .line_height(px(12.))
-            .window_control_area(WindowControlArea::Drag)
+            .window_control_area(WindowControlArea::Drag);
+        if let Some((tabs_row, bookmark_row)) = top_tabs {
+            let unrounded = theme_layout().is_some();
+            let tabs_left_pad = if !left {
+                if unrounded { 72. } else { 68. }
+            } else if let Some(l) = theme_layout() {
+                l.gap
+            } else {
+                8.
+            };
+            return bar
+                .child(
+                    div()
+                        .relative()
+                        .w_full()
+                        .h(px(row_h))
+                        .flex()
+                        .items_center()
+                        .when(!left, |row| {
+                            row.child(self.history_button(true, cx))
+                                .child(self.history_button(false, cx))
+                        })
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .h_full()
+                                .pl(px(tabs_left_pad))
+                                .pr(px(6.))
+                                .flex()
+                                .items_center()
+                                .child(tabs_row),
+                        )
+                        .child(self.titlebar_actions(true, cx)),
+                )
+                .children(bookmark_row);
+        }
+        bar
             .when(!left, |bar| {
                 bar.child(self.history_button(true, cx))
                     .child(self.history_button(false, cx))
@@ -18948,7 +18986,7 @@ fn window_controls() -> AnyElement {
             "--interactive-text-hover"
         };
         let control_side = if theme_layout().is_some() {
-            system24::titlebar_height()
+            system24::titlebar_row_height()
         } else {
             32.
         };

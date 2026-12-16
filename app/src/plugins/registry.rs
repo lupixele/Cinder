@@ -3050,7 +3050,7 @@ pub(crate) const DEFS: &[Def] = &[
             "justjxke",
             "Key",
         ],
-        default_on: false,
+        default_on: true,
         settings: &[
             Setting {
                 key: "onStartup",
@@ -3075,7 +3075,7 @@ pub(crate) const DEFS: &[Def] = &[
                 key: "showBookmarkBar",
                 label: "Show Bookmark Bar",
                 description: "Show the bookmark bar below or beside tabs.",
-                kind: Kind::Switch { default: true },
+                kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "bookmarkNotificationDot",
@@ -3368,7 +3368,7 @@ pub(crate) const DEFS: &[Def] = &[
                 key: "showResizeHandle",
                 label: "Show Tab Resize Controls",
                 description: "Show resize controls to adjust tab width.",
-                kind: Kind::Switch { default: true },
+                kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "openNewTabsInCompactMode",
@@ -14517,16 +14517,15 @@ pub(crate) const DEFS: &[Def] = &[
 
 #[cfg(test)]
 mod tests {
-    /// A fresh install has the plugins' master switch on and exactly one plugin on: MessageClickActions
-    /// (double-click to edit). Everything else starts as the pinned client.
+    /// A fresh install has the plugins' master switch on with ChannelTabs and MessageClickActions enabled by default.
     #[test]
-    fn only_message_click_actions_is_on_by_default() {
+    fn default_enabled_plugins_match_cinder_defaults() {
         let on: Vec<&str> = DEFS
             .iter()
             .filter(|def| def.default_on)
             .map(|def| def.id)
             .collect();
-        assert_eq!(on, ["MessageClickActions"]);
+        assert_eq!(on, ["ChannelTabs", "MessageClickActions"]);
     }
 
     use super::*;

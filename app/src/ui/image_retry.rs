@@ -127,6 +127,12 @@ pub(super) struct Retries {
 }
 
 impl Retries {
+    pub(super) fn is_resting_permanent(&self, key: &str) -> bool {
+        self.entries
+            .get(key)
+            .is_some_and(|entry| matches!(entry.state, State::Resting { permanent: true, .. }))
+    }
+
     /// The first request for `key` went out.
     pub(super) fn sent(&mut self, key: &str, url: &str) {
         self.resting.remove(key);

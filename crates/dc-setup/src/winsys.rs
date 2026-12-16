@@ -37,7 +37,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCWSTR, PWSTR, w};
 
 pub const WEBVIEW2_URL: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
-const PUBLISHER: &str = "LoreanXavier";
+const PUBLISHER: &str = "lupixele";
 const UNINSTALL_ROOT: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -80,7 +80,7 @@ pub fn create_shortcut(link: &Path, target: &Path, work_dir: &Path) -> Result<()
         let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         shell.SetPath(PCWSTR(wide(target).as_ptr()))?;
         shell.SetWorkingDirectory(PCWSTR(wide(work_dir).as_ptr()))?;
-        shell.SetDescription(PCWSTR(wide("gravecord").as_ptr()))?;
+        shell.SetDescription(PCWSTR(wide("Cinder").as_ptr()))?;
         shell.SetIconLocation(PCWSTR(wide(target).as_ptr()), 0)?;
         // The toast notifier and the installed shortcut share this application identity.
         let properties: windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore =
@@ -176,7 +176,7 @@ pub fn register_uninstall(key_name: &str, entry: &UninstallEntry) -> Result<()> 
         .context("Could not write the Apps & features entry")?;
     }
     let key = Key(key);
-    set_string(&key, "DisplayName", "gravecord")?;
+    set_string(&key, "DisplayName", "Cinder")?;
     set_string(&key, "DisplayVersion", entry.version)?;
     set_string(&key, "Publisher", PUBLISHER)?;
     set_string(&key, "InstallLocation", &entry.dir.display().to_string())?;
@@ -224,7 +224,7 @@ const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const STARTUP_APPROVED_KEY: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 /// The Run value the app's "open on startup" switch writes (`app/src/autostart.rs`).
-const STARTUP_VALUE: &str = "gravecord";
+const STARTUP_VALUE: &str = "Cinder";
 const DISCORD_PROTOCOL_ROOT: &str = r"Software\Classes";
 const DISCORD_PROTOCOL_KEY: &str = r"Software\Classes\discord";
 const DISCORD_COMMAND_KEY: &str = r"Software\Classes\discord\shell\open\command";
@@ -739,7 +739,7 @@ pub fn pick_folder(owner: HWND, start: &Path) -> Option<PathBuf> {
             .SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)
             .ok()?;
         dialog
-            .SetTitle(PCWSTR(wide("Choose where to install gravecord").as_ptr()))
+            .SetTitle(PCWSTR(wide("Choose where to install Cinder").as_ptr()))
             .ok()?;
         let existing = start.ancestors().find(|dir| dir.is_dir());
         if let Some(existing) = existing

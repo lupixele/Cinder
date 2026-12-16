@@ -48,7 +48,7 @@ use tokio::sync::mpsc::UnboundedSender;
 /// latest release. `GRAVECORD_UPDATE_FEED` or the `update.feed` storage key replace the channel's feed.
 #[cfg(test)]
 pub const DEFAULT_FEED: &str =
-    "https://api.github.com/repos/LoreanXavier/gravecord/releases/latest";
+    "https://api.github.com/repos/lupixele/cinder/releases/latest";
 /// The renderer checks again every hour on the stable channel (`HOUR` in module 578152).
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
 /// Nightly builds publish more frequently, so check every 10 minutes while idle.
@@ -1433,7 +1433,7 @@ pub fn quit_and_install() -> Result<()> {
         );
     }
     let exe = std::env::current_exe()?;
-    let dir = installed_dir(&exe).context("this copy of gravecord is not installed")?;
+    let dir = installed_dir(&exe).context("this copy of Cinder is not installed")?;
     apply_with(
         &ready,
         &dir,

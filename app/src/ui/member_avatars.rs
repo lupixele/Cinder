@@ -820,6 +820,17 @@ impl Root {
         if let Some(image) = self.images.get(&format!("shop:img:{url}")) {
             return Some(image.clone());
         }
+        if self.images.retries.is_resting_permanent(&key)
+            && let Some(fallback_url) = decoration.preset_url(false, side)
+            && let Some(asset) = decoration.asset.as_deref()
+        {
+            let fallback_key = format!("avatar-decoration:asset:{asset}");
+            if let Some(image) = self.images.get(&fallback_key) {
+                return Some(image.clone());
+            }
+            self.want_image(fallback_key, fallback_url, cx);
+            return None;
+        }
         self.want_image(key, url, cx);
         None
     }
@@ -838,6 +849,19 @@ impl Root {
         let url = decoration.asset_url(true, side);
         if let Some(image) = self.images.get(&format!("shop:img:{url}")) {
             return gif_tiles::animated(image.bytes()).then(|| image.clone());
+        }
+        if self.images.retries.is_resting_permanent(&key)
+            && let Some(fallback_url) = decoration.preset_url(true, side)
+            && let Some(asset) = decoration.asset.as_deref()
+        {
+            let fallback_key = format!("avatar-decoration-anim:asset:{asset}");
+            if let Some(image) = self.images.get(&fallback_key) {
+                return gif_tiles::animated(image.bytes()).then(|| image.clone());
+            }
+            if request {
+                self.want_image(fallback_key, fallback_url, cx);
+            }
+            return None;
         }
         if request {
             self.want_image(key, url, cx);
@@ -858,6 +882,17 @@ impl Root {
         if let Some(image) = self.images.get(&format!("shop:img:{url}")) {
             return Some(image.clone());
         }
+        if self.images.retries.is_resting_permanent(&key)
+            && let Some(fallback_url) = decoration.preset_url(false, side)
+            && let Some(asset) = decoration.asset.as_deref()
+        {
+            let fallback_key = format!("avatar-decoration:asset:{asset}");
+            if let Some(image) = self.images.get(&fallback_key) {
+                return Some(image.clone());
+            }
+            self.request_image(fallback_key, fallback_url);
+            return None;
+        }
         self.request_image(key, url);
         None
     }
@@ -875,6 +910,19 @@ impl Root {
         let url = decoration.asset_url(true, side);
         if let Some(image) = self.images.get(&format!("shop:img:{url}")) {
             return gif_tiles::animated(image.bytes()).then(|| image.clone());
+        }
+        if self.images.retries.is_resting_permanent(&key)
+            && let Some(fallback_url) = decoration.preset_url(true, side)
+            && let Some(asset) = decoration.asset.as_deref()
+        {
+            let fallback_key = format!("avatar-decoration-anim:asset:{asset}");
+            if let Some(image) = self.images.get(&fallback_key) {
+                return gif_tiles::animated(image.bytes()).then(|| image.clone());
+            }
+            if request {
+                self.request_image(fallback_key, fallback_url);
+            }
+            return None;
         }
         if request {
             self.request_image(key, url);

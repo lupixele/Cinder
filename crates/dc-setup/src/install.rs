@@ -253,7 +253,7 @@ fn commit_with(
                 }
                 discard(staged);
                 return Err(anyhow::anyhow!(
-                    "Could not replace {}: {error}. Nothing was changed; close gravecord and run setup again.",
+                    "Could not replace {}: {error}. Nothing was changed; close Cinder and run setup again.",
                     item.target.display()
                 ));
             }
@@ -425,7 +425,7 @@ pub fn uninstall(dir: &Path, removal: &Removal) -> Result<()> {
 fn uninstall_as(dir: &Path, removal: &Removal, me: Option<&Path>) -> Result<()> {
     let Some(manifest) = read_manifest(dir) else {
         bail!(
-            "{} is not a gravecord install (no {MANIFEST}).",
+            "{} is not a Cinder install (no {MANIFEST}).",
             dir.display()
         );
     };
@@ -446,7 +446,7 @@ fn uninstall_as(dir: &Path, removal: &Removal, me: Option<&Path>) -> Result<()> 
     }
     if !leftover.is_empty() {
         bail!(
-            "Could not remove: {} (is gravecord still running?)",
+            "Could not remove: {} (is Cinder still running?)",
             leftover.join(", ")
         );
     }
@@ -471,7 +471,11 @@ fn uninstall_as(dir: &Path, removal: &Removal, me: Option<&Path>) -> Result<()> 
 }
 
 fn remove_data(dir: &Path) -> Result<()> {
-    if dir.file_name().is_some_and(|name| name == "gravecord") && dir.is_dir() {
+    if dir
+        .file_name()
+        .is_some_and(|name| name == "Cinder" || name == "gravecord")
+        && dir.is_dir()
+    {
         std::fs::remove_dir_all(dir)
             .with_context(|| format!("Could not remove {}", dir.display()))?;
     }
@@ -589,27 +593,27 @@ mod tests {
         let start = base
             .join("Start Menu")
             .join("Programs")
-            .join("gravecord.lnk");
+            .join("Cinder.lnk");
         let old = record(
-            &["gravecord"],
+            &["Cinder"],
             &[
                 start.to_str().unwrap(),
-                desktop.join("gravecord.lnk").to_str().unwrap(),
+                desktop.join("Cinder.lnk").to_str().unwrap(),
             ],
         );
         // Exactly what `updater::setup_args` passes.
-        let args = options(&["--silent", "--launch", "--dir", r"C:\x\gravecord"]);
-        let plan = Plan::silent(base.join("gravecord"), Some(&old), Some(&desktop), &args);
+        let args = options(&["--silent", "--launch", "--dir", r"C:\x\Cinder"]);
+        let plan = Plan::silent(base.join("Cinder"), Some(&old), Some(&desktop), &args);
         assert!(plan.register);
         assert!(
             plan.desktop_shortcut,
             "the desktop shortcut stays in the record"
         );
-        assert_eq!(plan.reg_key, "gravecord");
-        assert_eq!(plan.shortcut_name, "gravecord");
+        assert_eq!(plan.reg_key, "Cinder");
+        assert_eq!(plan.shortcut_name, "Cinder");
         // Without one, none is added.
-        let old = record(&["gravecord"], &[start.to_str().unwrap()]);
-        let plan = Plan::silent(base.join("gravecord"), Some(&old), Some(&desktop), &args);
+        let old = record(&["Cinder"], &[start.to_str().unwrap()]);
+        let plan = Plan::silent(base.join("Cinder"), Some(&old), Some(&desktop), &args);
         assert!(plan.register && !plan.desktop_shortcut);
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -650,7 +654,7 @@ mod tests {
         assert!(plan.register && !plan.desktop_shortcut);
         assert_eq!(
             (plan.reg_key.as_str(), plan.shortcut_name.as_str()),
-            ("gravecord", "gravecord")
+            ("Cinder", "Cinder")
         );
         let _ = std::fs::remove_dir_all(&base);
     }

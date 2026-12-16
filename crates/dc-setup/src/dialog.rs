@@ -36,8 +36,8 @@ pub struct Spec {
 /// The uninstaller's first question. Button 1 is Remove.
 pub fn confirm_removal(dir: &Path) -> Spec {
     Spec {
-        title: "Uninstall gravecord".into(),
-        text: format!("Remove gravecord from {}?", dir.display()),
+        title: "Uninstall Cinder".into(),
+        text: format!("Remove Cinder from {}?", dir.display()),
         labels: vec!["Cancel".into(), "Remove".into()],
         default: 1,
         cancel: 0,
@@ -47,7 +47,7 @@ pub fn confirm_removal(dir: &Path) -> Spec {
 /// The uninstaller's second question. Button 1 keeps the data, and so does Escape.
 pub fn keep_data(data_dir: &Path) -> Spec {
     Spec {
-        title: "Uninstall gravecord".into(),
+        title: "Uninstall Cinder".into(),
         text: format!(
             "Keep your settings and sign-in data?\n\n{}\n\nIf you keep it, a later install picks up where you left off.",
             data_dir.display()
@@ -59,14 +59,14 @@ pub fn keep_data(data_dir: &Path) -> Spec {
 }
 
 pub fn removed() -> Spec {
-    notice("Uninstall gravecord", "gravecord was removed.")
+    notice("Uninstall Cinder", "Cinder was removed.")
 }
 
 /// Asked while an update waits for the running app. Button 1 is Retry.
 pub fn still_running() -> Spec {
     Spec {
-        title: "gravecord is running".into(),
-        text: "gravecord is still open. Close it, then choose Retry.".into(),
+        title: "Cinder is running".into(),
+        text: "Cinder is still open. Close it, then choose Retry.".into(),
         labels: vec!["Cancel".into(), "Retry".into()],
         default: 1,
         cancel: 0,

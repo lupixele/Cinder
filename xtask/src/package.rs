@@ -649,7 +649,7 @@ pub(crate) const PORTABLE_ZIP: &str = "gravecord-portable.zip";
 /// The text file at the top of the portable zip.
 fn portable_readme(version: &str) -> String {
     format!(
-        "gravecord {version}, portable build\r\n\
+        "Cinder {version}, portable build\r\n\
          \r\n\
          Extract the gravecord folder anywhere you can write to and run gravecord.exe. Nothing is installed: no\r\n\
          Start Menu entry, no Apps & features entry, no uninstaller. Settings are kept in %LOCALAPPDATA%\\gravecord\r\n\
@@ -659,7 +659,7 @@ fn portable_readme(version: &str) -> String {
          and replace this folder with the new one; your settings stay where they are. gravecord-setup.exe installs\r\n\
          a copy that updates itself instead.\r\n\
          \r\n\
-         Source and license (GPL-3.0-or-later): https://github.com/LoreanXavier/gravecord\r\n"
+         Source and license (GPL-3.0-or-later): https://github.com/lupixele/cinder\r\n"
     )
 }
 
@@ -819,7 +819,7 @@ mod tests {
             assert!(text.contains(name), "{name}");
         }
         let readme = portable_readme("0.3.1");
-        assert!(readme.contains("gravecord 0.3.1"));
+        assert!(readme.contains("Cinder 0.3.1"));
         assert!(readme.contains("does not update itself"));
         let _ = std::fs::remove_dir_all(&base);
     }

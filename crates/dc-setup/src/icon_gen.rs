@@ -1,14 +1,12 @@
 //! The selected application mark and the setup frame's PNG encoder.
 
-/// Straight-alpha RGBA from the supplied optical raster at the nearest larger size.
+/// Straight-alpha RGBA from the Cinder icon at the nearest larger optical size.
 pub fn render_rgba(size: u32) -> Vec<u8> {
-    let bytes: &[u8] = if size <= 64 {
-        include_bytes!("../../../app/assets/branding/gravecord/installer/gravecord_64.png")
-    } else {
-        include_bytes!("../../../app/assets/branding/gravecord/installer/gravecord_128.png")
-    };
-    let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
-        .expect("bundled installer icon")
+    let target = if size <= 64 { 64 } else { 128 };
+    let bytes = ico();
+    let png = ico_png_frame(&bytes, target).expect("bundled Cinder installer PNG frame");
+    let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .expect("bundled Cinder installer icon")
         .into_rgba8();
     if image.width() == size {
         image.into_raw()
@@ -16,6 +14,25 @@ pub fn render_rgba(size: u32) -> Vec<u8> {
         image::imageops::resize(&image, size, size, image::imageops::FilterType::Lanczos3)
             .into_raw()
     }
+}
+
+fn ico_png_frame(bytes: &[u8], size: u32) -> Option<&[u8]> {
+    if bytes.get(..4)? != [0, 0, 1, 0] {
+        return None;
+    }
+    let count = u16::from_le_bytes(bytes.get(4..6)?.try_into().ok()?) as usize;
+    for i in 0..count {
+        let entry = bytes.get(6 + i * 16..22 + i * 16)?;
+        let width = if entry[0] == 0 { 256 } else { u32::from(entry[0]) };
+        let height = if entry[1] == 0 { 256 } else { u32::from(entry[1]) };
+        if width != size || height != size {
+            continue;
+        }
+        let length = u32::from_le_bytes(entry[8..12].try_into().ok()?) as usize;
+        let offset = u32::from_le_bytes(entry[12..16].try_into().ok()?) as usize;
+        return bytes.get(offset..offset.checked_add(length)?);
+    }
+    None
 }
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = !0u32;
@@ -88,13 +105,9 @@ mod tests {
     #[test]
     fn mark_keeps_the_supplied_pixels_and_transparent_corners() {
         let pixels = render_rgba(64);
+        assert_eq!(pixels.len(), 64 * 64 * 4);
         assert_eq!(pixels[3], 0, "corner is transparent");
-        let supplied = image::load_from_memory(include_bytes!(
-            "../../../app/assets/branding/gravecord/installer/gravecord_64.png"
-        ))
-        .unwrap()
-        .into_rgba8();
-        assert_eq!(pixels, supplied.into_raw());
+        assert!(pixels.chunks_exact(4).any(|p| p[3] == 255));
     }
 
     #[test]

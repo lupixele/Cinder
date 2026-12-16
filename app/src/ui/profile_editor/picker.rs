@@ -40,6 +40,7 @@ struct Entry {
     sku: u64,
     /// The item's `label`, the tile's accessible name.
     label: String,
+    asset: Option<String>,
     art: Vec<String>,
     locked: bool,
     nitro: bool,
@@ -94,6 +95,7 @@ fn entries(
             out.push(Entry {
                 sku,
                 label: item.label.clone(),
+                asset: (!item.asset.is_empty()).then(|| item.asset.clone()),
                 art,
                 locked,
                 nitro: nitro == Some(true),
@@ -239,7 +241,7 @@ impl Root {
         if kind == Kind::Decoration {
             let deco = dc_state::collectibles::AvatarDecoration {
                 sku_id: sku,
-                asset: None,
+                asset: entry.asset.clone(),
                 expires_at: None,
             };
             let prioritize = !entry.locked || selected || hovered;
@@ -887,10 +889,27 @@ impl Root {
                     .into_any_element()
             }
             Kind::Decoration => {
+                let asset = choice.and_then(|sku_id| {
+                    let open = self.profile_editor.as_ref()?;
+                    open.owned
+                        .iter()
+                        .chain(open.offers.iter())
+                        .flat_map(|p| {
+                            p.items
+                                .iter()
+                                .chain(p.bundled.iter().flat_map(|b| b.items.iter()))
+                        })
+                        .find(|item| {
+                            item.kind == kind.item_kind()
+                                && item.sku_id.parse::<u64>().ok() == Some(sku_id)
+                                && !item.asset.is_empty()
+                        })
+                        .map(|item| item.asset.clone())
+                });
                 user.avatar_decoration = choice.map(|sku_id| {
                     Box::new(dc_state::collectibles::AvatarDecoration {
                         sku_id,
-                        asset: None,
+                        asset,
                         expires_at: None,
                     })
                 });

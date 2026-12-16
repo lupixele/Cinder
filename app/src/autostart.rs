@@ -15,7 +15,7 @@
 use std::path::Path;
 
 /// The Run value's name: the exe's file name without `.exe`, as the official `appName` is.
-pub const VALUE_NAME: &str = "gravecord";
+pub const VALUE_NAME: &str = "Cinder";
 #[cfg(not(unix))]
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(not(unix))]
@@ -581,7 +581,7 @@ mod tests {
 
     #[test]
     fn the_real_value_is_gravecords_own_and_never_discords() {
-        assert_eq!(Entry::real().name, "gravecord");
+        assert_eq!(Entry::real().name, "Cinder");
         assert!(!Entry::real().name.to_lowercase().contains("discord"));
     }
 

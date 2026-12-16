@@ -186,7 +186,11 @@ pub(in crate::ui) fn config() -> Option<Cfg> {
 fn scaled_tab_height(scale: f32) -> f32 {
     (28.0 * (scale.clamp(60.0, 200.0) / 100.0))
         .round()
-        .max(40.0)
+        .max(24.0)
+}
+
+pub(in crate::ui) fn tab_row_height(config: &Cfg) -> f32 {
+    (scaled_tab_height(config.tab_height_scale) + 8.0).max(36.0)
 }
 
 fn bookmark_height(show_bookmark_bar: bool) -> f32 {
@@ -194,7 +198,7 @@ fn bookmark_height(show_bookmark_bar: bool) -> f32 {
 }
 
 pub(in crate::ui) fn top_chrome_height(config: &Cfg) -> f32 {
-    scaled_tab_height(config.tab_height_scale) + bookmark_height(config.show_bookmark_bar)
+    tab_row_height(config) + bookmark_height(config.show_bookmark_bar)
 }
 
 fn save_to_storage(account_id: Id) {
@@ -291,33 +295,56 @@ pub(in crate::ui) fn open_channel_in_new_tab(
             }
             return false;
         }
-        if cfg.max_open_tabs > 0 && st.tabs.len() >= cfg.max_open_tabs {
-            if let Some(idx) = st.tabs.iter().position(|t| !t.pinned) {
-                st.tabs.remove(idx);
-            } else {
-                st.tabs.remove(0);
-            }
-        }
-        st.next_id += 1;
-        let id = st.next_id;
-        st.tabs.push(TabItem {
-            id,
-            guild_id,
-            channel_id,
-            pinned: false,
-            compact: cfg.open_new_tabs_compact,
-            cached_unread: 0,
-            cached_mention: false,
-        });
-        if cfg.open_in_new_tab_auto_switch || force_switch {
-            st.active_tab_id = Some(id);
-            true
-        } else {
-            false
-        }
+        push_new_tab(&mut st, &cfg, guild_id, channel_id, cfg.open_in_new_tab_auto_switch || force_switch)
     });
     save_to_storage(account_id);
     switched
+}
+
+fn create_new_tab(account_id: Id, guild_id: Option<Id>, channel_id: Id) -> bool {
+    let Some(cfg) = config() else {
+        return false;
+    };
+    ensure_loaded(account_id, &cfg);
+    STATE.with(|c| {
+        let mut st = c.borrow_mut();
+        push_new_tab(&mut st, &cfg, guild_id, channel_id, true);
+    });
+    save_to_storage(account_id);
+    true
+}
+
+fn push_new_tab(
+    st: &mut CtState,
+    cfg: &Cfg,
+    guild_id: Option<Id>,
+    channel_id: Id,
+    switch_to: bool,
+) -> bool {
+    if cfg.max_open_tabs > 0 && st.tabs.len() >= cfg.max_open_tabs {
+        if let Some(idx) = st.tabs.iter().position(|t| !t.pinned) {
+            st.tabs.remove(idx);
+        } else if !st.tabs.is_empty() {
+            st.tabs.remove(0);
+        }
+    }
+    st.next_id += 1;
+    let id = st.next_id;
+    st.tabs.push(TabItem {
+        id,
+        guild_id,
+        channel_id,
+        pinned: false,
+        compact: cfg.open_new_tabs_compact,
+        cached_unread: 0,
+        cached_mention: false,
+    });
+    if switch_to {
+        st.active_tab_id = Some(id);
+        true
+    } else {
+        false
+    }
 }
 
 fn channel_label_and_icon(
@@ -547,7 +574,7 @@ impl Root {
             )
         {
             crate::plugins::note(ID);
-            open_channel_in_new_tab(acc, self.guild, ch, true);
+            create_new_tab(acc, self.guild, ch);
             cx.notify();
             return true;
         }
@@ -615,19 +642,85 @@ impl Root {
         false
     }
 
-    pub(in crate::ui) fn channel_tabs_bar(
+    fn channel_tab_leading_icon(
         &self,
-        is_top: bool,
+        tab: &TabItem,
+        icon_name: &'static str,
+        selected: bool,
+        show_status_indicators: bool,
+        system24: bool,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let cfg = config()?;
-        let want_top = cfg.tab_bar_position == TabBarPosition::Top;
-        if is_top != want_top {
-            return None;
+    ) -> AnyElement {
+        let radius = if system24 { 0. } else { 3. };
+        if tab.guild_id.is_none()
+            && let Some(dm) = self
+                .stores
+                .private_channels
+                .iter()
+                .find(|d| d.id == tab.channel_id)
+        {
+            let source = if dm.kind == 3 {
+                let (key, url) = super::super::unread_dms::group_icon(dm);
+                (!url.is_empty()).then_some((key, url))
+            } else {
+                self.stores
+                    .dm_recipient(dm)
+                    .map(super::super::avatar_source)
+            };
+            let online = show_status_indicators
+                && dm.kind != 3
+                && self
+                    .stores
+                    .dm_recipient(dm)
+                    .is_some_and(|u| self.stores.status(u.id) != "offline");
+            if let Some((key, url)) = source {
+                let image = self.images.get(&key).cloned();
+                if image.is_none() {
+                    self.want_image(key, url, cx);
+                }
+                if let Some(image) = image {
+                    return div()
+                        .relative()
+                        .flex_none()
+                        .size(px(16.))
+                        .child(
+                            gpui::img(image)
+                                .size(px(16.))
+                                .rounded(px(radius)),
+                        )
+                        .when(online, |wrap| {
+                            wrap.child(
+                                div()
+                                    .absolute()
+                                    .right(px(-1.))
+                                    .bottom(px(-1.))
+                                    .size(px(6.))
+                                    .rounded(px(if system24 { 0. } else { 99. }))
+                                    .border_1()
+                                    .border_color(color("--background-base-low"))
+                                    .bg(color("--status-positive")),
+                            )
+                        })
+                        .into_any_element();
+                }
+            }
         }
-        crate::plugins::note(ID);
-        self.channel_tabs_sync_current(&cfg);
+        icon(
+            icon_name,
+            14.,
+            if selected { "--text-1" } else { "--text-4" },
+        )
+        .into_any_element()
+    }
 
+    fn channel_tabs_parts(
+        &self,
+        cfg: &Cfg,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, Option<AnyElement>) {
+        self.channel_tabs_sync_current(cfg);
+
+        let system24 = super::super::theme_layout().is_some();
         let (mut tabs, active_id, bookmarks) = STATE.with(|c| {
             let st = c.borrow();
             (st.tabs.clone(), st.active_tab_id, st.bookmarks.clone())
@@ -660,6 +753,7 @@ impl Root {
         let cur_ch = self.channel;
         let cur_guild = self.guild;
         let acc_id = self.stores.current_user.as_ref().map(|u| u.id);
+        let tab_count = tabs.len();
 
         for tab in &mut tabs {
             let unread =
@@ -670,34 +764,49 @@ impl Root {
             }
         }
 
-        let mut new_tab_slot = Some(
-            div()
-                .id("channel-tabs-new")
-                .h(px(tab_h))
-                .w(px(40.))
-                .rounded(px(0.))
-                .border_2()
-                .border_color(color("--border-light"))
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .hover(|s| s.bg(color("--background-mod-subtle")))
-                .child(icon("plus_small", 14., "--interactive-icon-default"))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let (Some(acc), Some(ch)) = (acc_id, cur_ch) {
-                        open_channel_in_new_tab(acc, cur_guild, ch, true);
-                        cx.notify();
-                    } else {
-                        this.open_quick_switcher(window, cx);
-                    }
-                })),
-        );
+        let quick_switcher_btn = div()
+            .id("channel-tabs-quick-switcher")
+            .occlude()
+            .size(px(tab_h))
+            .rounded(px(if system24 { 0. } else { 4. }))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(|s| s.bg(color("--background-mod-subtle")))
+            .child(icon("search", 15., "--interactive-icon-default"))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.open_quick_switcher(window, cx);
+            }));
+
+        let new_tab_slot = div()
+            .id("channel-tabs-new")
+            .occlude()
+            .h(px(tab_h))
+            .w(px(tab_h))
+            .rounded(px(if system24 { 0. } else { 4. }))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(|s| s.bg(color("--background-mod-subtle")))
+            .child(icon("plus_small", 14., "--interactive-icon-default"))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let (Some(acc), Some(ch)) = (acc_id, cur_ch) {
+                    create_new_tab(acc, cur_guild, ch);
+                    cx.notify();
+                } else {
+                    this.open_quick_switcher(window, cx);
+                }
+            }));
 
         let resize_controls = cfg.show_resize_handle.then(|| {
             div()
+                .occlude()
                 .flex()
+                .flex_none()
                 .items_center()
                 .gap(px(2.))
                 .child(
@@ -746,6 +855,275 @@ impl Root {
                 )
         });
 
+        let strip = div()
+            .id("channel-tabs-strip")
+            .flex_shrink_1()
+            .min_w(px(0.))
+            .overflow_x_scroll()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .children(tabs.iter().enumerate().map(|(idx, tab)| {
+                let tid = tab.id;
+                let selected = Some(tid) == active_id;
+                let (name, icon_name) =
+                    channel_label_and_icon(self, tab.guild_id, tab.channel_id);
+                let compact = tab.compact && !(selected && cfg.compact_auto_expand_selected);
+                let width = if compact { 36.0 } else { tab_w };
+                let tab_group = SharedString::from(format!("channel-tab-group-{tid}"));
+                let mut num_slot = cfg.show_tab_numbers.then(|| {
+                    div()
+                        .text_size(px(10.))
+                        .text_color(color("--text-muted"))
+                        .child(format!("{}", idx + 1))
+                });
+                let leading_icon = self.channel_tab_leading_icon(
+                    tab,
+                    icon_name,
+                    selected,
+                    cfg.show_status_indicators,
+                    system24,
+                    cx,
+                );
+                let expand_hover = compact && cfg.compact_auto_expand_on_hover;
+                div()
+                    .id(SharedString::from(format!("channel-tab-{tid}")))
+                    .occlude()
+                    .group(tab_group.clone())
+                    .h(px(tab_h))
+                    .w(px(width))
+                    .when(expand_hover, |s| s.hover(|h| h.w(px(tab_w))))
+                    .px(px(8.))
+                    .rounded(px(if system24 { 0. } else { 5. }))
+                    .border(px(if system24 { 2. } else { 1. }))
+                    .border_color(color(if selected {
+                        "--border-hover"
+                    } else {
+                        "--border-light"
+                    }))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .cursor_pointer()
+                    .bg(color(if selected {
+                        "--background-base-lower"
+                    } else {
+                        "--background-base-low"
+                    }))
+                    .hover(|style| style.border_color(color("--border-hover")))
+                    .when(!cfg.tab_number_right, |row| row.children(num_slot.take()))
+                    .child(leading_icon)
+                    .when(!compact, |row| {
+                        row.child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .truncate()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight(if selected { 500. } else { 400. }))
+                                .text_color(color(if selected {
+                                    "--text-1"
+                                } else {
+                                    "--text-4"
+                                }))
+                                .child(name),
+                        )
+                    })
+                    .when(cfg.tab_number_right, |row| row.children(num_slot.take()))
+                    .when(tab.cached_unread > 0 && !compact, |row| {
+                        row.child(
+                            div()
+                                .px(px(4.))
+                                .rounded(px(if system24 { 0. } else { 8. }))
+                                .bg(color("--status-danger"))
+                                .text_size(px(10.))
+                                .font_weight(FontWeight(700.))
+                                .text_color(color("--white"))
+                                .child(format!("{}", tab.cached_unread)),
+                        )
+                    })
+                    .when(!tab.pinned && !compact && tab_count > 1, |row| {
+                        row.child(
+                            div()
+                                .id(SharedString::from(format!("tab-close-{tid}")))
+                                .occlude()
+                                .size(px(14.))
+                                .rounded(px(if system24 { 0. } else { 4. }))
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .justify_center()
+                                .when(!selected, |btn| {
+                                    btn.opacity(0.).group_hover(tab_group, |s| s.opacity(1.))
+                                })
+                                .hover(|s| s.bg(color("--background-mod-strong")))
+                                .child(icon("clips_close", 10., "--text-muted"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.channel_tabs_close_tab(tid, cx);
+                                })),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.channel_tabs_switch_to(tid, cx);
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Middle,
+                        cx.listener(move |this, _, _, cx| {
+                            this.channel_tabs_close_tab(tid, cx);
+                        }),
+                    )
+                    .on_mouse_up(
+                        MouseButton::Right,
+                        cx.listener(move |this, _, _, cx| {
+                            this.channel_tabs_toggle_pin(tid, cx);
+                        }),
+                    )
+            }));
+
+        let row = div()
+            .flex_1()
+            .min_w(px(0.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(quick_switcher_btn)
+            .child(strip)
+            .when(!cfg.new_tab_inline, |row| row.child(div().flex_1()))
+            .child(new_tab_slot)
+            .children(resize_controls)
+            .into_any_element();
+
+        let bookmark_row = cfg.show_bookmark_bar.then(|| {
+            div()
+                .w_full()
+                .px(px(8.))
+                .pb(px(4.))
+                .pt(px(2.))
+                .border_t_1()
+                .border_color(color("--background-mod-subtle"))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .id("ct-bookmark-toggle")
+                        .occlude()
+                        .px(px(6.))
+                        .py(px(2.))
+                        .rounded(px(if system24 { 0. } else { 4. }))
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .hover(|s| s.bg(color("--background-mod-subtle")))
+                        .child(icon(
+                            if cur_bookmarked {
+                                "clips_star"
+                            } else {
+                                "clips_star_outline"
+                            },
+                            13.,
+                            if cur_bookmarked {
+                                "--text-link"
+                            } else {
+                                "--interactive-icon-default"
+                            },
+                        ))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let (Some(acc), Some(ch)) = (acc_id, cur_ch) {
+                                let (label, _) = channel_label_and_icon(this, cur_guild, ch);
+                                STATE.with(|c| {
+                                    toggle_bookmark_channel(
+                                        &mut c.borrow_mut().bookmarks,
+                                        ch,
+                                        cur_guild,
+                                        label,
+                                    );
+                                });
+                                save_to_storage(acc);
+                                cx.notify();
+                            }
+                        })),
+                )
+                .children(bookmarks.iter().enumerate().filter_map(|(bi, node)| {
+                    let BookmarkNode::Single(bm) = node else {
+                        return None;
+                    };
+                    let bch = bm.channel_id;
+                    let bg = bm.guild_id;
+                    let mentions = self.stores.read_states.mentions(bch);
+                    let indep = cfg.bookmarks_independent;
+                    Some(
+                        div()
+                            .id(SharedString::from(format!("ct-bm-{bi}")))
+                            .occlude()
+                            .px(px(8.))
+                            .py(px(2.))
+                            .rounded(px(if system24 { 0. } else { 4. }))
+                            .bg(color("--background-base-lower"))
+                            .hover(|s| s.bg(color("--background-mod-subtle")))
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .text_size(px(11.))
+                            .text_color(color("--text-default"))
+                            .child(bm.name.clone())
+                            .when(cfg.bookmark_notification_dot && mentions > 0, |row| {
+                                row.child(
+                                    div()
+                                        .size(px(6.))
+                                        .rounded_full()
+                                        .bg(color("--status-danger")),
+                                )
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(gid) = bg {
+                                    this.select(gid, Some(bch));
+                                } else {
+                                    this.select_home(Some(bch));
+                                }
+                                if !indep && let Some(acc) = acc_id {
+                                    open_channel_in_new_tab(acc, bg, bch, true);
+                                }
+                                cx.notify();
+                            })),
+                    )
+                }))
+                .into_any_element()
+        });
+
+        (row, bookmark_row)
+    }
+
+    pub(in crate::ui) fn channel_tabs_titlebar_parts(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<(AnyElement, Option<AnyElement>)> {
+        let cfg = config()?;
+        if cfg.tab_bar_position != TabBarPosition::Top {
+            return None;
+        }
+        crate::plugins::note(ID);
+        Some(self.channel_tabs_parts(&cfg, cx))
+    }
+
+    pub(in crate::ui) fn channel_tabs_bar(
+        &self,
+        is_top: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if is_top {
+            return None;
+        }
+        let cfg = config()?;
+        if cfg.tab_bar_position != TabBarPosition::Bottom {
+            return None;
+        }
+        crate::plugins::note(ID);
+        let (row, bookmark_row) = self.channel_tabs_parts(&cfg, cx);
         let bar = div()
             .id("channel-tabs-container")
             .w_full()
@@ -753,260 +1131,8 @@ impl Root {
             .border_0()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .w_full()
-                    .px(px(8.))
-                    .py_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .id("channel-tabs-strip")
-                            .flex_1()
-                            .min_w(px(0.))
-                            .overflow_x_scroll()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .children(tabs.iter().enumerate().map(|(idx, tab)| {
-                                let tid = tab.id;
-                                let selected = Some(tid) == active_id;
-                                let (name, icon_name) =
-                                    channel_label_and_icon(self, tab.guild_id, tab.channel_id);
-                                let compact =
-                                    tab.compact && !(selected && cfg.compact_auto_expand_selected);
-                                let width = if compact { 36.0 } else { tab_w };
-                                let mut num_slot = cfg.show_tab_numbers.then(|| {
-                                    div()
-                                        .text_size(px(10.))
-                                        .text_color(color("--text-muted"))
-                                        .child(format!("{}", idx + 1))
-                                });
-                                let dm_status = (cfg.show_status_indicators
-                                    && tab.guild_id.is_none())
-                                .then(|| {
-                                    let online = self
-                                        .stores
-                                        .private_channels
-                                        .iter()
-                                        .find(|d| d.id == tab.channel_id)
-                                        .and_then(|d| self.stores.dm_recipient(d))
-                                        .is_some_and(|u| self.stores.status(u.id) != "offline");
-                                    div().size(px(6.)).rounded_full().bg(color(if online {
-                                        "--status-positive"
-                                    } else {
-                                        "--text-muted"
-                                    }))
-                                });
-                                let expand_hover = compact && cfg.compact_auto_expand_on_hover;
-                                div()
-                                    .id(SharedString::from(format!("channel-tab-{tid}")))
-                                    .h(px(tab_h))
-                                    .w(px(width))
-                                    .when(expand_hover, |s| s.hover(|h| h.w(px(tab_w))))
-                                    .px(px(8.))
-                                    .rounded(px(0.))
-                                    .border_2()
-                                    .border_color(color(if selected {
-                                        "--border-hover"
-                                    } else {
-                                        "--border-light"
-                                    }))
-                                    .flex_none()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .cursor_pointer()
-                                    .bg(color(if selected {
-                                        "--background-base-lower"
-                                    } else {
-                                        "--background-base-lowest"
-                                    }))
-                                    .hover(|style| style.border_color(color("--border-hover")))
-                                    .when(!cfg.tab_number_right, |row| {
-                                        row.children(num_slot.take())
-                                    })
-                                    .child(icon(
-                                        icon_name,
-                                        14.,
-                                        if selected { "--text-2" } else { "--text-4" },
-                                    ))
-                                    .children(dm_status)
-                                    .when(!compact, |row| {
-                                        row.child(
-                                            div()
-                                                .flex_1()
-                                                .min_w(px(0.))
-                                                .truncate()
-                                                .text_size(px(12.))
-                                                .font_weight(FontWeight(if selected {
-                                                    500.
-                                                } else {
-                                                    300.
-                                                }))
-                                                .text_color(color(if selected {
-                                                    "--text-1"
-                                                } else {
-                                                    "--text-4"
-                                                }))
-                                                .child(name),
-                                        )
-                                    })
-                                    .when(cfg.tab_number_right, |row| row.children(num_slot.take()))
-                                    .when(tab.cached_unread > 0 && !compact, |row| {
-                                        row.child(
-                                            div()
-                                                .px(px(4.))
-                                                .rounded(px(8.))
-                                                .bg(color("--status-danger"))
-                                                .text_size(px(10.))
-                                                .font_weight(FontWeight(700.))
-                                                .text_color(color("--white"))
-                                                .child(format!("{}", tab.cached_unread)),
-                                        )
-                                    })
-                                    .when(!tab.pinned && !compact, |row| {
-                                        row.child(
-                                            div()
-                                                .id(SharedString::from(format!("tab-close-{tid}")))
-                                                .size(px(16.))
-                                                .rounded(px(4.))
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .hover(|s| s.bg(color("--background-mod-strong")))
-                                                .child(icon("clips_close", 10., "--text-muted"))
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.channel_tabs_close_tab(tid, cx);
-                                                })),
-                                        )
-                                    })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.channel_tabs_switch_to(tid, cx);
-                                    }))
-                                    .on_mouse_down(
-                                        MouseButton::Middle,
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.channel_tabs_close_tab(tid, cx);
-                                        }),
-                                    )
-                                    .on_mouse_up(
-                                        MouseButton::Right,
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.channel_tabs_toggle_pin(tid, cx);
-                                        }),
-                                    )
-                            }))
-                            .when(cfg.new_tab_inline, |strip| {
-                                strip.children(new_tab_slot.take())
-                            }),
-                    )
-                    .when(!cfg.new_tab_inline, |row| row.children(new_tab_slot.take()))
-                    .children(resize_controls),
-            )
-            .when(cfg.show_bookmark_bar, |container| {
-                container.child(
-                    div()
-                        .w_full()
-                        .px(px(8.))
-                        .pb(px(4.))
-                        .pt(px(2.))
-                        .border_t_1()
-                        .border_color(color("--background-mod-subtle"))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .child(
-                            div()
-                                .id("ct-bookmark-toggle")
-                                .px(px(6.))
-                                .py(px(2.))
-                                .rounded(px(4.))
-                                .cursor_pointer()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .hover(|s| s.bg(color("--background-mod-subtle")))
-                                .child(icon(
-                                    if cur_bookmarked {
-                                        "clips_star"
-                                    } else {
-                                        "clips_star_outline"
-                                    },
-                                    13.,
-                                    if cur_bookmarked {
-                                        "--text-link"
-                                    } else {
-                                        "--interactive-icon-default"
-                                    },
-                                ))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let (Some(acc), Some(ch)) = (acc_id, cur_ch) {
-                                        let (label, _) =
-                                            channel_label_and_icon(this, cur_guild, ch);
-                                        STATE.with(|c| {
-                                            toggle_bookmark_channel(
-                                                &mut c.borrow_mut().bookmarks,
-                                                ch,
-                                                cur_guild,
-                                                label,
-                                            );
-                                        });
-                                        save_to_storage(acc);
-                                        cx.notify();
-                                    }
-                                })),
-                        )
-                        .children(bookmarks.iter().enumerate().filter_map(|(bi, node)| {
-                            let BookmarkNode::Single(bm) = node else {
-                                return None;
-                            };
-                            let bch = bm.channel_id;
-                            let bg = bm.guild_id;
-                            let mentions = self.stores.read_states.mentions(bch);
-                            let indep = cfg.bookmarks_independent;
-                            Some(
-                                div()
-                                    .id(SharedString::from(format!("ct-bm-{bi}")))
-                                    .px(px(8.))
-                                    .py(px(2.))
-                                    .rounded(px(4.))
-                                    .bg(color("--background-base-lower"))
-                                    .hover(|s| s.bg(color("--background-mod-subtle")))
-                                    .cursor_pointer()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .text_size(px(11.))
-                                    .text_color(color("--text-default"))
-                                    .child(bm.name.clone())
-                                    .when(cfg.bookmark_notification_dot && mentions > 0, |row| {
-                                        row.child(
-                                            div()
-                                                .size(px(6.))
-                                                .rounded_full()
-                                                .bg(color("--status-danger")),
-                                        )
-                                    })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(gid) = bg {
-                                            this.select(gid, Some(bch));
-                                        } else {
-                                            this.select_home(Some(bch));
-                                        }
-                                        if !indep && let Some(acc) = acc_id {
-                                            open_channel_in_new_tab(acc, bg, bch, true);
-                                        }
-                                        cx.notify();
-                                    })),
-                            )
-                        })),
-                )
-            });
-
+            .child(div().w_full().px(px(8.)).py(px(4.)).flex().items_center().child(row))
+            .children(bookmark_row);
         Some(bar.into_any_element())
     }
 
@@ -1079,20 +1205,23 @@ mod tests {
 
     #[test]
     fn off_state_returns_none_and_defaults_match() {
-        assert!(read_in(&State::default()).is_none());
         let mut s = State::default();
+        assert!(read_in(&s).is_some());
+        s.set_enabled(ID, false);
+        assert!(read_in(&s).is_none());
         s.set_enabled(ID, true);
         let cfg = read_in(&s).unwrap();
         assert_eq!(cfg.on_startup, StartupMode::Nothing);
-        assert!(cfg.show_bookmark_bar);
+        assert!(!cfg.show_bookmark_bar);
+        assert!(!cfg.show_resize_handle);
         assert_eq!(cfg.close_tab_keybind, "CTRL+W");
         assert_eq!(cfg.number_key_switch_count, 3);
     }
 
     #[test]
     fn top_chrome_includes_scaled_tabs_and_optional_bookmarks() {
-        assert_eq!(scaled_tab_height(60.0), 40.0);
-        assert_eq!(scaled_tab_height(100.0), 40.0);
+        assert_eq!(scaled_tab_height(60.0), 24.0);
+        assert_eq!(scaled_tab_height(100.0), 28.0);
         assert_eq!(scaled_tab_height(200.0), 56.0);
         assert_eq!(bookmark_height(false), 0.0);
         assert_eq!(bookmark_height(true), 36.0);
@@ -1100,10 +1229,11 @@ mod tests {
         let mut state = State::default();
         state.set_enabled(ID, true);
         let mut config = read_in(&state).unwrap();
-        assert_eq!(top_chrome_height(&config), 76.0);
+        assert_eq!(top_chrome_height(&config), 36.0);
+        config.show_bookmark_bar = true;
+        assert_eq!(top_chrome_height(&config), 72.0);
         config.show_bookmark_bar = false;
-        assert_eq!(top_chrome_height(&config), 40.0);
         config.tab_height_scale = 200.0;
-        assert_eq!(top_chrome_height(&config), 56.0);
+        assert_eq!(top_chrome_height(&config), 64.0);
     }
 }

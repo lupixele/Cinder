@@ -16,7 +16,7 @@
 
 use super::discover::{gutter_scrollbar, text};
 use super::motion::{PopKind, PopSide, Popout as _};
-use super::quest_bar::{QuestBarState, progress_badge};
+use super::quest_bar::{QuestBarState, progress_badge_with_art};
 use super::quest_copy::{
     CtaAction, CtaContext, CtaSurface, CtaVariant, InstructionsContext, card_description,
     format_month_day, game_cta_subtitle, platform_menu_aria_label, platform_menu_options,
@@ -1533,21 +1533,39 @@ impl Root {
             .assets_hero
             .as_deref()
             .map(|a| quest_asset(&quest.id, a))
-            .and_then(|u| self.images.get(&u).cloned());
+            .and_then(|u| {
+                let img = self.images.get(&u).cloned();
+                if img.is_none() {
+                    self.want_image(u.clone(), u, cx);
+                }
+                img
+            });
         let reward_img = quest
             .config
             .assets_reward_tile
             .as_deref()
             .or(quest.config.assets_game_tile.as_deref())
             .map(|a| quest_asset(&quest.id, a))
-            .and_then(|u| self.images.get(&u).cloned());
+            .and_then(|u| {
+                let img = self.images.get(&u).cloned();
+                if img.is_none() {
+                    self.want_image(u.clone(), u, cx);
+                }
+                img
+            });
         let logo_img = quest
             .config
             .assets_logotype_dark
             .as_deref()
             .or(quest.config.assets_logotype.as_deref())
             .map(|a| quest_asset(&quest.id, a))
-            .and_then(|u| self.images.get(&u).cloned());
+            .and_then(|u| {
+                let img = self.images.get(&u).cloned();
+                if img.is_none() {
+                    self.want_image(u.clone(), u, cx);
+                }
+                img
+            });
 
         let promoter = quest
             .config
@@ -1967,7 +1985,7 @@ impl Root {
         };
 
         let reward_visual = if enrolled {
-            progress_badge(76., pct_int, completed)
+            progress_badge_with_art(76., pct_int, completed, reward_img, is_orbs)
         } else {
             let reward_is_nitro = quest
                 .config

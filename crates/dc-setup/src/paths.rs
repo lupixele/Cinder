@@ -5,8 +5,8 @@ use std::path::{Component, Path, PathBuf};
 /// Name of the install record written next to the program: the files, shortcuts and registry key it created.
 pub const MANIFEST: &str = "install.manifest";
 pub const UNINSTALLER: &str = "uninstall.exe";
-pub const DEFAULT_KEY: &str = "gravecord";
-pub const DEFAULT_SHORTCUT: &str = "gravecord";
+pub const DEFAULT_KEY: &str = "Cinder";
+pub const DEFAULT_SHORTCUT: &str = "Cinder";
 
 /// A payload path: relative, `/` separated, with only plain names in it.
 pub fn safe_relative(path: &str) -> Option<PathBuf> {
@@ -24,15 +24,15 @@ pub fn safe_relative(path: &str) -> Option<PathBuf> {
 }
 
 pub fn default_install_dir(local_app_data: &Path) -> PathBuf {
-    local_app_data.join("Programs").join("gravecord")
+    local_app_data.join("Programs").join("Cinder")
 }
 
-/// The folder the files actually go to. A folder picked by hand that already holds other things gets a `gravecord`
+/// The folder the files actually go to. A folder picked by hand that already holds other things gets a `Cinder`
 /// folder inside it, so choosing Documents never scatters the program there. `has_content` tells whether the folder
 /// exists with entries in it; `has_manifest` whether it is an earlier install of ours.
 pub fn resolve_install_dir(chosen: &Path, has_content: bool, has_manifest: bool) -> PathBuf {
     if has_content && !has_manifest {
-        chosen.join("gravecord")
+        chosen.join("Cinder")
     } else {
         chosen.to_owned()
     }
@@ -104,8 +104,9 @@ impl Protected {
         let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
         Self {
             data_dirs: var("LOCALAPPDATA")
-                .map(|dir| dir.join("gravecord"))
+                .map(|dir| [dir.join("Cinder"), dir.join("gravecord")])
                 .into_iter()
+                .flatten()
                 .collect(),
             profile: var("USERPROFILE"),
             system: ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)"]
@@ -410,7 +411,7 @@ mod tests {
     fn default_location_is_under_programs() {
         assert_eq!(
             default_install_dir(Path::new(r"C:\Users\x\AppData\Local")),
-            PathBuf::from(r"C:\Users\x\AppData\Local\Programs\gravecord")
+            PathBuf::from(r"C:\Users\x\AppData\Local\Programs\Cinder")
         );
     }
 
@@ -419,7 +420,7 @@ mod tests {
         let docs = Path::new(r"C:\Users\x\Documents");
         assert_eq!(
             resolve_install_dir(docs, true, false),
-            docs.join("gravecord")
+            docs.join("Cinder")
         );
         assert_eq!(resolve_install_dir(docs, false, false), docs);
         assert_eq!(resolve_install_dir(docs, true, true), docs);
@@ -582,7 +583,10 @@ mod tests {
         let docs = base.join("Documents");
         std::fs::create_dir_all(&docs).unwrap();
         let protected = Protected {
-            data_dirs: vec![base.join("Local").join("gravecord")],
+            data_dirs: vec![
+                base.join("Local").join("Cinder"),
+                base.join("Local").join("gravecord"),
+            ],
             profile: Some(base.clone()),
             system: vec![],
         };
@@ -592,11 +596,11 @@ mod tests {
             resolve_against(&base.join("Fresh"), &protected).unwrap(),
             base.join("Fresh")
         );
-        // Busy folder: gets a gravecord subfolder.
+        // Busy folder: gets a Cinder subfolder.
         std::fs::write(docs.join("report.txt"), "x").unwrap();
         assert_eq!(
             resolve_against(&docs, &protected).unwrap(),
-            docs.join("gravecord")
+            docs.join("Cinder")
         );
         // An earlier install of ours is reused.
         std::fs::write(docs.join(MANIFEST), "version 1\n").unwrap();

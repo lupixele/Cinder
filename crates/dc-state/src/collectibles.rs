@@ -51,6 +51,14 @@ impl AvatarDecoration {
         )
     }
 
+    /// Legacy `avatar-decoration-presets` URL when an asset hash is known.
+    pub fn preset_url(&self, can_animate: bool, size: u32) -> Option<String> {
+        let asset = self.asset.as_deref().filter(|asset| !asset.is_empty())?;
+        Some(format!(
+            "https://cdn.discordapp.com/avatar-decoration-presets/{asset}.png?size={size}&passthrough={can_animate}"
+        ))
+    }
+
     /// Official decoration URL (modules 486020 `D` and 746002): collectibles shop media by default, with legacy
     /// `avatar-decoration-presets` fallback when no SKU id is set.
     pub fn asset_url(&self, can_animate: bool, size: u32) -> String {
@@ -60,10 +68,8 @@ impl AvatarDecoration {
             } else {
                 self.static_url()
             }
-        } else if let Some(asset) = &self.asset {
-            format!(
-                "https://cdn.discordapp.com/avatar-decoration-presets/{asset}.png?size={size}&passthrough={can_animate}"
-            )
+        } else if let Some(url) = self.preset_url(can_animate, size) {
+            url
         } else {
             self.static_url()
         }

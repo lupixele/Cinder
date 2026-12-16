@@ -266,8 +266,18 @@ impl Root {
             let reward_asset_url = quest
                 .config
                 .assets_reward_tile
-                .clone()
-                .filter(|s| !s.is_empty());
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .map(|asset| super::quests::quest_asset_url(&quest.id, asset))
+                .or_else(|| {
+                    collectible_sku_id.as_deref().map(|sku| {
+                        format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{sku}/static")
+                    })
+                });
+            let req_url = reward_asset_url.clone();
+            let req_sku = collectible_sku_id
+                .as_deref()
+                .and_then(|s| s.parse::<u64>().ok());
             self.quest_reward_modal = Some(QuestRewardModalState::Claimed {
                 quest_id: quest.id.clone(),
                 quest_name: quest.config.quest_name.clone(),
@@ -286,6 +296,20 @@ impl Root {
                 collectible_applied: false,
                 collectible_expiry_copy,
             });
+            if let Some(url) = req_url
+                && !self.images.contains_key(&url)
+            {
+                self.request_image(url.clone(), url);
+            }
+            if let Some(sku) = req_sku {
+                let deco = dc_state::collectibles::AvatarDecoration {
+                    sku_id: sku,
+                    asset: None,
+                    expires_at: None,
+                };
+                self.decoration_static_image_sync(&deco, 160);
+                self.decoration_animated_image_sync(&deco, 160, true);
+            }
         } else {
             self.quest_reward_modal = Some(QuestRewardModalState::Error {
                 quest_id: quest_id.to_owned(),
@@ -944,9 +968,25 @@ impl Root {
                                     .as_ref()
                                     .and_then(|u| self.images.get(&super::avatar_source(u).0))
                                     .cloned();
-                                let deco_img = reward_asset_url
-                                    .as_deref()
-                                    .and_then(|u| self.images.get(u).cloned());
+                                let deco_sku_opt = sku_id.parse::<u64>().ok();
+                                let deco_img = deco_sku_opt
+                                    .and_then(|sku| {
+                                        let deco = dc_state::collectibles::AvatarDecoration {
+                                            sku_id: sku,
+                                            asset: None,
+                                            expires_at: None,
+                                        };
+                                        self.decoration_static_image(&deco, 160, cx)
+                                    })
+                                    .or_else(|| {
+                                        reward_asset_url.as_deref().and_then(|u| {
+                                            let img = self.images.get(u).cloned();
+                                            if img.is_none() {
+                                                self.want_image(u.to_owned(), u.to_owned(), cx);
+                                            }
+                                            img
+                                        })
+                                    });
                                 div()
                                     .id("quest-collectible-reward-panel")
                                     .flex_1()
@@ -979,11 +1019,7 @@ impl Root {
                                                     .rounded_full()
                                                     .border_2()
                                                     .border_color(color("--brand-500"))
-                                                    .bg(linear_gradient(
-                                                        135.,
-                                                        linear_color_stop(rgba(0x5865f244), 0.),
-                                                        linear_color_stop(rgba(0xeb459e44), 1.),
-                                                    ))
+                                                    .bg(color("--brand-500").opacity(0.24))
                                                     .flex()
                                                     .items_center()
                                                     .justify_center()
@@ -1076,9 +1112,13 @@ impl Root {
                                     "v1u/zq",
                                     &[("rewardName", Arg::Str(Cow::Borrowed(reward_name)))],
                                 );
-                                let tile_img = reward_asset_url
-                                    .as_deref()
-                                    .and_then(|u| self.images.get(u).cloned());
+                                let tile_img = reward_asset_url.as_deref().and_then(|u| {
+                                    let img = self.images.get(u).cloned();
+                                    if img.is_none() {
+                                        self.want_image(u.to_owned(), u.to_owned(), cx);
+                                    }
+                                    img
+                                });
                                 div()
                                     .id("quest-in-game-reward-panel")
                                     .flex_1()
@@ -1110,11 +1150,7 @@ impl Root {
                                                     .overflow_hidden()
                                                     .border_1()
                                                     .border_color(color("--border-subtle"))
-                                                    .bg(linear_gradient(
-                                                        135.,
-                                                        linear_color_stop(rgba(0x5865f244), 0.),
-                                                        linear_color_stop(rgba(0xeb459e33), 1.),
-                                                    ))
+                                                    .bg(color("--brand-500").opacity(0.24))
                                                     .flex()
                                                     .items_center()
                                                     .justify_center()

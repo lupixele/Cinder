@@ -1329,6 +1329,17 @@ impl Root {
 
 /// Circular progress ring badge shared by Quest Bar (`42px`) and Quest Home tiles (`76px`).
 pub(super) fn progress_badge(size: f32, pct_int: u64, completed: bool) -> AnyElement {
+    progress_badge_with_art(size, pct_int, completed, None, false)
+}
+
+/// Circular progress ring badge with optional reward art inside the ring for Quest Home cards.
+pub(super) fn progress_badge_with_art(
+    size: f32,
+    pct_int: u64,
+    completed: bool,
+    image: Option<std::sync::Arc<gpui::Image>>,
+    is_orbs: bool,
+) -> AnyElement {
     let ring_color = if completed {
         color("--status-positive")
     } else if pct_int > 0 {
@@ -1337,6 +1348,7 @@ pub(super) fn progress_badge(size: f32, pct_int: u64, completed: bool) -> AnyEle
         color("--border-strong")
     };
     let inner = (size - 6.).max(24.);
+    let has_art = image.is_some();
     div()
         .flex_none()
         .size(px(size))
@@ -1349,26 +1361,60 @@ pub(super) fn progress_badge(size: f32, pct_int: u64, completed: bool) -> AnyEle
         .justify_center()
         .child(
             div()
+                .relative()
                 .size(px(inner))
                 .rounded_full()
+                .overflow_hidden()
                 .bg(color("--background-surface-high"))
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(if completed {
-                    icon("checkbox_check", (size * 0.4).min(24.), "--status-positive")
+                .children(image.map(|im| {
+                    gpui::img(im)
+                        .size_full()
+                        .rounded_full()
+                        .object_fit(gpui::ObjectFit::Cover)
+                }))
+                .when(!has_art && is_orbs, |d| {
+                    d.child(icon("pm_orbs", (size * 0.44).min(30.), "--text-brand"))
+                })
+                .when(!has_art && !is_orbs, |d| {
+                    d.child(if completed {
+                        icon("checkbox_check", (size * 0.4).min(24.), "--status-positive")
+                            .into_any_element()
+                    } else if pct_int > 0 {
+                        text(
+                            if size >= 60. { 15. } else { 11. },
+                            if size >= 60. { 18. } else { 14. },
+                            700.,
+                            "--text-strong",
+                        )
+                        .child(format!("{pct_int}%"))
                         .into_any_element()
-                } else if pct_int > 0 {
-                    text(
-                        if size >= 60. { 15. } else { 11. },
-                        if size >= 60. { 18. } else { 14. },
-                        700.,
-                        "--text-strong",
+                    } else {
+                        icon("home_quests", (size * 0.42).min(24.), "--text-brand")
+                            .into_any_element()
+                    })
+                })
+                .when(has_art && !completed && pct_int > 0, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .bg(rgba(0x0000007a))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                text(
+                                    if size >= 60. { 14. } else { 11. },
+                                    if size >= 60. { 18. } else { 14. },
+                                    700.,
+                                    "--white",
+                                )
+                                .child(format!("{pct_int}%")),
+                            ),
                     )
-                    .child(format!("{pct_int}%"))
-                    .into_any_element()
-                } else {
-                    icon("home_quests", (size * 0.42).min(24.), "--text-brand").into_any_element()
                 }),
         )
         .into_any_element()
