@@ -44,6 +44,22 @@ pub fn home_path() -> &'static str {
         IconSet::Cinder => "branding/cinder/rail_home.svg",
     }
 }
+pub fn settings_icon_path() -> &'static str {
+    match selected() {
+        IconSet::Cinder => "branding/cinder/mark.svg",
+        _ => home_path(),
+    }
+}
+pub fn cinder_home_icon() -> Arc<Image> {
+    static ICON: std::sync::OnceLock<Arc<Image>> = std::sync::OnceLock::new();
+    ICON.get_or_init(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Svg,
+            include_bytes!("../assets/branding/cinder/rail_home.svg").to_vec(),
+        ))
+    })
+    .clone()
+}
 pub fn preview(set: IconSet) -> Arc<Image> {
     match set {
         IconSet::Gravecord => Arc::new(Image::from_bytes(
@@ -136,10 +152,10 @@ fn render_cinder_pixmap(size: u32) -> Option<resvg::tiny_skia::Pixmap> {
         .as_ref()?;
     let mut pixmap = tiny_skia::Pixmap::new(size, size)?;
     let svg_size = tree.size();
-    let transform = tiny_skia::Transform::from_scale(
-        size as f32 / svg_size.width(),
-        size as f32 / svg_size.height(),
-    );
+    let scale = (size as f32 / svg_size.width()).min(size as f32 / svg_size.height());
+    let dx = (size as f32 - svg_size.width() * scale) * 0.5;
+    let dy = (size as f32 - svg_size.height() * scale) * 0.5;
+    let transform = tiny_skia::Transform::from_scale(scale, scale).post_translate(dx, dy);
     resvg::render(tree, transform, &mut pixmap.as_mut());
     Some(pixmap)
 }

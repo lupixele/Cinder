@@ -392,16 +392,19 @@ impl Root {
                     .text_color(tint)
                     .into_any_element()
             }
+            None if crate::branding::selected() == crate::branding::IconSet::Cinder => {
+                img(crate::branding::cinder_home_icon())
+                    .size(px(40.))
+                    .rounded(px(12.))
+                    .flex_none()
+                    .into_any_element()
+            }
             None => svg()
-                .path(
-                    if crate::branding::selected() == crate::branding::IconSet::Cinder {
-                        crate::branding::home_path()
-                    } else if super::theme_layout().is_some() {
-                        "icons/home.svg"
-                    } else {
-                        crate::branding::home_path()
-                    },
-                )
+                .path(if super::theme_layout().is_some() {
+                    "icons/home.svg"
+                } else {
+                    crate::branding::home_path()
+                })
                 .size(px(24.))
                 .flex_none()
                 .text_color(

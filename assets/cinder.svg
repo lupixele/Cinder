@@ -1,18 +1,9 @@
-<svg width="720" height="720" viewBox="0 0 720 720" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g id="Logo / Ember Stone · Mirrored Orange on Charcoal">
-<rect width="720" height="720" rx="157.5" fill="#141414"/>
-<g transform="translate(360 360) scale(-1 1) translate(-360 -360)">
-<path id="Stone · ember orange · mirrored" d="M306.755 124.69L197.974 184.233L122.4 284.999L188.813 415.535L154.462 479.659L188.813 551.798L336.526 595.31L425.841 547.217L500.27 544.927L562.103 507.14L566.683 441.872L597.6 365.153L509.43 218.585L408.665 178.508L306.755 124.69Z" fill="url(#paint0_linear_0_4)"/>
-<path id="Charcoal inner details" d="M381.184 188.813L318.205 154.462L313.625 184.233L381.184 188.813ZM293.014 154.462L215.15 193.394L152.172 278.128L228.891 265.533L280.418 224.31L293.014 154.462ZM400.65 243.776L383.474 336.526L417.826 330.801L400.65 243.776ZM373.168 350.267L281.563 432.711L214.005 418.971L180.798 476.224L290.724 485.384L373.168 350.267Z" fill="#141414" stroke="black"/>
+<svg width="343" height="343" viewBox="-11 0 343 343" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Flame">
+<path id="Silhouette" d="M229 0L200 91L207 138L223 173L253 141L269 98L304 162L321 224L309 273L275 308L166 343L65 315L21 285L0 237L6 186L45 111L51 168L75 196L89 125L134 61L229 0Z" fill="#FF611A"/>
+<path id="Lit ember facet" d="M229 0L162 100L129 184L75 249V196L89 125L134 61L229 0Z" fill="#FF994C"/>
+<path id="Left shadow" d="M45 111L25 202L48 254L93 296L166 343L65 315L21 285L0 237L6 186L45 111Z" fill="#CC3F12"/>
+<path id="Right shadow" d="M269 98L286 190L260 248L197 295L166 343L275 308L309 273L321 224L304 162L269 98Z" fill="#E44C13"/>
+<path id="Inner flame" d="M166 343L116 277L134 236L182 172L166 245L199 218L194 268L166 343Z" fill="#FFD17D"/>
 </g>
-</g>
-<defs>
-<linearGradient id="paint0_linear_0_4" x1="77.9822" y1="517.106" x2="639.379" y2="198.247" gradientUnits="userSpaceOnUse">
-<stop stop-color="#FF611A"/>
-<stop offset="0.43" stop-color="#FF6C20"/>
-<stop offset="0.71" stop-color="#FF7725"/>
-<stop offset="0.715" stop-color="#FF9740"/>
-<stop offset="1" stop-color="#FFA854"/>
-</linearGradient>
-</defs>
 </svg>

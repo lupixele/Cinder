@@ -161,7 +161,7 @@ impl Entry {
 
     fn icon_path(&self) -> SharedString {
         if self.page == Page::Gravecord {
-            SharedString::from(crate::branding::home_path())
+            SharedString::from(crate::branding::settings_icon_path())
         } else {
             SharedString::from(format!("icons/settings_{}.svg", self.icon))
         }

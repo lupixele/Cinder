@@ -11,7 +11,7 @@
 use super::{ButtonKind, button, color, divider, mask_icon};
 use crate::ui::{Root, motion};
 use crate::updater::{self, Channel, State, Version};
-use gpui::{AnyElement, ClipboardItem, Context, FontWeight, SharedString, div, prelude::*, px, svg};
+use gpui::{AnyElement, ClipboardItem, Context, FontWeight, SharedString, div, img, prelude::*, px, svg};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -438,21 +438,35 @@ impl Root {
         let view = updater_view_for(&state, &status, UpdatePlatform::current());
         let subtitle = version_subtitle(&current, updater::tester_build(), crate::provenance::BUILD_DATE);
 
-        let app_icon = div()
-            .flex_none()
-            .size(px(52.))
-            .rounded(px(if crate::ui::theme_layout().is_some() { 0. } else { 12. }))
-            .bg(color("--background-brand"))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                svg()
-                    .path(crate::branding::home_path())
-                    .size(px(34.))
-                    .flex_none()
-                    .text_color(color("--white")),
-            );
+        let icon_radius = if crate::ui::theme_layout().is_some() { 0. } else { 12. };
+        let app_icon = if crate::branding::selected() == crate::branding::IconSet::Cinder {
+            div()
+                .flex_none()
+                .size(px(52.))
+                .rounded(px(icon_radius))
+                .overflow_hidden()
+                .child(
+                    img(crate::branding::cinder_home_icon())
+                        .size(px(52.))
+                        .rounded(px(icon_radius)),
+                )
+        } else {
+            div()
+                .flex_none()
+                .size(px(52.))
+                .rounded(px(icon_radius))
+                .bg(color("--background-brand"))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    svg()
+                        .path(crate::branding::home_path())
+                        .size(px(34.))
+                        .flex_none()
+                        .text_color(color("--white")),
+                )
+        };
 
         let btn_kind = if view.primary {
             ButtonKind::Primary
