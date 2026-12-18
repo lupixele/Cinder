@@ -598,10 +598,139 @@ pub(super) fn thumb_order(
     order
 }
 
+/// One detected running game passed into [`prepare_picker_sources`] so the Go Live picker matches official
+/// `fetchSources` + `e5` ordering (module 742527) and clearly distinguishes launchers from games.
+#[cfg(any(test, all(windows, not(feature = "capture"))))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct PickerGame {
+    pub pid: u32,
+    pub name: String,
+    pub is_launcher: bool,
+    pub window_handle: Option<u64>,
+}
+
+/// Appends `" (Launcher)"` to a launcher window's picker label when it is not already named as one.
+#[cfg(any(test, all(windows, not(feature = "capture"))))]
+fn launcher_label(name: &str) -> String {
+    if name.to_ascii_lowercase().contains("launcher") {
+        name.to_owned()
+    } else {
+        format!("{name} (Launcher)")
+    }
+}
+
+/// Merges missing detected non-launcher game windows into `sources`, distinguishes launcher windows from real game
+/// windows, and orders window cards like official `e5` (module 742527): visible game first, other running games next,
+/// ordinary windows next, and launchers below real games. Displays stay first in their original order.
+#[cfg(any(test, all(windows, not(feature = "capture"))))]
+pub(super) fn prepare_picker_sources(
+    sources: Vec<Source>,
+    window_pids: &HashMap<u64, u32>,
+    running_games: &[PickerGame],
+    visible_game_pid: Option<u32>,
+    mut fallback_source: impl FnMut(u64, &str) -> Option<Source>,
+) -> Vec<Source> {
+    let mut displays = Vec::new();
+    let mut windows = Vec::new();
+    for source in sources {
+        match source.id {
+            SourceId::Display(_) => displays.push(source),
+            SourceId::Window(_) => windows.push(source),
+        }
+    }
+
+    let mut effective_pids = window_pids.clone();
+    let mut present_hwnds: HashSet<u64> = windows
+        .iter()
+        .filter_map(|source| match source.id {
+            SourceId::Window(hwnd) => Some(hwnd),
+            SourceId::Display(_) => None,
+        })
+        .collect();
+
+    // Official `fetchSources` (`eA` in module 742527): ensure every running non-launcher game with a window handle
+    // appears in `windowSources` even when OS window enumeration omitted a minimized/hidden fullscreen window.
+    for game in running_games {
+        if game.is_launcher {
+            continue;
+        }
+        let Some(hwnd) = game.window_handle else {
+            continue;
+        };
+        effective_pids.entry(hwnd).or_insert(game.pid);
+        if present_hwnds.contains(&hwnd) {
+            continue;
+        }
+        if let Some(source) = fallback_source(hwnd, &game.name) {
+            present_hwnds.insert(hwnd);
+            windows.push(source);
+        }
+    }
+
+    let match_game = |hwnd: u64| -> Option<&PickerGame> {
+        let pid = effective_pids.get(&hwnd).copied();
+        running_games
+            .iter()
+            .find(|game| game.window_handle == Some(hwnd))
+            .or_else(|| pid.and_then(|pid| running_games.iter().find(|game| game.pid == pid)))
+    };
+
+    for source in &mut windows {
+        if let SourceId::Window(hwnd) = source.id
+            && let Some(game) = match_game(hwnd)
+            && game.is_launcher
+        {
+            source.name = launcher_label(&source.name);
+        }
+    }
+
+    windows.sort_by_key(|source| match source.id {
+        SourceId::Display(_) => 0u8,
+        SourceId::Window(hwnd) => match match_game(hwnd) {
+            Some(game) if !game.is_launcher && visible_game_pid == Some(game.pid) => 0,
+            Some(game) if !game.is_launcher => 1,
+            None => 2,
+            Some(_) => 3,
+        },
+    });
+
+    displays.extend(windows);
+    displays
+}
+
+/// Resolves a picked window against detected running games (`startStreamWithSource`, module 474834): when a picked
+/// window belongs to a detected game eligible for application following, returns its [`StreamDirector`] and the
+/// resolved target window (which redirects a launcher pick to the running game window when one exists).
+#[cfg(any(test, all(windows, not(feature = "capture"))))]
+pub(super) fn resolve_picked_window_share(
+    source_id: SourceId,
+    picked_pid: Option<u32>,
+    apps: &[dc_state::running_games::StreamApp],
+) -> Option<(
+    dc_state::running_games::StreamDirector,
+    dc_state::running_games::StreamApp,
+)> {
+    let SourceId::Window(hwnd) = source_id else {
+        return None;
+    };
+    let matched = apps
+        .iter()
+        .find(|app| app.window_handle == Some(hwnd))
+        .or_else(|| picked_pid.and_then(|pid| apps.iter().find(|app| app.pid == pid)))?;
+    if !dc_state::running_games::should_follow_game(matched.application_id.as_deref()) {
+        return None;
+    }
+    dc_state::running_games::StreamDirector::begin(apps, matched.pid)
+}
+
 /// The last listing, kept between opens so the picker paints at once: sources, thumbnails and icons.
 #[derive(Default)]
 struct Listing {
     sources: Vec<Source>,
+    #[cfg(all(windows, not(feature = "capture")))]
+    window_pids: HashMap<u64, u32>,
+    #[cfg(all(windows, not(feature = "capture")))]
+    stream_apps: Vec<dc_state::running_games::StreamApp>,
     thumbs: HashMap<SourceId, Arc<RenderImage>>,
     icons: HashMap<SourceId, Arc<RenderImage>>,
     devices: Vec<dc_media::camera::CameraDevice>,
@@ -609,6 +738,14 @@ struct Listing {
     audio_apps: Vec<AudioApp>,
     /// A first list arrived in this run of the client.
     fetched: bool,
+}
+
+struct ListedSources {
+    sources: Vec<Source>,
+    #[cfg(all(windows, not(feature = "capture")))]
+    window_pids: HashMap<u64, u32>,
+    #[cfg(all(windows, not(feature = "capture")))]
+    stream_apps: Vec<dc_state::running_games::StreamApp>,
 }
 
 thread_local! {
@@ -1369,20 +1506,83 @@ impl Root {
                 let known: HashSet<SourceId> =
                     LISTING.with(|listing| listing.borrow().icons.keys().copied().collect());
                 let known_audio = known_audio_icons();
-                let chosen = this
+                let (chosen, running_games, visible_game_pid) = this
                     .update(cx, |root, _| {
-                        root.go_live
+                        let chosen = root
+                            .go_live
                             .as_ref()
                             .map(|state| state.audio.apps.clone())
-                            .unwrap_or_default()
+                            .unwrap_or_default();
+                        let running = root.detect.store.running_games().to_vec();
+                        let visible = root
+                            .detect
+                            .store
+                            .visible_game()
+                            .filter(|game| !game.is_launcher)
+                            .and_then(|game| game.pid);
+                        (chosen, running, visible)
                     })
                     .unwrap_or_default();
                 let started = Instant::now();
-                let (sources, icons, devices, audio_apps) = cx
+                let (listed, icons, devices, audio_apps) = cx
                     .background_executor()
                     .spawn(async move {
-                        let sources = list_sources();
-                        let icons: Vec<(SourceId, Arc<RenderImage>)> = sources
+                        let raw_sources = list_sources();
+                        #[cfg(all(windows, not(feature = "capture")))]
+                        let listed = {
+                            let mut window_pids: HashMap<u64, u32> = raw_sources
+                                .iter()
+                                .filter_map(|source| match source.id {
+                                    SourceId::Window(hwnd) => {
+                                        dc_detect::window_pid(hwnd).map(|pid| (hwnd, pid))
+                                    }
+                                    SourceId::Display(_) => None,
+                                })
+                                .collect();
+                            let stream_apps: Vec<dc_state::running_games::StreamApp> =
+                                running_games
+                                    .iter()
+                                    .filter_map(|game| {
+                                        let hwnd = game.pid.and_then(dc_detect::main_window);
+                                        dc_state::running_games::StreamApp::from_game(game, hwnd)
+                                    })
+                                    .collect();
+                            let picker_games: Vec<PickerGame> = stream_apps
+                                .iter()
+                                .map(|app| PickerGame {
+                                    pid: app.pid,
+                                    name: app.name.clone(),
+                                    is_launcher: app.is_launcher,
+                                    window_handle: app.window_handle,
+                                })
+                                .collect();
+                            let sources = prepare_picker_sources(
+                                raw_sources,
+                                &window_pids,
+                                &picker_games,
+                                visible_game_pid,
+                                screen::window_source_fallback,
+                            );
+                            for app in &stream_apps {
+                                if let Some(hwnd) = app.window_handle {
+                                    window_pids.entry(hwnd).or_insert(app.pid);
+                                }
+                            }
+                            ListedSources {
+                                sources,
+                                window_pids,
+                                stream_apps,
+                            }
+                        };
+                        #[cfg(not(all(windows, not(feature = "capture"))))]
+                        let listed = {
+                            let _ = (&running_games, visible_game_pid);
+                            ListedSources {
+                                sources: raw_sources,
+                            }
+                        };
+                        let icons: Vec<(SourceId, Arc<RenderImage>)> = listed
+                            .sources
                             .iter()
                             .filter(|source| !known.contains(&source.id))
                             .filter_map(|source| {
@@ -1390,7 +1590,7 @@ impl Root {
                             })
                             .collect();
                         (
-                            sources,
+                            listed,
                             icons,
                             list_devices(),
                             list_audio_apps(known_audio, chosen),
@@ -1399,12 +1599,12 @@ impl Root {
                     .await;
                 debug!(
                     "go live: round {round}: {} sources listed in {} ms, {} ms after the picker opened",
-                    sources.len(),
+                    listed.sources.len(),
                     started.elapsed().as_millis(),
                     opened.elapsed().as_millis()
                 );
                 let Ok(Some(tab)) = this.update(cx, |root, cx| {
-                    root.go_live_listed(generation, sources, icons, devices, audio_apps, cx)
+                    root.go_live_listed(generation, listed, icons, devices, audio_apps, cx)
                 }) else {
                     return;
                 };
@@ -1455,7 +1655,7 @@ impl Root {
     fn go_live_listed(
         &mut self,
         generation: u64,
-        sources: Vec<Source>,
+        listed: ListedSources,
         icons: Vec<(SourceId, Arc<RenderImage>)>,
         devices: Vec<dc_media::camera::CameraDevice>,
         audio_apps: Vec<AudioApp>,
@@ -1480,7 +1680,7 @@ impl Root {
         LISTING.with(|listing| {
             let mut listing = listing.borrow_mut();
             replace_audio_apps(&mut listing, audio_apps, cx);
-            let present: HashSet<SourceId> = sources.iter().map(|source| source.id).collect();
+            let present: HashSet<SourceId> = listed.sources.iter().map(|source| source.id).collect();
             listing.thumbs.retain(|id, image| {
                 let keep = present.contains(id);
                 if !keep {
@@ -1500,7 +1700,12 @@ impl Root {
                     dropped.push(old);
                 }
             }
-            listing.sources = sources;
+            listing.sources = listed.sources;
+            #[cfg(all(windows, not(feature = "capture")))]
+            {
+                listing.window_pids = listed.window_pids;
+                listing.stream_apps = listed.stream_apps;
+            }
             listing.devices = devices;
             listing.fetched = true;
         });
@@ -1579,6 +1784,52 @@ impl Root {
         let Some(state) = &self.go_live else {
             return;
         };
+        #[cfg(all(windows, not(feature = "capture")))]
+        let (source, name, director) = {
+            let mut source = source;
+            let mut name = name;
+            let mut director = None;
+            if let SourceId::Window(hwnd) = source.id {
+                let (stream_apps, listed_target) = LISTING.with(|listing| {
+                    let listing = listing.borrow();
+                    let picked_pid = listing.window_pids.get(&hwnd).copied();
+                    let resolved =
+                        resolve_picked_window_share(source.id, picked_pid, &listing.stream_apps);
+                    let target_source = resolved.as_ref().and_then(|(_, target)| {
+                        let target_hwnd = target.window_handle?;
+                        listing
+                            .sources
+                            .iter()
+                            .find(|candidate| candidate.id == SourceId::Window(target_hwnd))
+                            .cloned()
+                    });
+                    (resolved, target_source)
+                });
+                if let Some((next_director, target)) = stream_apps {
+                    if let Some(target_hwnd) = target.window_handle
+                        && target_hwnd != hwnd
+                        && let Some(resolved_source) = listed_target
+                            .or_else(|| screen::window_source_fallback(target_hwnd, &target.name))
+                    {
+                        tracing::info!(
+                            picked_hwnd = hwnd,
+                            target_hwnd,
+                            target_pid = target.pid,
+                            exe = %target.exe_name,
+                            "go live: redirected launcher pick to running game window"
+                        );
+                        source = resolved_source;
+                        if !target.name.is_empty() {
+                            name = target.name;
+                        }
+                    }
+                    director = Some(next_director);
+                }
+            }
+            (source, name, director)
+        };
+        #[cfg(not(all(windows, not(feature = "capture"))))]
+        let director = None;
         let id = source.id;
         screen::set_audio_selection(state.audio.clone());
         let account = self.stream_account();
@@ -1597,12 +1848,15 @@ impl Root {
             ..prefs
         }
         .save();
-        let icon = LISTING.with(|listing| listing.borrow().icons.get(&id).cloned());
+        let icon = LISTING
+            .with(|listing| listing.borrow().icons.get(&id).cloned())
+            .or_else(|| source.icon.as_ref().and_then(render_image));
         // Keep the accepted portal stream alive through the modal closing
         // and every quality change. Failed starts release it with Started.
         #[cfg(target_os = "linux")]
         let pick = screen::claim_pick(id);
         self.close_go_live(cx);
+        self.video.stream_director = director;
         // Change Stream: switches the running stream's capture source in place when connected.
         let focus = self.vv.focus.tile;
         self.stream_restart(
@@ -2361,6 +2615,7 @@ impl Root {
                                 this.child(
                                     gpui::img(image)
                                         .size_full()
+                                        .rounded(px(8.))
                                         .object_fit(gpui::ObjectFit::Contain),
                                 )
                             })
@@ -4378,5 +4633,117 @@ mod tests {
                 "send off {count}"
             );
         }
+    }
+
+    #[test]
+    fn picker_keeps_minimized_fullscreen_game_distinguishes_launcher_and_orders_game_first() {
+        let browser = Source {
+            id: SourceId::Window(0x100),
+            name: "Browser".to_owned(),
+            width: 1280,
+            height: 720,
+            refresh_hz: 60,
+            icon: None,
+        };
+        let launcher = Source {
+            id: SourceId::Window(0x30392),
+            name: "League of Legends".to_owned(),
+            width: 1600,
+            height: 900,
+            refresh_hz: 60,
+            icon: None,
+        };
+        let display = Source {
+            id: SourceId::Display(1),
+            name: "Screen 1".to_owned(),
+            width: 2560,
+            height: 1440,
+            refresh_hz: 144,
+            icon: None,
+        };
+        // OS enumeration returned display, browser, and minimized launcher — omitting the Alt-Tabbed fullscreen game.
+        let os_sources = vec![display, browser, launcher];
+        let window_pids = HashMap::from([(0x100, 1111), (0x30392, 7892)]);
+        let running_games = vec![
+            PickerGame {
+                pid: 6328,
+                name: "League of Legends".to_owned(),
+                is_launcher: false,
+                window_handle: Some(0x220578),
+            },
+            PickerGame {
+                pid: 7892,
+                name: "League of Legends".to_owned(),
+                is_launcher: true,
+                window_handle: Some(0x30392),
+            },
+        ];
+        let prepared = prepare_picker_sources(
+            os_sources,
+            &window_pids,
+            &running_games,
+            Some(6328),
+            |hwnd, name| {
+                Some(Source {
+                    id: SourceId::Window(hwnd),
+                    name: name.to_owned(),
+                    width: 1920,
+                    height: 1080,
+                    refresh_hz: 60,
+                    icon: None,
+                })
+            },
+        );
+        let summary: Vec<(SourceId, String)> =
+            prepared.into_iter().map(|s| (s.id, s.name)).collect();
+        assert_eq!(
+            summary,
+            vec![
+                (SourceId::Display(1), "Screen 1".to_owned()),
+                (SourceId::Window(0x220578), "League of Legends".to_owned()),
+                (SourceId::Window(0x100), "Browser".to_owned()),
+                (
+                    SourceId::Window(0x30392),
+                    "League of Legends (Launcher)".to_owned()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn picking_launcher_in_picker_redirects_to_running_game_window() {
+        use dc_state::running_games::{LEAGUE_OF_LEGENDS_APP_ID, StreamApp};
+        let apps = vec![
+            StreamApp {
+                application_id: Some(LEAGUE_OF_LEGENDS_APP_ID.to_owned()),
+                name: "League of Legends".to_owned(),
+                pid: 7892,
+                pid_path: vec![500, 7892],
+                window_handle: Some(0x30392),
+                exe_name: "leagueclientux.exe".to_owned(),
+                is_launcher: true,
+            },
+            StreamApp {
+                application_id: Some(LEAGUE_OF_LEGENDS_APP_ID.to_owned()),
+                name: "League of Legends".to_owned(),
+                pid: 6328,
+                pid_path: vec![500, 6328],
+                window_handle: Some(0x220578),
+                exe_name: "league of legends.exe".to_owned(),
+                is_launcher: false,
+            },
+        ];
+        // Picking the launcher window redirects immediately to the game window.
+        let (director, target) =
+            resolve_picked_window_share(SourceId::Window(0x30392), Some(7892), &apps)
+                .expect("should resolve League share");
+        assert_eq!(target.pid, 6328);
+        assert_eq!(target.window_handle, Some(0x220578));
+        assert_eq!(director.current().pid, 6328);
+
+        // Picking an ordinary non-game window does not engage game following.
+        assert!(resolve_picked_window_share(SourceId::Window(0x9999), Some(1111), &apps).is_none());
+        // Picking a display does not engage game following.
+        assert!(resolve_picked_window_share(SourceId::Display(1), None, &apps).is_none());
     }
 }

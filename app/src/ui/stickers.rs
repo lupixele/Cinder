@@ -952,7 +952,7 @@ impl Root {
             .line_height(px(12.))
             .text_color(color("--text-default"))
             .map(|this| match picture {
-                Some(picture) => this.child(img(picture).size(px(size))),
+                Some(picture) => this.child(img(picture).size(px(size)).rounded(px(radius))),
                 None => this.child(acronym),
             })
             .into_any_element()
@@ -1705,7 +1705,14 @@ impl Root {
                                 .text_color(color("--input-text-default")),
                         ),
                 )
-                .child(div().flex_1().min_w(px(0.)).pr(px(12.)).child(search)),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .overflow_hidden()
+                        .pr(px(12.))
+                        .child(search),
+                ),
         );
         // Keep the search editor mounted through the first fetch. Replacing
         // the field with the spinner left Enter targeting the chat draft.

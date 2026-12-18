@@ -666,11 +666,29 @@ impl Root {
     /// composer invisibly.
     fn prune_unrenderable_modals(&mut self) {
         self.drop_unseen_call_popups();
-        if self.vv.invite_suggestions_open
-            && self.call.is_none()
-            && self.guild.zip(self.channel).is_none()
-        {
-            self.vv.invite_suggestions_open = false;
+        if self.vv.invite_suggestions.open {
+            #[cfg(feature = "capture")]
+            let script_open = self.vv.invite_suggestions.script_open;
+            #[cfg(not(feature = "capture"))]
+            let script_open = false;
+            let row_visible = !self.vv.fullscreen
+                && self.call.as_ref().is_some_and(|call| {
+                    call.connected
+                        && call.guild != 0
+                        && self.guild == Some(call.guild)
+                        && !self.vv.invite_suggestions.dismissed
+                        && !self.names_hidden(call.channel)
+                });
+            let script_valid = script_open && self.guild.zip(self.channel).is_some();
+            if !row_visible && !script_valid {
+                self.vv.invite_suggestions.open = false;
+                self.vv.invite_suggestions.row_hovered = false;
+                self.vv.invite_suggestions.popover_hovered = false;
+                self.vv.invite_suggestions.force_open = false;
+                self.vv.invite_suggestions.hovered_user = None;
+                self.vv.invite_suggestions.close_gen =
+                    self.vv.invite_suggestions.close_gen.wrapping_add(1);
+            }
         }
         if self.thread_modal && self.current_guild().is_none() {
             self.thread_modal = false;
@@ -829,7 +847,13 @@ impl Root {
         }
         let anchor_before = self.keys.anchor.clone();
         let restore = self.keys.stack.observe(layers, &anchor_before);
-        let mut target = restore;
+        // A click outside a non-trapping popout (`clickTrap: false`) can close the layer and focus an input field in
+        // the same press; keep the newly focused field instead of snapping focus back to the popout's trigger.
+        let clicked_field = matches!(
+            self.anchor_now(window, cx),
+            Anchor::Other(ref handle) if is_field(handle) && Anchor::Other(handle.clone()) != anchor_before
+        );
+        let mut target = if clicked_field { None } else { restore };
         if (composer_returns(before, now) && self.composer_reachable())
             || pending_composer_takes_focus(
                 pending_composer,
@@ -914,7 +938,6 @@ impl Root {
             return;
         }
         self.vv.soundboard_nux_preview = false;
-        self.vv.invite_suggestions_open = false;
         if !self.call_popped_out() {
             self.vv.menu = None;
         }
@@ -1027,7 +1050,7 @@ impl Root {
     /// Ends the inline edit without saving and gives the composer focus (Escape in the edit box, module 91624 and
     /// `endEditMessage`).
     pub(in crate::ui) fn end_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.editing = None;
+        self.clear_editing();
         self.focus_composer(window, cx);
         cx.notify();
     }
@@ -2328,7 +2351,7 @@ mod root_tests {
         cx.write_to_clipboard(ClipboardItem::new_string(copied.to_owned()));
         cx.simulate_keystrokes("ctrl-v");
         assert!(composer_focused(&root, cx), "{}", state(&root, cx));
-        assert_eq!(composer_text(&root, cx), copied);
+        assert_eq!(composer_text(&root, cx), copied.replace("\r\n", "\n"));
         cx.simulate_keystrokes("enter");
         (sent(&mut queue), composer_text(&root, cx))
     }
@@ -2339,14 +2362,10 @@ mod root_tests {
         assert_eq!(left, "");
     }
 
-    /// Text copied on Windows ends its lines with CR LF.
+    /// Text copied on Windows ends its lines with CR LF; the message box keeps LF (`insertText` of module 68059).
     fn enter_sends_pasted_lines_in(cx: &mut gpui::TestAppContext) {
         let (sent, left) = paste_then_enter("first line\r\nsecond line", cx);
-        let lines: Vec<(u64, Vec<&str>)> = sent
-            .iter()
-            .map(|(channel, content)| (*channel, content.lines().collect()))
-            .collect();
-        assert_eq!(lines, vec![(DM, vec!["first line", "second line"])]);
+        assert_eq!(sent, vec![(DM, "first line\nsecond line".to_owned())]);
         assert_eq!(left, "");
     }
 
@@ -2972,6 +2991,135 @@ mod root_tests {
             editor.submit(cx);
         });
         cx.run_until_parked();
+    }
+
+    #[test]
+    fn a_message_tip_survives_repeated_reports_and_closes_once_the_pointer_left() {
+        use crate::ui::{emoji_popout::Kind, message_tips::emoji_tip};
+        use gpui::{Bounds, point, px, size};
+        with_window(|cx| {
+            let (root, _queue, cx) = root(cx);
+            let anchor = Bounds::new(point(px(10.), px(10.)), size(px(20.), px(20.)));
+            let (on, off) = (point(px(15.), px(15.)), point(px(90.), px(90.)));
+            root.update_in(cx, |root, window, cx| {
+                let window = window.window_handle().window_id();
+                let over = || Some((2, emoji_tip(Kind::Standard("\u{1f602}".into())), anchor));
+                root.message_tip("message-piece-5-1".into(), window, over(), on, cx);
+                let waiting = root.tip_pending.clone().unwrap();
+                root.message_tip("message-piece-5-1".into(), window, over(), on, cx);
+                root.message_tip("message-piece-5-1".into(), window, None, on, cx);
+                assert!(std::rc::Rc::ptr_eq(
+                    &waiting,
+                    root.tip_pending.as_ref().unwrap()
+                ));
+                root.message_tip("message-piece-5-12".into(), window, None, off, cx);
+                assert!(root.tip_pending.is_some());
+                root.message_tip("message-piece-5-1".into(), window, None, off, cx);
+                assert!(root.tip_pending.is_none());
+            });
+        });
+    }
+
+    #[test]
+    fn spotify_invite_from_dm_menu_uses_the_host_session_and_reports_failure() {
+        with_window(|cx| {
+            let (root, mut queue, cx) = root(cx);
+            root.update_in(cx, |root, window, cx| {
+                root.select(GUILD, Some(CHAT));
+                root.stores.session_id = Some("local".into());
+                root.stores.presence.set_own(
+                    "online",
+                    vec![json!({
+                        "type":2, "flags":16, "name":"Spotify", "party":{"id":"spotify:1"}
+                    })],
+                );
+                root.open_context_menu(
+                    crate::ui::context_menu::Target::Dm(DM),
+                    Default::default(),
+                    cx,
+                );
+                let result = root.script_context_run(dc_intl::t("5vvGpV"), window, cx);
+                assert!(result.starts_with("ran "), "{result}");
+            });
+            let (key, body) = take_listen_invite(&mut queue, DM).unwrap();
+            assert_eq!(
+                body["activity"],
+                json!({
+                    "type":3, "session_id":"local", "party_id":"spotify:1"
+                })
+            );
+            root.update(cx, |root, cx| {
+                root.update(
+                    crate::net::Update::Fetched {
+                        key,
+                        body: json!({"ok":false,"status":400}),
+                    },
+                    cx,
+                );
+                assert_eq!(
+                    root.app_toast.as_ref().unwrap().message,
+                    dc_intl::t("jo5Vbl")
+                );
+                assert_eq!(root.channel, Some(CHAT));
+            });
+        });
+    }
+
+    fn take_listen_invite(
+        queue: &mut RequestQueue,
+        channel: u64,
+    ) -> Option<(String, serde_json::Value)> {
+        while let Some(request) = queue.try_recv() {
+            if let Request::Rest {
+                key,
+                method,
+                route,
+                body: Some(body),
+            } = request
+                && body.get("activity").is_some()
+            {
+                assert_eq!(method, reqwest::Method::POST);
+                assert_eq!(route, format!("/channels/{channel}/messages"));
+                return Some((key.unwrap(), body));
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn spotify_invite_waits_for_the_matching_dm_and_sends_once() {
+        with_window(|cx| {
+            let (root, mut queue, cx) = root(cx);
+            root.update(cx, |root, cx| {
+                root.stores.session_id = Some("local".into());
+                root.send_listen_invite(21, Some("remote".into()), Some("spotify:1".into()), cx);
+                root.send_listen_invite(22, Some("remote".into()), Some("spotify:1".into()), cx);
+                root.select_home(Some(DM));
+            });
+            let first = pending_dm_request(&mut queue, 21);
+            let second = pending_dm_request(&mut queue, 22);
+            dm_response(&root, cx, second, 523, 23);
+            assert!(take_listen_invite(&mut queue, 523).is_none());
+            dm_response(&root, cx, first.clone(), 521, 21);
+            dm_response(&root, cx, first, 521, 21);
+            let (key, body) = take_listen_invite(&mut queue, 521).unwrap();
+            assert_eq!(body["activity"]["session_id"], "remote");
+            assert!(take_listen_invite(&mut queue, 521).is_none());
+            root.update(cx, |root, cx| {
+                root.update(
+                    crate::net::Update::Fetched {
+                        key,
+                        body: json!({"ok":true,"status":200}),
+                    },
+                    cx,
+                );
+                assert_eq!(
+                    root.app_toast.as_ref().unwrap().message,
+                    dc_intl::t("PuLLzP")
+                );
+                assert_eq!(root.channel, Some(DM));
+            });
+        });
     }
 
     #[test]

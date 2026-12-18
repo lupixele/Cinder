@@ -1764,7 +1764,9 @@ impl Root {
     /// The focused window handles push to talk even when the global hook is unavailable.
     #[cfg(windows)]
     pub(super) fn active_ptt_shortcut(&self) -> Option<&[[u32; 3]]> {
-        ((self.call.as_ref().is_some_and(|call| call.connected) || self.voice.mic_test.is_some())
+        ((self.call.as_ref().is_some_and(|call| call.connected)
+            || self.voice.mic_test.is_some()
+            || self.clips_mic_active())
             && self.kb_push_to_talk())
         .then_some(self.voice.stored.shortcut.as_slice())
     }
@@ -1938,7 +1940,8 @@ impl Root {
         let wanted = !storage::is_capture_run()
             && !self.voice.recording
             && (self.call.as_ref().is_some_and(|call| call.connected)
-                || self.voice.mic_test.is_some())
+                || self.voice.mic_test.is_some()
+                || self.clips_mic_active())
             && stored.effective().push_to_talk
             && !stored.shortcut.is_empty();
         if !wanted {

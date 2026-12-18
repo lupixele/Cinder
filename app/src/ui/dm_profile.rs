@@ -1364,7 +1364,9 @@ impl Root {
                             .justify_center()
                             .text_size(px(12.))
                             .text_color(strong)
-                            .when_some(picture, |d, pic| d.child(img(pic).size(px(32.))))
+                            .when_some(picture, |d, pic| {
+                                d.child(img(pic).size(px(32.)).rounded(px(10.)))
+                            })
                             .when(self.images.get(&format!("guild:{gid}")).is_none(), |d| {
                                 d.child(
                                     name.chars()

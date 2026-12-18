@@ -165,10 +165,14 @@ pub const SEARCH_BLOCK_OFFSET: u32 = 0x2000_0000;
 pub const FILE_PREVIEW_BLOCK_OFFSET: u32 = 0x3000_0000;
 /// The lines of a text attachment in the whole-file dialog: `(attachment id, FILE_VIEWER_BLOCK_OFFSET + line)`.
 pub const FILE_VIEWER_BLOCK_OFFSET: u32 = 0x3800_0000;
+/// The command text in the executed-command popout: `(message id, COMMAND_POPOUT_BLOCK_OFFSET)`.
+pub const COMMAND_POPOUT_BLOCK_OFFSET: u32 = 0x4000_0000;
 /// The surface of [`FILE_PREVIEW_BLOCK_OFFSET`] lines.
 pub const FILE_PREVIEW_SCOPE: u8 = 3;
 /// The surface of [`FILE_VIEWER_BLOCK_OFFSET`] lines.
 pub const FILE_VIEWER_SCOPE: u8 = 4;
+/// The surface of [`COMMAND_POPOUT_BLOCK_OFFSET`].
+pub const COMMAND_POPOUT_SCOPE: u8 = 5;
 const CARD_BLOCK_SHIFT: u32 = 14;
 const MAX_SCOPED_CARD: usize = 16_383;
 
@@ -187,8 +191,10 @@ pub fn block_scope(block: u32) -> u8 {
         2
     } else if (FILE_PREVIEW_BLOCK_OFFSET..FILE_VIEWER_BLOCK_OFFSET).contains(&block) {
         FILE_PREVIEW_SCOPE
-    } else if (FILE_VIEWER_BLOCK_OFFSET..COMPACT_TIMESTAMP_BLOCK).contains(&block) {
+    } else if (FILE_VIEWER_BLOCK_OFFSET..COMMAND_POPOUT_BLOCK_OFFSET).contains(&block) {
         FILE_VIEWER_SCOPE
+    } else if (COMMAND_POPOUT_BLOCK_OFFSET..COMPACT_TIMESTAMP_BLOCK).contains(&block) {
+        COMMAND_POPOUT_SCOPE
     } else {
         0
     }
@@ -198,13 +204,19 @@ pub fn block_scope(block: u32) -> u8 {
 fn same_document(anchor: (u64, u32), key: (u64, u32)) -> bool {
     let scope = block_scope(anchor.1);
     block_scope(key.1) == scope
-        && (!matches!(scope, FILE_PREVIEW_SCOPE | FILE_VIEWER_SCOPE) || anchor.0 == key.0)
+        && (!matches!(
+            scope,
+            FILE_PREVIEW_SCOPE | FILE_VIEWER_SCOPE | COMMAND_POPOUT_SCOPE
+        ) || anchor.0 == key.0)
 }
 
 fn document_key((message, block): (u64, u32)) -> (u8, u64, u64) {
     let scope = block_scope(block);
     // Every text file numbers its lines from the same base, so a file's lines sort together, file by file.
-    if matches!(scope, FILE_PREVIEW_SCOPE | FILE_VIEWER_SCOPE) {
+    if matches!(
+        scope,
+        FILE_PREVIEW_SCOPE | FILE_VIEWER_SCOPE | COMMAND_POPOUT_SCOPE
+    ) {
         return (scope, message, u64::from(block));
     }
     if scope != 0 {
@@ -1669,6 +1681,9 @@ type PieceClickAt = Rc<dyn Fn(usize, Bounds<Pixels>, &mut Window, &mut App)>;
 /// Called when the pointer moves onto another piece (with where it is drawn) or leaves them all.
 type PieceHover = Rc<dyn Fn(Option<(usize, Bounds<Pixels>)>, &mut Window, &mut App)>;
 
+/// What `PieceHover` was last told: the piece and the fragment of it, or that the pointer is on none.
+type Reported = Option<(usize, usize)>;
+
 pub struct Inline {
     pieces: Rc<Vec<Piece>>,
     line_height: Pixels,
@@ -1834,7 +1849,8 @@ impl Inline {
         self
     }
 
-    /// Reports the piece under the pointer when it changes, with its bounds (for tooltips on pieces).
+    /// Reports the piece under the pointer when it changes, with its bounds (for tooltips on pieces), and again on
+    /// the first move after a repaint.
     pub fn on_piece_hover(
         mut self,
         handler: impl Fn(Option<(usize, Bounds<Pixels>)>, &mut Window, &mut App) + 'static,
@@ -1895,6 +1911,12 @@ impl Inline {
             highlight,
         });
         self.fill_width = true;
+        self
+    }
+
+    /// Shrinks the laid-out width to the measured text instead of filling the available width.
+    pub fn shrink_width(mut self) -> Self {
+        self.fill_width = false;
         self
     }
 
@@ -2007,7 +2029,9 @@ impl Inline {
         if let Some(handler) = self.on_piece_hover.clone() {
             let laid = self.laid.clone();
             let line_height = self.line_height;
-            let last: Rc<RefCell<Option<(usize, usize)>>> = Rc::default();
+            // Painting starts over without knowing what the last report was, so the first move after it always
+            // reports: a pointer that leaves right after a repaint is still seen leaving.
+            let last: Cell<Option<Reported>> = Cell::default();
             let hitbox = hitbox.clone();
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                 if phase != DispatchPhase::Bubble {
@@ -2020,10 +2044,9 @@ impl Inline {
                     None
                 };
                 let now = over.map(|(piece, fragment, _)| (piece, fragment));
-                if *last.borrow() == now {
+                if last.replace(Some(now)) == Some(now) {
                     return;
                 }
-                *last.borrow_mut() = now;
                 handler(
                     over.map(|(piece, _, rect)| {
                         (piece, Bounds::new(bounds.origin + rect.origin, rect.size))

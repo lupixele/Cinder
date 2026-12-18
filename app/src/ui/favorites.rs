@@ -442,6 +442,7 @@ impl Root {
                                             .absolute()
                                             .inset_0()
                                             .size_full()
+                                            .rounded_t(px(11.))
                                             .object_fit(gpui::ObjectFit::Fill),
                                     )
                                     .child(

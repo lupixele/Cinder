@@ -257,13 +257,10 @@ impl Root {
                         })
                     }),
             );
-        let left = px(if unrounded {
-            if back { 12. } else { 40. }
-        } else if back {
-            9.
-        } else {
-            37.
-        });
+        // `.backForwardButtons_nS9Yqn` (`599618.css`): `min-width: var(--custom-guild-list-width)` with two 26px
+        // arrows and a 2px gap centred inside it.
+        let left_base = (self.rail_width() - 54.) / 2. + if unrounded { 3. } else { 0. };
+        let left = px(if back { left_base } else { left_base + 28. });
         let top = px(if unrounded { 9. } else { 4. });
         if enabled {
             let tip = Tip::shortcut(

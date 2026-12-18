@@ -91,7 +91,7 @@ fn is_stream(activity: &serde_json::Value) -> bool {
     super::platform_presence::stream_url(activity).is_some()
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Status {
     Online,
     Mobile,
@@ -162,6 +162,18 @@ impl Status {
             Self::Mobile => "mobile",
             Self::Typing => "typing",
             _ => "square",
+        }
+    }
+    fn shape_tag(self) -> &'static str {
+        match self {
+            Self::Online => "online",
+            Self::Mobile => "mobile",
+            Self::Idle => "idle",
+            Self::Dnd => "dnd",
+            Self::Offline => "offline",
+            Self::Typing => "typing",
+            Self::Hidden => "hidden",
+            Self::Streaming => "streaming",
         }
     }
 }
@@ -1225,6 +1237,86 @@ impl Root {
         .parity("full-profile-avatar")
     }
 
+    /// 86.4px avatar decoration overlay centered over a 72px placeholder avatar in the profile editor's
+    /// Decoration tile (`999618` `L`, `Size::PanelTile`), animating only on hover.
+    pub(super) fn panel_tile_decoration_overlay(
+        &self,
+        decoration: &AvatarDecoration,
+        hovered: bool,
+        tile_key: String,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let g = Size::PanelTile.geometry();
+        let scale = self.ui_scale.get();
+        let cdn_side = super::cdn::side_for(g.art, scale);
+        let static_deco = self.decoration_static_image(decoration, cdn_side, cx);
+        let visible =
+            super::motion::window_visible() && !super::voice_video::is_fake_unfocused();
+        let want_anim = should_animate_decoration(
+            super::motion::window_active(),
+            visible,
+            hovered,
+            super::motion::reduced(),
+            true,
+            super::plugin_hooks::always_animate(super::plugin_hooks::AnimatePart::Icons),
+        );
+        let anim_deco = if want_anim {
+            self.decoration_animated_image(decoration, cdn_side, true, cx)
+        } else {
+            None
+        };
+        let pixels = (g.art * scale).ceil() as u32;
+        let anim_ready = anim_deco.as_ref().is_some_and(|img| {
+            self.gif_tiles
+                .borrow()
+                .has_frame_for(&tile_key, img, (pixels, pixels), true)
+        });
+        let anim_layer = if want_anim
+            && let Some(anim_img) = anim_deco
+        {
+            Some(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .opacity(if anim_ready { 1. } else { 0.004 })
+                    .child(self.media_tile_weak(
+                        &tile_key,
+                        anim_img,
+                        gif_tiles::TileLook {
+                            pixels: (pixels, pixels),
+                            radius: 0.,
+                            cover: true,
+                            post: None,
+                            wanted: true,
+                        },
+                    )),
+            )
+        } else {
+            None
+        };
+        let static_layer = (!anim_ready).then_some(static_deco).flatten().map(|image| {
+            gpui::img(image)
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .object_fit(gpui::ObjectFit::Contain)
+        });
+        if static_layer.is_none() && anim_layer.is_none() {
+            return None;
+        }
+        Some(
+            div()
+                .absolute()
+                .left(px(-g.inset))
+                .top(px(-g.inset))
+                .size(px(g.art))
+                .children(static_layer)
+                .children(anim_layer)
+                .into_any_element(),
+        )
+    }
+
     /// Cozy chat avatar decoration overlay (`48px` centered over a `40px` avatar, module 549587 `eX`), playing while
     /// the message group is hovered or `AlwaysAnimate::Icons` is enabled.
     pub(super) fn chat_avatar_decoration(
@@ -1339,7 +1431,28 @@ impl Root {
         hover_group: Option<&'static str>,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        self.decorated_avatar_gated(user, opts, hover_group, None, cx)
+        self.decorated_avatar_gated(
+            user,
+            opts,
+            hover_group.map(|group| (group, false)),
+            None,
+            cx,
+        )
+    }
+
+    /// Avatar with a masked `--opacity-black-40` hover veil (`97808` `imageClassName` inside the avatar SVG mask,
+    /// `329801` `.overlay_WRLIGC:after` / `884362` `.editOverlay_2IR9L0:after` / `531835` `.overlay_zNeEEq:after`)
+    /// composited strictly below the decoration and status indicator (respecting all status cutouts). When `forced`
+    /// is true (e.g. `.menuOpen_2IR9L0`), the veil stays visible without pointer hover.
+    pub(super) fn decorated_avatar_with_veil(
+        &self,
+        user: &User,
+        opts: AvatarOptions<'_>,
+        hover_group: &'static str,
+        forced: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        self.decorated_avatar_gated(user, opts, Some((hover_group, forced)), None, cx)
     }
 
     /// The avatar and decoration of a call tile (module 83982): the moving avatar plays while `plays` holds
@@ -1359,7 +1472,7 @@ impl Root {
         &self,
         user: &User,
         opts: AvatarOptions<'_>,
-        hover_group: Option<&'static str>,
+        hover_veil: Option<(&'static str, bool)>,
         plays: Option<bool>,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
@@ -1566,7 +1679,7 @@ impl Root {
                 let key = format!(
                     "{key}:{}:{}:{}:{baked_sku}:{}:{ring_tag}:{}",
                     geometry.base as u32,
-                    status.cutout_tag(),
+                    status.shape_tag(),
                     base_decoration.is_some(),
                     u32::from_be_bytes(tint),
                     u8::from(hover_dim)
@@ -1574,62 +1687,66 @@ impl Root {
                 self.gif_art_pixels(&key, image, (side, side), 0., Some(post), cx)
             })
         };
-        let animation = make_animation(false);
+        let base_dim = hover_veil.is_some_and(|(_, forced)| forced);
+        let animation = make_animation(base_dim);
         let size = opts.size;
-        let hover_layer = hover_group.map(|group| {
-            let content = if live.is_some() {
-                div()
-                    .size_full()
-                    .children(make_animation(true))
-                    .into_any_element()
-            } else {
-                let cache = cache.clone();
-                let avatar = avatar.clone();
-                let base_decoration = base_decoration.clone();
-                canvas(
-                    |bounds, _, _| bounds,
-                    move |bounds, _, window, cx| {
-                        let visible = bounds.intersect(&window.content_mask().bounds);
-                        if visible.size.width <= px(0.) || visible.size.height <= px(0.) {
-                            return;
-                        }
-                        let Some(avatar) = &avatar else {
-                            return;
-                        };
-                        let paint_grid = geometry.canvas_grid(window.scale_factor());
-                        let spec = Spec::from_grid(size, paint_grid, status, tint, speaking_ring);
-                        if let Some((image, retired)) = cache.borrow_mut().frame(
-                            user_id,
-                            scope,
-                            avatar,
-                            base_decoration.as_deref(),
-                            spec,
-                            true,
-                        ) {
-                            if let Some(retired) = retired {
-                                cx.drop_image(retired, Some(window));
+        let hover_layer = hover_veil.and_then(|(group, forced)| {
+            (!forced).then(|| {
+                let content = if live.is_some() {
+                    div()
+                        .size_full()
+                        .children(make_animation(true))
+                        .into_any_element()
+                } else {
+                    let cache = cache.clone();
+                    let avatar = avatar.clone();
+                    let base_decoration = base_decoration.clone();
+                    canvas(
+                        |bounds, _, _| bounds,
+                        move |bounds, _, window, cx| {
+                            let visible = bounds.intersect(&window.content_mask().bounds);
+                            if visible.size.width <= px(0.) || visible.size.height <= px(0.) {
+                                return;
                             }
-                            crate::latency::image_painted_here(avatar.id());
-                            let _ = window.paint_image(
-                                bounds,
-                                bounds,
-                                Corners::all(px(0.)),
-                                image,
-                                0,
-                                false,
-                            );
-                        }
-                    },
-                )
-                .size_full()
-                .into_any_element()
-            };
-            div()
-                .absolute()
-                .inset_0()
-                .opacity(0.)
-                .group_hover(group, |style| style.opacity(1.))
-                .child(content)
+                            let Some(avatar) = &avatar else {
+                                return;
+                            };
+                            let paint_grid = geometry.canvas_grid(window.scale_factor());
+                            let spec =
+                                Spec::from_grid(size, paint_grid, status, tint, speaking_ring);
+                            if let Some((image, retired)) = cache.borrow_mut().frame(
+                                user_id,
+                                scope,
+                                avatar,
+                                base_decoration.as_deref(),
+                                spec,
+                                true,
+                            ) {
+                                if let Some(retired) = retired {
+                                    cx.drop_image(retired, Some(window));
+                                }
+                                crate::latency::image_painted_here(avatar.id());
+                                let _ = window.paint_image(
+                                    bounds,
+                                    bounds,
+                                    Corners::all(px(0.)),
+                                    image,
+                                    0,
+                                    false,
+                                );
+                            }
+                        },
+                    )
+                    .size_full()
+                    .into_any_element()
+                };
+                div()
+                    .absolute()
+                    .inset_0()
+                    .opacity(0.)
+                    .group_hover(group, |style| style.opacity(1.))
+                    .child(content)
+            })
         });
         div()
             .relative()
@@ -1664,7 +1781,7 @@ impl Root {
                                     avatar,
                                     base_decoration.as_deref(),
                                     spec,
-                                    false,
+                                    base_dim,
                                 ) {
                                     if let Some(retired) = retired {
                                         cx.drop_image(retired, Some(window));
@@ -1824,6 +1941,18 @@ impl Cache {
 
     pub(super) fn decoded_count_for_test(&self) -> usize {
         self.decoded.len()
+    }
+
+    #[cfg(feature = "capture")]
+    pub(super) fn has_hover_frame_for_test(
+        &self,
+        user: Id,
+        size: Size,
+        scope: &'static str,
+    ) -> bool {
+        self.frames
+            .keys()
+            .any(|(uid, sz, sc, _, hover_dim)| *uid == user && *sz == size && *sc == scope && *hover_dim)
     }
 }
 
@@ -2648,5 +2777,89 @@ mod tests {
         // Both slots belong to (user, size) and leave together.
         assert_eq!(cache.retain(&HashSet::from([(2, Size::Member)])).len(), 2);
         assert_eq!(cache.frames.len(), 1);
+    }
+
+    #[test]
+    fn hover_veil_respects_status_cutouts_and_stays_below_decoration_and_status() {
+        let avatar = RgbaImage::from_pixel(120, 120, Rgba([255, 255, 255, 255]));
+        let g = Size::Modal.geometry();
+        let grid = g.canvas_grid(1.);
+        let pad = grid.pad_px;
+        let px_at = |x: f32, y: f32| ((x + pad as f32).floor() as u32, (y + pad as f32).floor() as u32);
+
+        // 1. No status (Hidden): veil dims both avatar center AND bottom-right corner.
+        let hidden_spec = Spec::from_grid(Size::Modal, grid, Status::Hidden, [0, 0, 0, 255], None);
+        let hidden = compose_with_hover(&avatar, None, hidden_spec, true);
+        let (cx, cy) = px_at(60., 60.);
+        let center_px = hidden.get_pixel(cx, cy).0;
+        assert!(center_px[0] <= 155 && center_px[0] >= 150 && center_px[3] == 255, "center dimmed: {center_px:?}");
+        let status_center = g.base - 2.;
+        let (sx, sy) = px_at(status_center, status_center);
+        let br_hidden = hidden.get_pixel(sx, sy).0;
+        assert!(br_hidden[0] <= 155 && br_hidden[3] == 255, "hidden bottom-right dimmed: {br_hidden:?}");
+
+        // 2. Square statuses (Online, Streaming, Mobile, Typing): status square untouched, cutout border transparent (no veil).
+        for (status, tint) in [
+            (Status::Online, [69, 163, 102, 255]),
+            (Status::Streaming, [145, 70, 255, 255]),
+            (Status::Mobile, [69, 163, 102, 255]),
+            (Status::Typing, [69, 163, 102, 255]),
+        ] {
+            let spec = Spec::from_grid(Size::Modal, grid, status, tint, None);
+            let dimmed = compose_with_hover(&avatar, None, spec, true);
+            let plain = compose_with_hover(&avatar, None, spec, false);
+            // Avatar center is dimmed by 40% black veil.
+            assert!(dimmed.get_pixel(cx, cy).0[0] < 160);
+            // Cutout border (base - 8..base - 6) just outside status square is transparent even when hovered.
+            let (rx, ry) = px_at(g.base - 7., status_center);
+            assert_eq!(dimmed.get_pixel(rx, ry).0[3], 0, "{status:?} cutout border must stay transparent");
+            // Status square pixels match plain (un-dimmed) exactly.
+            let (dx, dy) = px_at(status_center, status_center);
+            assert_eq!(dimmed.get_pixel(dx, dy).0, plain.get_pixel(dx, dy).0, "{status:?} square must not be dimmed");
+        }
+
+        // 3. Decoration sits ABOVE the hover veil and BELOW the status square.
+        let mut deco = RgbaImage::from_pixel(144, 144, Rgba([0, 0, 0, 0]));
+        // Solid red patch in the upper-left inside the avatar square.
+        for y in 30..50 {
+            for x in 30..50 {
+                deco.put_pixel(x, y, Rgba([240, 20, 20, 255]));
+            }
+        }
+        let online_spec = Spec::from_grid(Size::Modal, grid, Status::Online, [69, 163, 102, 255], None);
+        let with_deco_hover = compose_with_hover(&avatar, Some(&deco), online_spec, true);
+        let (dcx, dcy) = px_at(40. - g.inset, 40. - g.inset);
+        assert_eq!(
+            with_deco_hover.get_pixel(dcx, dcy).0,
+            [240, 20, 20, 255],
+            "decoration must paint above the 40% veil (not dimmed)"
+        );
+    }
+
+    #[test]
+    fn dnd_status_badge_keeps_system24_square_at_modal_sizes() {
+        let avatar = RgbaImage::from_pixel(120, 120, Rgba([255, 255, 255, 255]));
+        let tint = [0xda, 0x3e, 0x44, 0xff];
+        assert_ne!(
+            Status::Dnd.shape_tag(),
+            Status::Online.shape_tag(),
+            "animation cache key must distinguish DND from Online"
+        );
+        for size in [Size::Modal, Size::ModalCompact] {
+            let g = size.geometry();
+            let grid = g.canvas_grid(1.);
+            let pad = grid.pad_px as f32;
+            let spec = Spec::from_grid(size, grid, Status::Dnd, tint, None);
+            for hovered in [false, true] {
+                let composed = compose_with_hover(&avatar, None, spec, hovered);
+                let cx = (g.base - 2. + pad).floor() as u32;
+                let cy = (g.base - 2. + pad).floor() as u32;
+                assert_eq!(
+                    composed.get_pixel(cx, cy).0,
+                    tint,
+                    "{size:?} (hovered={hovered}) System24 DND square center must be opaque red"
+                );
+            }
+        }
     }
 }

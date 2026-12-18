@@ -226,7 +226,7 @@ impl Root {
     fn make_accept_nickname_editor(cx: &mut Context<Self>) -> Entity<Editor> {
         cx.new(|cx| {
             let mut editor = Editor::new(super::editor_style(), cx);
-            editor.set_single_line(true);
+            editor.set_scrolling_single_line();
             editor.set_placeholder(dc_intl::t("09Q8yp").to_owned());
             editor.set_max_utf16(32);
             editor
@@ -342,6 +342,9 @@ impl Root {
                         });
                     }
                     self.apply_guild_join_privacy(g, allow_dms, show_activity);
+                    if self.settings.is_some() {
+                        self.close_settings(cx);
+                    }
                     if self.stores.guilds.iter().any(|known| known.id == g) {
                         self.select(g, joined_channel);
                     } else {
@@ -757,6 +760,7 @@ impl Root {
                                                                 div()
                                                                     .flex_1()
                                                                     .min_w_0()
+                                                                    .overflow_hidden()
                                                                     .child(nickname_editor),
                                                             ),
                                                     ),

@@ -231,6 +231,7 @@ pub fn compile_stylesheets(sources: &[&str], base_theme: Theme) -> ResolvedTheme
 
     // Apply bidirectional Legacy BetterDiscord <-> Visual Refresh token aliases without clobbering explicit tokens.
     expand_aliases(&mut tokens);
+    spoiler_tokens(&mut tokens, &state.var_decls, base_theme);
 
     // Resolve UI & code fonts (custom vars take precedence, then `body { font-family }`).
     let font_props = apply_decl_cascade(&extra_font);
@@ -269,6 +270,63 @@ pub fn compile_stylesheets(sources: &[&str], base_theme: Theme) -> ResolvedTheme
             import_urls: state.imports,
             unsupported_samples: state.unsupported_samples,
         },
+    }
+}
+
+/// The variables a spoiler is painted with, and the token each one reads.
+const SPOILER_TOKENS: [(&str, &str); 3] = [
+    (
+        "--__spoiler-background-color--hidden",
+        "--spoiler-hidden-background",
+    ),
+    (
+        "--__spoiler-background-color--hidden--hover",
+        "--spoiler-hidden-background-hover",
+    ),
+    (
+        "--__spoiler-background-color--revealed",
+        "--background-mod-subtle",
+    ),
+];
+
+/// Discord declares a spoiler's colors on `:root` (`--__spoiler-background-color--hidden:
+/// var(--spoiler-hidden-background)`), so the token is read there once and everything below inherits the result. A
+/// theme that sets the token lower down changes nothing: on `body`, or in a `@container` block, which never matches
+/// the root itself. Midnight does that, with yellow as a placeholder.
+fn spoiler_tokens(tokens: &mut HashMap<String, u32>, decls: &[RawDecl], base_theme: Theme) {
+    let at_root: Vec<RawDecl> = decls
+        .iter()
+        .filter(|decl| decl.scope == VariableScope::Root)
+        .cloned()
+        .collect();
+    let raw = apply_decl_cascade(&at_root);
+    for (painted, token) in SPOILER_TOKENS {
+        let color = tokens.get(painted).copied().or_else(|| {
+            raw.contains_key(token)
+                .then(|| {
+                    resolve_var_key(
+                        token,
+                        &raw,
+                        &mut HashMap::new(),
+                        &mut HashSet::new(),
+                        base_theme,
+                    )
+                })
+                .and_then(|value| parse_color(&value))
+        });
+        // The app paints the cover with the plain token.
+        let names = [painted, token];
+        let names = if token == "--background-mod-subtle" {
+            &names[..1]
+        } else {
+            &names[..]
+        };
+        for name in names {
+            match color {
+                Some(color) => tokens.insert((*name).to_owned(), color),
+                None => tokens.remove(*name),
+            };
+        }
     }
 }
 
@@ -1645,6 +1703,44 @@ body {
         assert!(resolved.tokens.contains_key("--background-base-low"));
         assert!(resolved.tokens.contains_key("--background-mod-subtle"));
         assert_eq!(resolved.tokens["--background-mod-subtle"] & 0xff, 38);
+    }
+
+    #[test]
+    fn a_spoiler_reads_its_color_where_discord_does() {
+        const HIDDEN: &str = "--spoiler-hidden-background";
+        const HOVER: &str = "--spoiler-hidden-background-hover";
+        let spoiler = |css: &str| {
+            let tokens = compile_stylesheets(&[css], Theme::Darker).tokens;
+            (tokens.get(HIDDEN).copied(), tokens.get(HOVER).copied())
+        };
+        // Midnight's own rule, with its placeholder colors.
+        let midnight = ":root { --colors: on; }
+            @container root style(--colors: on) {
+                body, .theme-dark:not(.custom-user-profile-theme) {
+                    --spoiler-hidden-background: yellow;
+                    --spoiler-hidden-background-hover: lime;
+                    --text-muted: #123456;
+                }
+            }";
+        assert_eq!(spoiler(midnight), (None, None));
+        let tokens = compile_stylesheets(&[midnight], Theme::Darker).tokens;
+        assert_eq!(tokens.get("--text-muted"), Some(&0x123456ff));
+        assert_eq!(
+            spoiler("body { --spoiler-hidden-background: yellow; }"),
+            (None, None)
+        );
+        for root in [":root", "html", ".theme-dark"] {
+            let css = format!("{root} {{ --c: #565f89; --spoiler-hidden-background: var(--c); }}");
+            assert_eq!(spoiler(&css), (Some(0x565f89ff), None), "{root}");
+        }
+        // The painted variable itself works anywhere and wins.
+        assert_eq!(
+            spoiler(
+                ":root { --spoiler-hidden-background: #565f89; }
+                 body { --__spoiler-background-color--hidden: #394b70; }"
+            ),
+            (Some(0x394b70ff), None)
+        );
     }
 
     #[test]

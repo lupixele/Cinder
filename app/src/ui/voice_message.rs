@@ -1716,7 +1716,7 @@ impl Root {
                             .overflow_hidden()
                             .bg(color("--background-base-lower"))
                             .when_some(picture, |this, picture| {
-                                this.child(gpui::img(picture).size(px(32.)))
+                                this.child(gpui::img(picture).size(px(32.)).rounded_full())
                             }),
                     )
                     .child(

@@ -244,6 +244,7 @@ impl Root {
             }
             let field = cx.new(|cx| {
                 let mut editor = Editor::new(super::editor_style(), cx);
+                editor.set_scrolling_single_line();
                 editor.set_text(&name);
                 editor
             });
@@ -608,7 +609,7 @@ impl Root {
                 .bg(color("--input-background-default"))
                 .flex()
                 .items_center()
-                .child(div().flex_1().min_w(px(0.)).children(field))
+                .child(div().flex_1().min_w(px(0.)).overflow_hidden().children(field))
                 .into_any_element()
         } else {
             div()

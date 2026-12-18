@@ -1091,6 +1091,10 @@ pub async fn run(
                     let _ = writeln!(output, "editor {}: {selection:?}", label.join(" "));
                 });
             }
+            ["autocomplete", "state"] => {
+                let state = cx.update(|cx| root.read(cx).autocomplete_debug_state());
+                let _ = writeln!(output, "{state}");
+            }
             // Pastes a picture file as if it were on the clipboard (the system clipboard is never touched).
             ["paste-image", path] => {
                 let path = std::path::PathBuf::from(*path);
@@ -1594,6 +1598,18 @@ pub async fn run(
                     line
                 });
                 let _ = writeln!(output, "client-theme: {line}");
+            }
+            // Capture only: a markdown file as the running version's release notes (Settings > Gravecord).
+            ["release-notes", path] => {
+                let line = match std::fs::read_to_string(path) {
+                    Ok(body) => {
+                        crate::updater::script_release_notes(body);
+                        "shown".to_owned()
+                    }
+                    Err(error) => error.to_string(),
+                };
+                root.update(cx, |_, cx| cx.notify());
+                let _ = writeln!(output, "release-notes: {line}");
             }
             // A preference of the proto settings, read as the account holds it, or changed as its row would.
             ["pref", rest @ ..] => {
@@ -2947,6 +2963,15 @@ pub async fn run(
             ["family-center", which] => {
                 let line = root.update(cx, |root, cx| root.script_family_center(which, cx));
                 let _ = writeln!(output, "{line}");
+            }
+            ["profile-editor", "hover-avatar"] => {
+                let target = root.read_with(cx, |root, _| root.profile_editor_avatar_center());
+                if let Some(position) = target {
+                    cx.update(|cx| dispatch(cx, window, moved(position, None)));
+                    let _ = writeln!(output, "profile-editor: hover-avatar");
+                } else {
+                    let _ = writeln!(output, "profile-editor: avatar anchor not ready");
+                }
             }
             ["profile-editor", rest @ ..] => {
                 let line = root.update(cx, |root, cx| root.script_profile_editor(rest, cx));

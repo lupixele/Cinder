@@ -111,6 +111,7 @@ impl Root {
         let picture = self.whos_watching_icon(viewers, picture, cx);
         let keys = self.clips.panel_keys();
         let show_clips = self.clips_enabled()
+            && (self.clips_decoupled_enabled() || self.own_stream_active())
             && self.pref_on("activity_privacy_setting", true)
             && self.stores.status != "invisible";
         let clip_button = show_clips.then(|| {

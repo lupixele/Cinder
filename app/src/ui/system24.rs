@@ -18,9 +18,6 @@ pub(super) fn titlebar_row_height() -> f32 {
 
 /// The top bar matches System24's 42px chrome height (with 8px gap below for panel labels).
 pub(super) fn titlebar_height() -> f32 {
-    if let Some(cfg) = super::plugin_hooks::channel_tabs::top_config() {
-        return super::plugin_hooks::channel_tabs::top_chrome_height(&cfg);
-    }
     42.
 }
 

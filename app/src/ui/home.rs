@@ -63,18 +63,15 @@ const HOME_LINK_HEIGHT: f32 = 40.;
 
 /// 121046 .layout_TBNqol: the inner DM row is 38, 42 or 48 pixels,
 /// with one pixel of space above and below the clickable surface.
+#[cfg(test)]
 fn dm_height(density: usize) -> f32 {
-    match density {
-        0 => 40.,
-        2 => 50.,
-        _ => 44.,
-    }
+    super::Density::from_pref(density).dm_row_height()
 }
 
 impl Root {
     /// Shared by direct and group messages, virtual rows and MessagePeek.
     pub(super) fn dm_row_height(&self) -> f32 {
-        dm_height(self.pref_index("appearance_ui_density", 1))
+        self.ui_density().dm_row_height()
     }
 }
 
@@ -227,6 +224,8 @@ impl Root {
         self.channel_browser_open = false;
         let channel_changed = channel != self.channel;
         if channel_changed {
+            // `EditMessageStore` (module 580745) keeps an unfinished edit per channel; only its list closes.
+            self.clear_autocomplete_state();
             super::motion::arrival::clear();
             super::motion::reactions::clear();
             self.picker = None;
@@ -495,7 +494,7 @@ impl Root {
                     .id(SharedString::from(format!("home-link-inner-{id}")))
                     .h(px(38.))
                     .w(px(self.sidebar_row_width()))
-                    .pl(px(8.))
+                    .pl(px(self.ui_density().space_xs()))
                     .rounded(px(8.))
                     .flex()
                     .items_center()
@@ -700,8 +699,8 @@ impl Root {
                         .children(peek_time)
                         .h(px(row_height - 2.))
                         .w(px(self.sidebar_row_width()))
-                        .pl(px(8. + slide.offset))
-                        .pr(px(8.))
+                        .pl(px(self.ui_density().space_xs() + slide.offset))
+                        .pr(px(self.ui_density().space_xs()))
                         .rounded(px(8.))
                         .flex()
                         .items_center()
@@ -1142,8 +1141,8 @@ impl Root {
                     .h(px(49.))
                     .border_b_1()
                     .border_color(color("--border-subtle"))
-                    .pl(px(9.))
-                    .pr(px(8.))
+                    .pl(px(1. + self.ui_density().space_xs()))
+                    .pr(px(self.ui_density().space_xs()))
                     .pt(px(8.))
                     .child(
                         div()
@@ -1471,9 +1470,9 @@ impl Root {
                                     .flex_none()
                                     .mt(px(12.))
                                     .h(px(24.))
-                                    .pl(px(17.))
+                                    .pl(px(1. + self.ui_density().space_md()))
                                     // The actions end where the capture's do (the plus at x 343..359 of the 375 wide sidebar).
-                                    .pr(px(12.))
+                                    .pr(px(4. + self.ui_density().space_xs()))
                                     .flex()
                                     .items_start()
                                     .pt(px(1.))

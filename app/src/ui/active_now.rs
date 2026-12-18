@@ -302,7 +302,9 @@ impl Root {
             && self.viewport.0 > 1200.
     }
 
-    fn active_now_prepare(&mut self, cx: &mut Context<Self>) {
+    /// Fetches `/users/@me/affinities/v2/users` if personalization consent is granted and the cached
+    /// affinities are stale (> 8h, `UserAffinitiesV2Store`, module 812020) with a 5-minute retry backoff.
+    pub(super) fn ensure_affinities_fetched(&mut self) {
         let time = now();
         if self.stores.consents.get("personalization") == Some(&true)
             && time.saturating_sub(self.active_now.fetched_at) > 8 * 60 * 60 * 1000
@@ -317,6 +319,18 @@ impl Root {
                 route: "/users/@me/affinities/v2/users".into(),
             });
         }
+    }
+
+    /// The affinities JSON payload (fresh REST answer when present, else `UserAffinitiesStoreV2` cache).
+    pub(super) fn affinities_body(&self) -> &Value {
+        self.fetched
+            .get(AFFINITIES)
+            .filter(|body| body["user_affinities"].is_array())
+            .unwrap_or(&self.active_now.body)
+    }
+
+    fn active_now_prepare(&mut self, cx: &mut Context<Self>) {
+        self.ensure_affinities_fetched();
         if !self.active_now.tick_running {
             self.active_now.tick_running = true;
             cx.spawn(async |root, cx| {
@@ -387,12 +401,7 @@ impl Root {
 
     pub(super) fn active_now_column(&mut self, cx: &mut Context<Self>) -> AnyElement {
         self.active_now_prepare(cx);
-        let affinity = now_playing::affinities(
-            self.fetched
-                .get(AFFINITIES)
-                .filter(|body| body["user_affinities"].is_array())
-                .unwrap_or(&self.active_now.body),
-        );
+        let affinity = now_playing::affinities(self.affinities_body());
         let sort = match self
             .stores
             .experiments
@@ -1138,7 +1147,12 @@ impl Root {
                             "--background-base-low",
                         ))
                         .overflow_hidden()
-                        .child(img(small).size_full().object_fit(ObjectFit::Cover)),
+                        .child(
+                            img(small)
+                                .size_full()
+                                .rounded_full()
+                                .object_fit(ObjectFit::Cover),
+                        ),
                 )
             });
         let art_node = if let Some(gid) = clickable_game_id.clone() {
@@ -1314,7 +1328,12 @@ impl Root {
                     .relative()
                     .bg(color("--background-mod-normal"))
                     .when_some(preview.clone(), |tile, preview| {
-                        tile.child(img(preview).size_full().object_fit(ObjectFit::Contain))
+                        tile.child(
+                            img(preview)
+                                .size_full()
+                                .rounded(px(8.))
+                                .object_fit(ObjectFit::Contain),
+                        )
                             .child(
                                 div()
                                     .absolute()

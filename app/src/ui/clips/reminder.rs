@@ -287,9 +287,12 @@ impl Root {
                     spread_radius: px(0.),
                     inset: false,
                 }])
-                .children(
-                    picture.map(|picture| img(picture).size_full().object_fit(ObjectFit::Cover)),
-                );
+                .children(picture.map(|picture| {
+                    img(picture)
+                        .size_full()
+                        .rounded(px(7.))
+                        .object_fit(ObjectFit::Cover)
+                }));
             stack = stack.child(match pose.slot {
                 Slot::Middle => thumb.left(relative(0.5)).ml(px(-75. + x)),
                 Slot::Left => thumb.left(px(x)),

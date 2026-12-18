@@ -44,7 +44,7 @@ pub(super) fn rail_number(count: u64, low_importance: bool, probe: Option<&'stat
         .right(px(if super::horizontal_rail().is_some() {
             -2.
         } else {
-            14.
+            super::current_density().rail_padding() - 2.
         }))
         .bottom(px(-2.))
         .w(px(number_width(count) + 4.))

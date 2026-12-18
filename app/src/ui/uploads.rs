@@ -784,6 +784,7 @@ impl Root {
         };
         let action = |id: String, name: &str, tint: &str| {
             div()
+                .debug_selector(|| id.clone())
                 .id(SharedString::from(id))
                 .size(px(32.))
                 .p(px(4.))
@@ -843,6 +844,8 @@ impl Root {
                     .absolute()
                     .top(px(-1.))
                     .right(px(-17.))
+                    // The bar lies over the picture, which opens on a click of its own.
+                    .block_mouse_except_scroll()
                     .h(px(34.))
                     .items_center()
                     .rounded(px(4.))
@@ -1272,6 +1275,10 @@ mod tests {
         assert_eq!(file_kind("clip.aep", None), "ae");
     }
 }
+
+#[cfg(all(test, feature = "capture"))]
+#[path = "uploads/window_tests.rs"]
+mod window_tests;
 
 #[cfg(test)]
 mod media_label_tests {

@@ -700,7 +700,7 @@ fn run() -> Result<()> {
         .ok();
     record_panics();
     record_log();
-    // A tester build always keeps a log for bug reports (Settings > Report a Bug), other builds when it is switched on
+    // A tester build always keeps a log for bug reports (Settings > Gravecord > Report a bug), other builds when it is switched on
     // there; a capture run never writes one.
     if !storage::is_capture_run()
         && logging::keep_log()

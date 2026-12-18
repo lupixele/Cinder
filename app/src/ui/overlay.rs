@@ -57,6 +57,34 @@ const HIDDEN_DESKTOP: &str = "gravecord-headless";
 const PILL: u32 = 0x131318cc;
 /// `connectedAnimationContainer_ieJ4Sq`: `#131318`.
 const JOINED: u32 = 0x131318ff;
+/// `connectedAnimationContainer_ieJ4Sq` / `connectedAnimationInnerContainer_ieJ4Sq` / `animation_ieJ4Sq`
+/// (`8199095f027905c0.css`): 1px border each side, 4px gap, 8px start padding (left), 4px end padding (right),
+/// 24px waving hand, and `emptySpace_ieJ4Sq` (0x0 flex child adding one 4px trailing gap).
+const JOINED_BORDER: f32 = 2.;
+const JOINED_GAP: f32 = 4.;
+const JOINED_PAD_LEFT: f32 = 8.;
+const JOINED_PAD_RIGHT: f32 = 4.;
+const JOINED_HAND: f32 = 24.;
+
+/// `connectedAnimationInnerContainer_ieJ4Sq` natural (`fit-content`) width for a formatted text width.
+#[cfg(test)]
+fn joined_inner_width(text_width: f32, flipped: bool) -> f32 {
+    if flipped {
+        JOINED_HAND + JOINED_GAP + text_width + JOINED_GAP + JOINED_PAD_RIGHT
+    } else {
+        JOINED_PAD_LEFT + text_width + JOINED_GAP + JOINED_HAND + JOINED_GAP
+    }
+}
+
+/// `connectedAnimationContainer_ieJ4Sq` border-box width for an inner content width `inner`: official CSS uses
+/// `content-box` width `E` plus `border: 1px`, so GPUI's border-box width is `inner + 2`.
+fn joined_outer_width(inner: f32) -> f32 {
+    if inner > 0. {
+        inner + JOINED_BORDER
+    } else {
+        0.
+    }
+}
 
 /// The overlay is forced to the Onyx theme (`themeOverride: ONYX`, drawn with the `theme-midnight` class).
 pub(super) fn onyx(name: &str) -> Rgba {
@@ -421,6 +449,8 @@ pub(super) struct Overlay {
     pub(super) widgets_panel: bool,
     /// Something is still moving: the window asks for another frame.
     pub(super) animating: bool,
+    /// At least one voice row had an active "joined voice" box this frame (drives wave AST release when false).
+    joined_active: bool,
     /// A widget's Settings menu (modules 51444, 320490).
     pub(super) menu: Option<super::overlay_panel::OverlayMenu>,
     /// The Report a Problem dialog (module 967055).
@@ -514,6 +544,7 @@ impl Default for Overlay {
             follower: false,
             widgets_panel: false,
             animating: false,
+            joined_active: false,
             menu: None,
             report: None,
             show_widgets: true,
@@ -548,13 +579,17 @@ impl Default for Overlay {
     }
 }
 
-/// The "joined voice" pill of a row as drawn this frame.
+/// The "joined voice" pill of a row as drawn this frame (`eI` of module 502812).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Joined {
     pub opacity: f32,
     pub width: f32,
     /// `justConnected_ieJ4Sq`.
     pub just_connected: bool,
+    /// `entering` vs `exiting_ieJ4Sq` (`max-width: 100%` on the inner container while leaving).
+    pub entering: bool,
+    /// Current 30 fps looping frame of module 155147 (0..150).
+    pub frame: u32,
 }
 
 /// One row of the voice widget.
@@ -1138,6 +1173,7 @@ impl Root {
             self.overlay.shown = None;
             self.overlay.through = None;
             self.overlay.video_keys.borrow_mut().clear();
+            super::lottie_icon::release_overlay_wave(cx);
             // Deferred: this may run while the overlay window itself is being updated.
             cx.defer(move |cx| {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
@@ -1263,6 +1299,7 @@ impl Root {
                         self.drop_tips_of(handle.window_id());
                     }
                     self.overlay.video_keys.borrow_mut().clear();
+                    super::lottie_icon::release_overlay_wave(cx);
                     #[cfg(windows)]
                     if let Some(hwnd) = self.overlay.hwnd {
                         Self::overlay_window_op(cx, move || dc_overlay::platform::hide(hwnd));
@@ -1656,8 +1693,15 @@ impl Root {
     }
 
     /// The joined pill of a row (`eI` and `eS` of module 502812).
-    fn overlay_joined(&mut self, row: &Row, now: f64) -> Option<Joined> {
-        if row.current {
+    fn overlay_joined(&mut self, row: &Row, name_shown: bool, now: f64) -> Option<Joined> {
+        let reduced = super::motion::reduced();
+        if row.current || reduced {
+            self.overlay.springs.remove(&(row.id, 8));
+            self.overlay.springs.remove(&(row.id, 9));
+            self.overlay
+                .bounds
+                .borrow_mut()
+                .remove(&format!("joined-{}", row.id));
             return None;
         }
         let connected = self
@@ -1668,59 +1712,141 @@ impl Root {
             .copied()
             .unwrap_or(f64::NEG_INFINITY);
         let mounted = *self.overlay.rows_mounted.entry(row.id).or_insert(now);
-        let (shown, entering) = voice::connected_animation(connected, mounted, now, false);
-        if connected == f64::NEG_INFINITY || now - mounted > voice::CONNECTED_ANIMATION_MS + 1000. {
-            return None;
-        }
-        if now - mounted < voice::CONNECTED_ANIMATION_MS + voice::CONNECTED_STEP_MS {
+        let (inner, pill) = {
+            let bounds = self.overlay.bounds.borrow();
+            let inner = bounds
+                .get(&format!("joined-{}", row.id))
+                .map_or(0., |bounds| f32::from(bounds.size.width));
+            let pill = if name_shown {
+                bounds
+                    .get(&format!("pill-{}", row.id))
+                    .map_or(0., |bounds| f32::from(bounds.size.width))
+            } else {
+                0.
+            };
+            (inner, pill)
+        };
+        let joined = joined_step(
+            &mut self.overlay.springs,
+            JoinedInput {
+                id: row.id,
+                connected,
+                mounted,
+                now,
+                inner,
+                pill,
+                reduced,
+            },
+        );
+        if joined.is_some() {
             self.overlay.animating = true;
-        }
-        let inner = self
-            .overlay
-            .bounds
-            .borrow()
-            .get(&format!("joined-{}", row.id))
-            .map_or(0., |bounds| f32::from(bounds.size.width));
-        let pill = self
-            .overlay
-            .bounds
-            .borrow()
-            .get(&format!("pill-{}", row.id))
-            .map_or(0., |bounds| f32::from(bounds.size.width));
-        let (width_config, opacity_config) = if entering {
-            (voice::WIDTH_ENTER, voice::OPACITY_ENTER)
+            self.overlay.joined_active = true;
         } else {
-            (voice::WIDTH_EXIT, voice::OPACITY_EXIT)
-        };
-        let spring = |(tension, friction, mass): (f64, f64, f64), clamp: bool| {
-            SpringConfig::new(tension, friction).mass(mass).clamp(clamp)
-        };
-        let width = self.overlay_spring(
-            (row.id, 8),
-            pill,
-            if shown { inner } else { pill },
-            spring(width_config, !entering),
-            now,
-        );
-        // The opacity leaves 300 ms after the pill closes.
-        let leave_at = mounted
-            + voice::CONNECTED_ANIMATION_MS
-            + voice::CONNECTED_STEP_MS
-            + voice::OPACITY_EXIT_DELAY_MS;
-        let target = if shown || now < leave_at { 1. } else { 0. };
-        let opacity = self.overlay_spring(
-            (row.id, 9),
-            0.,
-            if shown || !entering { target } else { 0. },
-            spring(opacity_config, !entering),
-            now,
-        );
-        Some(Joined {
-            opacity,
-            width,
-            just_connected: shown,
-        })
+            self.overlay
+                .bounds
+                .borrow_mut()
+                .remove(&format!("joined-{}", row.id));
+        }
+        joined
     }
+}
+
+/// Inputs to [`joined_step`].
+#[derive(Clone, Copy)]
+struct JoinedInput {
+    id: u64,
+    connected: f64,
+    mounted: f64,
+    now: f64,
+    inner: f32,
+    pill: f32,
+    reduced: bool,
+}
+
+/// Steps one row's "joined voice" box (`eI` and `eS` of module 502812): springs, waving-hand frame, and completion.
+/// Returns `None` under reduced motion, for old joins, or once the exit opacity spring rests at 0.
+fn joined_step(springs: &mut HashMap<(u64, u8), Spring>, input: JoinedInput) -> Option<Joined> {
+    let JoinedInput {
+        id,
+        connected,
+        mounted,
+        now,
+        inner,
+        pill,
+        reduced,
+    } = input;
+    if reduced || connected == f64::NEG_INFINITY {
+        springs.remove(&(id, 8));
+        springs.remove(&(id, 9));
+        return None;
+    }
+    let recent = connected > mounted - voice::RECENTLY_CONNECTED_MS;
+    if !recent || now - mounted > voice::CONNECTED_ANIMATION_MS + 1500. {
+        springs.remove(&(id, 8));
+        springs.remove(&(id, 9));
+        return None;
+    }
+    let (shown, entering) = voice::connected_animation(connected, mounted, now, false);
+    // The opacity leaves 300 ms after the pill closes.
+    let leave_at = mounted
+        + voice::CONNECTED_ANIMATION_MS
+        + voice::CONNECTED_STEP_MS
+        + voice::OPACITY_EXIT_DELAY_MS;
+    if !shown && !entering && now >= leave_at && !springs.contains_key(&(id, 9)) {
+        springs.remove(&(id, 8));
+        return None;
+    }
+    let (width_config, opacity_config) = if entering {
+        (voice::WIDTH_ENTER, voice::OPACITY_ENTER)
+    } else {
+        (voice::WIDTH_EXIT, voice::OPACITY_EXIT)
+    };
+    let make_config = |(tension, friction, mass): (f64, f64, f64), clamp: bool| {
+        SpringConfig::new(tension, friction).mass(mass).clamp(clamp)
+    };
+    let open_width = if inner > 0. {
+        joined_outer_width(inner)
+    } else {
+        pill
+    };
+    let width_target = if shown { open_width } else { pill };
+    let width = {
+        let config = make_config(width_config, !entering);
+        let spring = springs
+            .entry((id, 8))
+            .or_insert_with(|| Spring::new(config, f64::from(pill), now));
+        spring.config = config;
+        spring.retarget(f64::from(width_target), now);
+        spring.step_to(now);
+        spring.position() as f32
+    };
+    let opacity_target = if shown || (!entering && now < leave_at) {
+        1.
+    } else {
+        0.
+    };
+    let (opacity, opacity_done) = {
+        let config = make_config(opacity_config, !entering);
+        let spring = springs
+            .entry((id, 9))
+            .or_insert_with(|| Spring::new(config, 0., now));
+        spring.config = config;
+        spring.retarget(opacity_target, now);
+        spring.step_to(now);
+        (spring.position() as f32, spring.is_done())
+    };
+    if !shown && !entering && now >= leave_at && opacity_done && opacity <= 0.001 {
+        springs.remove(&(id, 8));
+        springs.remove(&(id, 9));
+        return None;
+    }
+    Some(Joined {
+        opacity: opacity.clamp(0., 1.),
+        width: width.max(0.),
+        just_connected: shown,
+        entering,
+        frame: super::lottie_icon::overlay_wave_frame(now - mounted),
+    })
 }
 
 // ----- notifications -----
@@ -3173,6 +3299,9 @@ fn voice_row(
         .font_weight(FontWeight(500.))
         .text_color(onyx("--text-default"))
         .child(row.name.clone());
+    // The joined pill covers this one. The row's opacity reaches every element on its own here, not the row as one
+    // picture, so a covered name would show through.
+    let uncovered = 1. - joined.map_or(0., |joined| joined.opacity);
     let pill = name_shown.then(move || {
         let base = div()
             .relative()
@@ -3192,9 +3321,9 @@ fn voice_row(
             .border_color(onyx("--border-subtle"))
             .bg(rgba(PILL))
             .opacity(if super::theme_layout().is_some() {
-                1.
+                uncovered
             } else {
-                0.8
+                0.8 * uncovered
             })
             .overflow_hidden();
         let base = if look.flipped {
@@ -3208,8 +3337,18 @@ fn voice_row(
         ))
     });
     // `connectedAnimationContainer_ieJ4Sq`: 36px from the avatar's side, 4px in from the top and bottom.
-    let joined_pill = joined.filter(|joined| joined.opacity > 0.).map(|joined| {
+    // Rendered from mount (at opacity 0 for the first 16 ms, matching official `display: block`) so `probe` measures
+    // the inner box before the opening spring runs, and unmounted once the exit opacity spring settles.
+    let joined_pill = joined.map(|joined| {
         let text = dc_intl::format("uFcReq", &[("nick", row.name.clone().into())]);
+        let exiting = !joined.entering;
+        let hand = || {
+            if joined.opacity > 0. {
+                super::lottie_icon::overlay_wave(joined.frame, JOINED_HAND)
+            } else {
+                div().size(px(JOINED_HAND)).flex_none().into_any_element()
+            }
+        };
         div()
             .absolute()
             .top(px(4.))
@@ -3224,39 +3363,45 @@ fn voice_row(
             .bg(rgba(JOINED))
             .opacity(joined.opacity)
             .child(
-                // `width: fit-content`: the text's own width, whatever the clipping box is now.
+                // `connectedAnimationInnerContainer_ieJ4Sq`: `width: fit-content` while entering so `probe` reads
+                // the full natural width; `.exiting_ieJ4Sq` clamps `max-width: 100%` with `overflow: hidden` so
+                // content stays clipped inside the shrinking box.
                 div()
                     .absolute()
                     .top_0()
                     .bottom_0()
                     .when(look.flipped, |this| this.right_0())
                     .when(!look.flipped, |this| this.left_0())
+                    .when(exiting, |this| this.max_w_full())
+                    .overflow_hidden()
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(px(JOINED_GAP))
                     .whitespace_nowrap()
-                    .when(look.flipped, |this| this.pr(px(4.)))
-                    .when(!look.flipped, |this| this.pl(px(8.)))
-                    // The lottie (`animation_ieJ4Sq`, 24 px) is kept as its space.
-                    .when(look.flipped, |this| {
-                        this.child(div().size(px(24.)).flex_none())
-                    })
+                    .when(look.flipped, |this| this.pr(px(JOINED_PAD_RIGHT)))
+                    .when(!look.flipped, |this| this.pl(px(JOINED_PAD_LEFT)))
+                    .when(look.flipped, |this| this.child(hand()))
                     .child(
                         div()
+                            .flex_none()
+                            .whitespace_nowrap()
                             .text_size(px(12.))
                             .line_height(px(16.))
                             .font_weight(FontWeight(500.))
                             .text_color(onyx("--text-default"))
                             .child(text),
                     )
-                    .when(!look.flipped, |this| {
-                        this.child(div().size(px(24.)).flex_none())
-                    })
-                    .child(super::overlay_widgets::probe(
-                        bounds,
-                        format!("joined-{}", row.id),
-                    )),
+                    .when(!look.flipped, |this| this.child(hand()))
+                    // `emptySpace_ieJ4Sq` (0x0): adds one trailing 4px flex gap (4px after the hand on the left,
+                    // 4px + 4px = 8px after the text on the right).
+                    .child(div().size(px(0.)).flex_none())
+                    .when(!exiting, |this| {
+                        this.child(super::overlay_widgets::probe(
+                            bounds,
+                            format!("joined-{}", row.id),
+                        ))
+                    }),
             )
     });
     div()
@@ -3588,7 +3733,11 @@ impl Root {
             let now = self.overlay_now();
             let mut joined = HashMap::new();
             for row in &rows {
-                if let Some(motion) = self.overlay_joined(row, now) {
+                if !voice::row_shown(locked, settings.display_user_mode, row.speaking) {
+                    continue;
+                }
+                let name_shown = voice::name_shown(locked, settings.display_name_mode, row.speaking);
+                if let Some(motion) = self.overlay_joined(row, name_shown, now) {
                     joined.insert(row.id, motion);
                 }
             }
@@ -3699,6 +3848,7 @@ impl Root {
         });
         self.overlay.size = (width, height);
         self.overlay.animating = false;
+        self.overlay.joined_active = false;
         self.overlay.zone_bounds.borrow_mut().clear();
         self.overlay.video_keys.borrow_mut().clear();
         self.overlay_sync_reply(window, cx);
@@ -3803,7 +3953,7 @@ impl Root {
         let keybind = self.overlay_keybind_text();
         // `e9`: the empty state, panel closed, while every drawn widget's render gate says no (none drawn: all gone).
         let empty = !locked && drawn_count == gated_out && !self.overlay.widgets_panel;
-        div()
+        let body = div()
             .id("overlay-body")
             .relative()
             .w(px(width))
@@ -3908,7 +4058,11 @@ impl Root {
             )
             // `eQ` of module 427830: the soundboard wheel over everything, locked or not.
             .children(self.overlay_wheel_layer(cx))
-            .into_any_element()
+            .into_any_element();
+        if !self.overlay.joined_active {
+            super::lottie_icon::release_overlay_wave(cx);
+        }
+        body
     }
 }
 
@@ -3990,6 +4144,13 @@ impl Root {
                     .collect();
                 let count = rows.len();
                 self.overlay.demo_rows = (!rows.is_empty()).then_some(rows);
+                self.overlay.rows_mounted.clear();
+                self.overlay.connected.1.clear();
+                self.overlay.springs.retain(|&(id, slot), _| id < 9000 || (slot != 8 && slot != 9));
+                self.overlay
+                    .bounds
+                    .borrow_mut()
+                    .retain(|key, _| !key.starts_with("joined-") && !key.starts_with("pill-"));
                 cx.notify();
                 format!("overlay rows: {count}")
             }
@@ -4454,6 +4615,10 @@ impl Root {
                     self.overlay.rows_mounted.remove(&id);
                     self.overlay.springs.remove(&(id, 8));
                     self.overlay.springs.remove(&(id, 9));
+                    self.overlay
+                        .bounds
+                        .borrow_mut()
+                        .remove(&format!("joined-{id}"));
                 }
                 cx.notify();
                 format!("overlay rejoin: {other:?}")
@@ -4667,6 +4832,10 @@ impl Root {
         self.overlay.window.map(Into::into)
     }
 }
+
+#[cfg(all(test, feature = "capture"))]
+#[path = "overlay/window_tests.rs"]
+mod click_window_tests;
 
 #[cfg(test)]
 mod tests {
@@ -5104,6 +5273,190 @@ mod tests {
             target(&queue, false, None),
             Some((reply, 7, 9, notify::Status::Focused))
         );
+    }
+
+    #[test]
+    fn joined_box_width_matches_css_for_short_and_long_names_on_both_sides() {
+        // Short and long formatted names ("{nick} joined voice") on left (!flipped) and right (flipped).
+        for (text_w, pill_w) in [(92.0_f32, 46.0_f32), (248.0_f32, 196.0_f32)] {
+            for flipped in [false, true] {
+                let inner = joined_inner_width(text_w, flipped);
+                let expected_extra = if flipped {
+                    // hand(24) + gap(4) + gap(4) + pad_right(4)
+                    36.
+                } else {
+                    // pad_left(8) + gap(4) + hand(24) + gap(4)
+                    40.
+                };
+                assert_eq!(inner, text_w + expected_extra);
+                let expected_outer = inner + JOINED_BORDER;
+                assert_eq!(joined_outer_width(inner), expected_outer);
+
+                let mut springs = HashMap::new();
+                let step = |springs: &mut HashMap<(u64, u8), Spring>, now: f64| {
+                    joined_step(
+                        springs,
+                        JoinedInput {
+                            id: 9001,
+                            connected: 0.,
+                            mounted: 0.,
+                            now,
+                            inner,
+                            pill: pill_w,
+                            reduced: false,
+                        },
+                    )
+                };
+                // At mount (t = 0): invisible, at pill width, frame 0.
+                let at_0 = step(&mut springs, 0.).expect("mounted");
+                assert_eq!(at_0.opacity, 0.);
+                assert_eq!(at_0.width, pill_w);
+                assert!(at_0.entering);
+                assert_eq!(at_0.frame, 0);
+
+                // Drive entering in 16 ms frames until settled (~1.2 s).
+                let mut open = at_0;
+                for ms in (16..=1200).step_by(16) {
+                    open = step(&mut springs, f64::from(ms)).expect("entering");
+                }
+                assert!(open.entering && open.just_connected);
+                assert!(
+                    (open.width - expected_outer).abs() < 0.5,
+                    "text_w={text_w} flipped={flipped}: settled width {} != expected {expected_outer}",
+                    open.width
+                );
+                assert!((open.opacity - 1.).abs() < 0.01);
+                assert_eq!(open.frame, super::super::lottie_icon::overlay_wave_frame(1200.));
+
+                // At 2616 ms, exiting starts: `entering` becomes false (`max-width: 100%`) and width closes to `pill_w`
+                // (~292 ms for tension=80, friction=10, mass=1, clamp=true -> ~2908 ms).
+                let mut leaving = open;
+                for ms in (2600..=2960).step_by(16) {
+                    leaving = step(&mut springs, f64::from(ms)).expect("leaving");
+                }
+                assert!(!leaving.entering && !leaving.just_connected);
+                assert!(
+                    (leaving.width - pill_w).abs() < 0.5,
+                    "text_w={text_w} flipped={flipped}: exiting width {} did not close to pill {pill_w}",
+                    leaving.width
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn joined_box_empty_pill_stops_cleanly_after_exit() {
+        let mut springs = HashMap::new();
+        let inner = joined_inner_width(110., false);
+        let step = |springs: &mut HashMap<(u64, u8), Spring>, now: f64| {
+            joined_step(
+                springs,
+                JoinedInput {
+                    id: 9002,
+                    connected: 500.,
+                    mounted: 500.,
+                    now,
+                    inner,
+                    pill: 0.,
+                    reduced: false,
+                },
+            )
+        };
+        // Empty pill (DisplayNameMode::OnlyWhileSpeaking while quiet): opens from 0 to inner + 2.
+        let at_0 = step(&mut springs, 500.).expect("frame 0");
+        assert_eq!(at_0.width, 0.);
+        assert_eq!(at_0.opacity, 0.);
+        let mut state = at_0;
+        for dt in (16..=1200).step_by(16) {
+            state = step(&mut springs, 500. + f64::from(dt)).expect("open");
+        }
+        assert!((state.width - (inner + JOINED_BORDER)).abs() < 0.5);
+        assert!((state.opacity - 1.).abs() < 0.01);
+
+        // During the 300 ms exit opacity delay (2616..2916 ms), opacity stays at 1; by ~2908 ms width clamps to 0.
+        let mut mid_exit = state;
+        for dt in (1216..=2900).step_by(16) {
+            mid_exit = step(&mut springs, 500. + f64::from(dt)).expect("waiting for opacity exit");
+        }
+        assert!(!mid_exit.entering);
+        assert!((mid_exit.opacity - 1.).abs() < 0.01);
+        for dt in (2916..=2960).step_by(16) {
+            mid_exit = step(&mut springs, 500. + f64::from(dt)).expect("closing");
+        }
+        assert!(mid_exit.width < 0.5, "empty pill closed to 0: {}", mid_exit.width);
+
+        // After leave_at (2916 ms), opacity fades to 0 and `joined_step` stops and removes its springs.
+        let mut finished_at = None;
+        for dt in (2976..=4000).step_by(16) {
+            if step(&mut springs, 500. + f64::from(dt)).is_none() {
+                finished_at = Some(dt);
+                break;
+            }
+        }
+        let finished_at = finished_at.expect("joined box must finish leaving");
+        assert!(
+            finished_at <= 3600,
+            "finished too late at {finished_at} ms"
+        );
+        assert!(springs.is_empty(), "springs cleaned up after exit");
+        // Subsequent frames stay stopped and allocate no springs.
+        assert!(step(&mut springs, 500. + 5000.).is_none());
+        assert!(springs.is_empty());
+    }
+
+    #[test]
+    fn joined_box_is_hidden_under_reduced_motion() {
+        let mut springs = HashMap::new();
+        let inner = joined_inner_width(100., false);
+        for now in [0., 16., 500., 2600., 3000.] {
+            let result = joined_step(
+                &mut springs,
+                JoinedInput {
+                    id: 9003,
+                    connected: 0.,
+                    mounted: 0.,
+                    now,
+                    inner,
+                    pill: 50.,
+                    reduced: true,
+                },
+            );
+            assert_eq!(result, None, "reduced motion must hide box at {now} ms");
+            assert!(springs.is_empty());
+        }
+        // Toggling reduced motion on mid-flight immediately hides the box and clears springs.
+        assert!(
+            joined_step(
+                &mut springs,
+                JoinedInput {
+                    id: 9003,
+                    connected: 0.,
+                    mounted: 0.,
+                    now: 100.,
+                    inner,
+                    pill: 50.,
+                    reduced: false,
+                },
+            )
+            .is_some()
+        );
+        assert!(!springs.is_empty());
+        assert_eq!(
+            joined_step(
+                &mut springs,
+                JoinedInput {
+                    id: 9003,
+                    connected: 0.,
+                    mounted: 0.,
+                    now: 116.,
+                    inner,
+                    pill: 50.,
+                    reduced: true,
+                },
+            ),
+            None
+        );
+        assert!(springs.is_empty());
     }
 }
 

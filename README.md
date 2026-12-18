@@ -198,7 +198,7 @@ gravecord ships native ports of popular [Vencord](https://github.com/Vendicated/
   patch. They update with the app.
 - **Defaults:** every plugin is off until you turn it on in Settings > Gravecord > Plugins. The one exception is
   MessageClickActions, which provides double-click to edit.
-- **Turning them all off:** the master switch on the Gravecord page turns every plugin off at once.
+- **Turning them all off:** the master switch at the top of the Plugins page turns every plugin off at once.
 - **Plugins off means official:** `cargo xtask plugins-off` checks a set of scenarios with the plugins off against
   the app without plugin code, and fails on one differing pixel.
 - **Settings:** plugin ids and setting names are the originals', so an Equicord or Vencord backup imports as it is
@@ -567,8 +567,8 @@ Plugin names are the ones the Plugins page shows. Plugins marked † can reach a
 
 ## Status
 
-Cinder is **pre-1.0**. The [stable release](https://github.com/lupixele/cinder/releases/latest)
-is for Windows. [Linux](#linux) support is experimental.
+Cinder is **pre-1.0**. The [latest release](https://github.com/lupixele/cinder/releases)
+is for Windows. [Linux](#linux) support is experimental (inherited from upstream gravecord).
 
 - **Parity:** no screen is formally green yet. Pixel differences and layout probes are measured per screen; matching
   probes alone do not count as full parity.
@@ -628,11 +628,9 @@ is for Windows. [Linux](#linux) support is experimental.
 The settings window has the official pages, with choices that take effect. A separate **Gravecord** group sits before
 Developer and Log Out:
 
-- **Gravecord:** a master switch for all built-in plugins.
-- **Plugins:** search and a card per plugin. Settings unfold inside the card.
-- **Backup & Restore:** import and export plugin settings (see below).
-- **Updates:** version, last check, download progress, Restart to Update, and the update channel (Stable or Nightly).
-- **Report a Bug:** where the log files are, with Open Folder and Copy Path, and where to report.
+- **Gravecord:** version, updates and release notes, update channel (Stable or Nightly), live memory use, **Report a bug** (where the log files are, with Open Folder and Copy Path, and where to report), and the Gravecord server invite.
+- **Plugins:** master switch, search and a card per plugin (settings unfold inside the card), and **Backup & Restore** (import and export plugin settings, see below).
+- **Themes:** local themes, theme store, online themes, and Quick CSS.
 
 ### Backup & Restore
 
@@ -659,9 +657,9 @@ Developer and Log Out:
 
 ### Installer
 
-1. Download `gravecord-setup.exe` from the repository's
+1. Download `cinder-setup.exe` from the repository's
    [Releases](https://github.com/lupixele/cinder/releases) page.
-2. Run it. It installs per user, without administrator rights, into `%LOCALAPPDATA%\Programs\gravecord` by default.
+2. Run it. It installs per user, without administrator rights, into `%LOCALAPPDATA%\Programs\Cinder` by default.
    - **Change** picks another folder.
    - The desktop shortcut is optional.
    - It adds a Start Menu shortcut and an Apps & features entry.
@@ -675,14 +673,15 @@ that folder (keeping is the default). See [docs/installer.md](docs/installer.md)
 
 ### Portable
 
-A portable copy is the folder with `gravecord.exe` next to its `app\assets` folder. Download `gravecord-portable.zip`
-from the [Releases](https://github.com/lupixele/cinder/releases) page, unpack it and run `gravecord.exe` (or
+A portable copy is the folder with `cinder.exe` next to its `app\assets` folder. Download `cinder-portable.zip`
+from the [Releases](https://github.com/lupixele/cinder/releases) page, unpack it and run `cinder.exe` (or
 build one yourself with `cargo xtask package --portable-zip`). A portable copy does not update itself.
 
 ### Linux
 
-Linux support is experimental. On x86_64 Arch Linux and CachyOS, look for the `.pkg.tar.zst` file under
-[**Nightly → Assets**](https://github.com/lupixele/cinder/releases/tag/nightly). Check its SHA-256
+Linux support is experimental. On x86_64 Arch Linux and CachyOS, download the `.pkg.tar.zst` file from upstream
+[gravecord releases](https://github.com/LoreanXavier/gravecord/releases/latest), or check Cinder's
+[Releases](https://github.com/lupixele/cinder/releases). Check its SHA-256
 against the release notes before installing. Download a new package to update a local install.
 
 You can also [build from source](docs/installer.md#linux) with `packaging/arch/PKGBUILD` or run
@@ -697,7 +696,7 @@ You can also [build from source](docs/installer.md#linux) with `packaging/arch/P
 
   It carries its own libraries, so it needs only a graphics driver with Vulkan (or OpenGL). Without FUSE it starts
   through user namespaces or by extracting itself. It updates itself like the Windows installer does: Settings >
-  Updates checks the release, and the title bar's **Update Ready!** button swaps the file in place, downloading only
+  Gravecord checks the release, and the title bar's **Update Ready!** button swaps the file in place, downloading only
   the parts that changed. AppImage managers such as Gear Lever can update it through its `.zsync` file as well.
 - **Arch package** (`gravecord-<version>-1-x86_64.pkg.tar.zst`): `sudo pacman -U gravecord-*.pkg.tar.zst`. Pacman
   updates it, not the app.
@@ -714,11 +713,11 @@ On Windows the updater runs for installs with `install.manifest` in the installa
 development builds never replace themselves. See [Linux](#linux) for updates on each Linux package format.
 
 - **When it checks:** once when the app starts, then every hour. It also checks when you use the tray's update check
-  or Check for Updates on Settings > Cinder > Updates.
+  or Check for Updates on Settings > Cinder.
 - **Where it looks:** GitHub's REST API, without signing in.
   - Stable channel: `https://api.github.com/repos/lupixele/cinder/releases/latest`. Pre-releases are ignored.
   - Nightly channel: the rolling `nightly` pre-release (`/releases/tags/nightly`), whose name carries the version.
-- **Windows installer.** The updater looks for `gravecord-setup.exe` by name and reads its SHA-256 digest from
+- **Windows installer.** The updater looks for `cinder-setup.exe` by name and reads its SHA-256 digest from
   GitHub's response. An unchanged release answers `304 Not Modified`, so hourly checks stay far inside GitHub's limit for
   unsigned requests.
 - **What counts as an update:** only a newer version is offered. After switching channel, any other version is taken,
@@ -732,10 +731,10 @@ development builds never replace themselves. See [Linux](#linux) for updates on 
   5. A file that fails any check is deleted and never run.
 - **Installing:**
   - When the update is ready, the title bar shows **Update Ready!**.
-  - Clicking it (or Restart to Update on the Updates page) runs the verified setup silently and quits. If you are in a
+  - Clicking it (or Restart to Update on Settings > Cinder) runs the verified setup silently and quits. If you are in a
     voice call, it asks first.
   - The setup swaps the files with rollback on failure and starts the new version.
-- **Failures:** a failed check shows nothing in the title bar, as in the official client. The Updates page shows the
+- **Failures:** a failed check shows nothing in the title bar, as in the official client. Settings > Cinder shows the
   error. If there is no release, the check reports "no update".
 
 A build made by someone else with `cargo xtask package` is signed with their own key (see below). It will refuse the
@@ -898,6 +897,9 @@ If you want to contribute, a few rules keep the project what it is:
 gravecord is free software under the GNU General Public License, version 3 or (at your option) any later version. See
 [LICENSE](LICENSE). Anyone may use, change and share it; a changed version that is shared must stay open under the
 same terms.
+
+If you share a fork, keep the credit, say that it's based on gravecord and give it its own name and icon.
+[NOTICE](NOTICE) has the exact terms, added under section 7 of the GPLv3.
 
 ## Credits and attributions
 

@@ -572,7 +572,7 @@ impl Root {
                 .is_some_and(|list| list.iter().any(|known| known.id == *id))
         });
         if edits_here {
-            self.editing = None;
+            self.clear_editing();
         }
         if self.picker_field.as_ref() == Some(&view.composer) {
             self.picker_field = None;
@@ -624,6 +624,7 @@ impl Root {
 
     pub(super) fn close_thread_side(&mut self, cx: &mut Context<Self>) {
         self.thread_side = None;
+        self.clear_edit_autocomplete();
         cx.notify();
     }
 
@@ -682,6 +683,17 @@ impl Root {
     pub(super) fn side_input_disabled(&mut self, kind: SideKind) -> bool {
         self.side_chat_input(kind)
             .is_some_and(|input| input.disabled)
+    }
+
+    /// Scrolls a side or popped-out forum post to its first row.
+    pub(super) fn jump_side_to_top(&mut self, kind: SideKind, cx: &mut Context<Self>) {
+        if let Some(side) = self.side_view(kind) {
+            side.list.scroll_to(gpui::ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.),
+            });
+            cx.notify();
+        }
     }
 
     /// Runs `f` with the view's channel and rows standing in for the chat's, and the message width of the view.
@@ -806,11 +818,24 @@ impl Root {
             .enumerate()
             .map(|(index, pending)| (index, pending.name.clone()))
             .collect();
+        let side_list = side.list.clone();
+        self.cache_forum_strip_width(&side_list, false);
         let rows = list(
-            side.list.clone(),
+            side_list.clone(),
             cx.processor(move |this, index, _, cx| this.side_view_row(kind, index, cx)),
         )
         .size_full();
+        let stuck_strip = self
+            .with_side_rows(kind, |this| {
+                this.stuck_forum_post_actions_with(&side_list, Some(kind), cx)
+            })
+            .flatten();
+        let rows = gpui::div()
+            .relative()
+            .size_full()
+            .child(rows)
+            .children(stuck_strip);
+        let side = self.side_view(kind)?;
         let composer = side.composer.clone();
         // The reply bar over the text area, as the chat composer's (`8E4GxS` "Replying to {userHook}", 36px on
         // `--background-surface-higher`), and the files waiting to go.
@@ -942,14 +967,15 @@ impl Root {
                         )
                 }))
         });
-        // `form_z_gUBg` of the panel: 8px in, over the list's last 16px; the 58px text area with the attach button,
+        // `form_z_gUBg` of the panel: `--space-xs` in, over the list's last 16px; the 58px text area with the attach button,
         // the text, and Emoji and Apps (the narrow text area keeps only those two, as module 989161 condenses it).
+        let inset = self.ui_density().space_xs();
         let composer_bar =
             gpui::div()
                 .flex_none()
                 .mt(px(-16.))
-                .px(px(8.))
-                .pb(px(8.))
+                .px(px(inset))
+                .pb(px(inset))
                 .children(reply_bar)
                 .children(tray)
                 .child(

@@ -532,6 +532,7 @@ impl Root {
                         img(picture)
                             .w(px(254.))
                             .h(px(112.))
+                            .rounded_t(px(8.))
                             .object_fit(gpui::ObjectFit::Cover)
                     })),
             )
@@ -645,7 +646,7 @@ impl Root {
                     .px(px(8.))
                     .flex()
                     .items_center()
-                    .child(div().w_full().children(input))
+                    .child(div().w_full().min_w(px(0.)).overflow_hidden().children(input))
                     .when(empty, |this| {
                         this.child(
                             div()
@@ -743,7 +744,13 @@ impl Root {
                         opened
                             .then(|| filter.clone())
                             .flatten()
-                            .map(|filter| div().flex_1().min_w(px(40.)).child(filter)),
+                            .map(|filter| {
+                                div()
+                                    .flex_1()
+                                    .min_w(px(40.))
+                                    .overflow_hidden()
+                                    .child(filter)
+                            }),
                     ),
             )
             .when(clearable, |this| {

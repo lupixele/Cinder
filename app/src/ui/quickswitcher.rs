@@ -2183,7 +2183,7 @@ impl Root {
                         .when(picture.is_none() && !acronym.is_empty(), |el| {
                             el.child(acronym.chars().take(3).collect::<String>())
                         })
-                        .children(picture.map(|pic| img(pic).size(px(20.))))
+                        .children(picture.map(|pic| img(pic).size(px(20.)).rounded(px(6.))))
                         .into_any_element();
                     (
                         leading_el,

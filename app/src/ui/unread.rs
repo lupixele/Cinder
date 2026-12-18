@@ -349,6 +349,9 @@ impl Root {
                 .overflow_hidden()
                 .child(
                     div()
+                        // Floats over the message list: stop clicks reaching messages while keeping wheel scroll.
+                        .debug_selector(|| "new-messages-bar".to_owned())
+                        .block_mouse_except_scroll()
                         .relative()
                         .top(px(frame.top_px))
                         .w_full()
@@ -389,6 +392,7 @@ impl Root {
                         .child(
                             div()
                                 .id("mark-as-read")
+                                .debug_selector(|| "mark-as-read".to_owned())
                                 .h(px(26.))
                                 .px(px(8.))
                                 .py(px(4.))
@@ -587,7 +591,7 @@ const ELEVATION_LOW_REACH: f32 = 2.;
 
 /// `.newMessagesBar_j9Vvzj { box-shadow: var(--elevation-low) }` (stylesheet 996969), computed in the capture
 /// channel/unread as `rgba(0,0,0,.2) 0 1px 0 0, rgba(0,0,0,.04) 0 1.5px 0 0, rgba(0,0,0,.04) 0 2px 0 0`.
-fn elevation_low() -> Vec<gpui::BoxShadow> {
+pub(super) fn elevation_low() -> Vec<gpui::BoxShadow> {
     [(0.2, 1.), (0.04, 1.5), (0.04, ELEVATION_LOW_REACH)]
         .into_iter()
         .map(|(alpha, y)| gpui::BoxShadow {
@@ -654,6 +658,10 @@ pub(super) fn bar_text(count: usize, estimated: bool, time: &str, date: Option<S
     };
     text.replace('\n', " ")
 }
+
+#[cfg(all(test, feature = "capture"))]
+#[path = "unread/window_tests.rs"]
+mod window_tests;
 
 #[cfg(test)]
 mod tests {

@@ -83,10 +83,10 @@ fn clear_mica(window: &Window) {
 // still paint its own buttons under ours. Keep WS_BORDER: removing both halves
 // of WS_CAPTION changes the client insets, even on a maximized window.
 #[cfg(target_os = "windows")]
-fn glass_style(style: u32, glass: bool, removed: bool) -> Option<u32> {
+fn glass_style(style: u32, glass: bool) -> Option<u32> {
     use windows::Win32::UI::WindowsAndMessaging::{WS_BORDER, WS_DLGFRAME, WS_THICKFRAME};
     let required = WS_BORDER.0 | WS_THICKFRAME.0;
-    if glass == removed || style & required != required {
+    if style & required != required {
         return None;
     }
     let next = if glass {
@@ -98,74 +98,227 @@ fn glass_style(style: u32, glass: bool, removed: bool) -> Option<u32> {
 }
 
 #[cfg(target_os = "windows")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MaterialPlan {
+    next: themes::BackgroundMaterial,
+    clear_mica: bool,
+    clear_acrylic_first: bool,
+    apply_appearance: bool,
+}
+
+#[cfg(target_os = "windows")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaptionAction {
+    /// Fullscreen or non-standard window style: leave styles and tracked state alone.
+    Ignore,
+    /// Window already matches desired glass caption state: mark settled with no Win32 writes.
+    Settle(bool),
+    /// Write the new `GWL_STYLE` and refresh the frame; mark settled if `SetWindowLongW` succeeds.
+    Update { next_style: u32, glass: bool },
+}
+
+#[cfg(target_os = "windows")]
+fn caption_action(style: u32, glass: bool, is_fullscreen: bool) -> CaptionAction {
+    use windows::Win32::UI::WindowsAndMessaging::{WS_BORDER, WS_THICKFRAME};
+    let required = WS_BORDER.0 | WS_THICKFRAME.0;
+    if is_fullscreen || style & required != required {
+        return CaptionAction::Ignore;
+    }
+    match glass_style(style, glass) {
+        Some(next_style) => CaptionAction::Update { next_style, glass },
+        None => CaptionAction::Settle(glass),
+    }
+}
+
+/// Per-HWND backdrop and caption state. Kept with the window rather than `Root` so switching accounts,
+/// adding an account, or logging out onto the login screen reuses the real window state on the same HWND.
+#[cfg(target_os = "windows")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct WindowSurfaceState {
+    material: themes::BackgroundMaterial,
+    suppressed_caption: bool,
+    caption_sync_queued: bool,
+}
+
+#[cfg(target_os = "windows")]
+impl WindowSurfaceState {
+    fn wants_glass(&self) -> bool {
+        self.material != themes::BackgroundMaterial::Opaque
+    }
+
+    fn sync_material(
+        &mut self,
+        translucent: bool,
+        configured: themes::BackgroundMaterial,
+        supported: bool,
+    ) -> MaterialPlan {
+        use themes::BackgroundMaterial::{Acrylic, Mica, Opaque};
+        let next = if translucent && configured != Opaque && supported {
+            configured
+        } else {
+            Opaque
+        };
+        if self.material == next {
+            return MaterialPlan {
+                next,
+                clear_mica: false,
+                clear_acrylic_first: false,
+                apply_appearance: false,
+            };
+        }
+        let prev = self.material;
+        self.material = next;
+        MaterialPlan {
+            next,
+            clear_mica: prev == Mica,
+            clear_acrylic_first: prev == Acrylic && next == Mica,
+            apply_appearance: true,
+        }
+    }
+
+    fn queue_caption_sync(&mut self, is_fullscreen: bool) -> bool {
+        if is_fullscreen
+            || self.caption_sync_queued
+            || self.wants_glass() == self.suppressed_caption
+        {
+            return false;
+        }
+        self.caption_sync_queued = true;
+        true
+    }
+
+    fn finish_caption_sync(&mut self, action: CaptionAction, style_written: bool) {
+        self.caption_sync_queued = false;
+        match action {
+            CaptionAction::Ignore => {}
+            CaptionAction::Settle(glass) => self.suppressed_caption = glass,
+            CaptionAction::Update { glass, .. } if style_written => {
+                self.suppressed_caption = glass;
+            }
+            CaptionAction::Update { .. } => {}
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+thread_local! {
+    static WINDOW_SURFACES: RefCell<std::collections::HashMap<usize, WindowSurfaceState>> =
+        RefCell::new(std::collections::HashMap::new());
+}
+
+#[cfg(target_os = "windows")]
+fn sync_window_material_for_window(window: &Window, translucent: bool) -> bool {
+    use gpui::WindowBackgroundAppearance as Appearance;
+    use themes::BackgroundMaterial::{Acrylic, Mica, Opaque};
+    let Some(hwnd) = native_handle(window) else {
+        return false;
+    };
+    let key = hwnd.0 as usize;
+    let configured = if translucent {
+        themes::background_material()
+    } else {
+        Opaque
+    };
+    let supported = configured != Opaque && material_supported(configured);
+    let plan = WINDOW_SURFACES.with(|surfaces| {
+        let mut surfaces = surfaces.borrow_mut();
+        let state = surfaces.entry(key).or_default();
+        state.sync_material(translucent, configured, supported)
+    });
+    if plan.apply_appearance {
+        if plan.clear_mica {
+            clear_mica(window);
+        }
+        if plan.clear_acrylic_first {
+            window.set_background_appearance(Appearance::Opaque);
+        }
+        window.set_background_appearance(match plan.next {
+            Opaque => Appearance::Opaque,
+            Acrylic => Appearance::Blurred,
+            Mica => Appearance::MicaBackdrop,
+        });
+    }
+    plan.next != Opaque
+}
+
+#[cfg(target_os = "windows")]
+fn sync_glass_caption_for_window(window: &Window, cx: &mut gpui::App) {
+    let Some(hwnd) = native_handle(window) else {
+        return;
+    };
+    let key = hwnd.0 as usize;
+    let should_defer = WINDOW_SURFACES.with(|surfaces| {
+        let mut surfaces = surfaces.borrow_mut();
+        let state = surfaces.entry(key).or_default();
+        state.queue_caption_sync(window.is_fullscreen())
+    });
+    if !should_defer {
+        return;
+    }
+    // Applying a frame change can synchronously send a resize. Do it outside
+    // the render pass and never modify GPUI's temporary fullscreen styles.
+    window.defer(cx, move |window, _| {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GWL_STYLE, GetWindowLongW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+            SWP_NOZORDER, SetWindowLongW, SetWindowPos,
+        };
+        let Some(hwnd) = native_handle(window) else {
+            WINDOW_SURFACES.with(|surfaces| {
+                if let Some(state) = surfaces.borrow_mut().get_mut(&key) {
+                    state.finish_caption_sync(CaptionAction::Ignore, false);
+                }
+            });
+            return;
+        };
+        let is_fullscreen = window.is_fullscreen();
+        let glass = WINDOW_SURFACES.with(|surfaces| {
+            surfaces
+                .borrow()
+                .get(&key)
+                .is_some_and(WindowSurfaceState::wants_glass)
+        });
+        let action = if is_fullscreen {
+            CaptionAction::Ignore
+        } else {
+            // SAFETY: synchronous style access for our live main window on its UI thread.
+            let style = unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32;
+            caption_action(style, glass, false)
+        };
+        let style_written = match action {
+            CaptionAction::Update { next_style, .. } => {
+                // SAFETY: modify one style bit only. The original style is nonzero.
+                unsafe { SetWindowLongW(hwnd, GWL_STYLE, next_style as i32) != 0 }
+            }
+            CaptionAction::Ignore | CaptionAction::Settle(_) => false,
+        };
+        WINDOW_SURFACES.with(|surfaces| {
+            let mut surfaces = surfaces.borrow_mut();
+            let state = surfaces.entry(key).or_default();
+            state.finish_caption_sync(action, style_written);
+        });
+        if style_written {
+            // SAFETY: refresh the same frame without moving, resizing or activating it.
+            let flags = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER;
+            let _ = unsafe { SetWindowPos(hwnd, None, 0, 0, 0, 0, flags) };
+        }
+    });
+}
+
+/// Restores an opaque backdrop and standard caption style on screens without a `Root` (such as the login screen).
+#[cfg(target_os = "windows")]
+pub(in crate::ui) fn sync_opaque_window(window: &Window, cx: &mut gpui::App) {
+    sync_window_material_for_window(window, false);
+    sync_glass_caption_for_window(window, cx);
+}
+
+#[cfg(target_os = "windows")]
 impl Root {
     pub(in crate::ui) fn sync_glass_caption(&self, window: &Window, cx: &mut Context<Self>) {
-        let glass = self.window_material != themes::BackgroundMaterial::Opaque;
-        if glass == self.suppressed_caption || window.is_fullscreen() {
-            return;
-        }
-        // Applying a frame change can synchronously send a resize. Do it outside
-        // the render pass and never modify GPUI's temporary fullscreen styles.
-        let root = self.weak.clone();
-        window.defer(cx, move |window, cx| {
-            use windows::Win32::UI::WindowsAndMessaging::{
-                GWL_STYLE, GetWindowLongW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-                SWP_NOSIZE, SWP_NOZORDER, SetWindowLongW, SetWindowPos,
-            };
-            let Some(hwnd) = native_handle(window).filter(|_| !window.is_fullscreen()) else {
-                return;
-            };
-            let changed = root.update(cx, |this, _| {
-                let glass = this.window_material != themes::BackgroundMaterial::Opaque;
-                // SAFETY: synchronous style access for our live main window on its UI thread.
-                let style = unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32;
-                let Some(next) = glass_style(style, glass, this.suppressed_caption) else {
-                    return false;
-                };
-                // SAFETY: modify one style bit only. The original style is nonzero.
-                if unsafe { SetWindowLongW(hwnd, GWL_STYLE, next as i32) } == 0 {
-                    return false;
-                }
-                this.suppressed_caption = glass;
-                true
-            });
-            if changed.unwrap_or(false) {
-                // SAFETY: refresh the same frame without moving, resizing or activating it.
-                let flags =
-                    SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER;
-                let _ = unsafe { SetWindowPos(hwnd, None, 0, 0, 0, 0, flags) };
-            }
-        });
+        sync_glass_caption_for_window(window, cx);
     }
 
     fn sync_window_material(&mut self, window: &Window, translucent: bool) -> bool {
-        use themes::BackgroundMaterial::{Acrylic, Mica, Opaque};
-        use gpui::WindowBackgroundAppearance as Appearance;
-        let desired = if translucent {
-            themes::background_material()
-        } else {
-            Opaque
-        };
-        let next = if desired != Opaque && material_supported(desired) {
-            desired
-        } else {
-            Opaque
-        };
-        if self.window_material != next {
-            if self.window_material == Mica {
-                clear_mica(window);
-            }
-            if self.window_material == Acrylic && next == Mica {
-                window.set_background_appearance(Appearance::Opaque);
-            }
-            window.set_background_appearance(match next {
-                Opaque => Appearance::Opaque,
-                Acrylic => Appearance::Blurred,
-                Mica => Appearance::MicaBackdrop,
-            });
-            self.window_material = next;
-        }
-        next != Opaque
+        sync_window_material_for_window(window, translucent)
     }
 }
 
@@ -1250,8 +1403,8 @@ mod material_tests {
 
     #[cfg(target_os = "windows")]
     #[test]
-    fn glass_hides_only_the_caption_and_restores_only_what_we_changed() {
-        use super::glass_style;
+    fn glass_hides_only_the_caption_and_restores_even_when_cleared_by_earlier_root() {
+        use super::{CaptionAction, caption_action, glass_style};
         use windows::Win32::UI::WindowsAndMessaging::{
             WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_MAXIMIZE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
             WS_SYSMENU, WS_THICKFRAME,
@@ -1259,14 +1412,155 @@ mod material_tests {
         let controls = WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
         for state in [0, WS_MAXIMIZE.0] {
             let normal = controls.0 | WS_CAPTION.0 | state;
-            let hidden = glass_style(normal, true, false).unwrap();
+            let hidden = glass_style(normal, true).unwrap();
             assert_eq!(normal ^ hidden, WS_DLGFRAME.0);
             assert_eq!(hidden, controls.0 | WS_BORDER.0 | state);
-            assert_eq!(glass_style(hidden, true, true), None);
-            assert_eq!(glass_style(hidden, false, false), None);
-            assert_eq!(glass_style(hidden, false, true), Some(normal));
-            assert_eq!(glass_style(0, false, true), None);
+            // Already cleared by an earlier Root: asking for glass is a no-op, asking for opaque restores WS_DLGFRAME.
+            assert_eq!(glass_style(hidden, true), None);
+            assert_eq!(glass_style(hidden, false), Some(normal));
+            assert_eq!(glass_style(normal, false), None);
+            // Fullscreen / missing frame bits are never modified.
+            assert_eq!(glass_style(0, false), None);
+            assert_eq!(glass_style(0, true), None);
+            assert_eq!(caption_action(hidden, false, true), CaptionAction::Ignore);
+            assert_eq!(
+                caption_action(hidden, true, false),
+                CaptionAction::Settle(true)
+            );
+            assert_eq!(
+                caption_action(hidden, false, false),
+                CaptionAction::Update {
+                    next_style: normal,
+                    glass: false,
+                }
+            );
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn window_surface_state_transitions_across_roots_and_settles() {
+        use super::{CaptionAction, MaterialPlan, WindowSurfaceState, caption_action};
+        use crate::themes::BackgroundMaterial::{Acrylic, Mica, Opaque};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            WS_BORDER, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+        };
+        let normal = (WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CAPTION).0;
+        let hidden = (WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_BORDER).0;
+
+        // Shared HWND state survives across Root replacements (account switch / logout).
+        let mut surface = WindowSurfaceState::default();
+        // Cold start on opaque screen: settled, does nothing.
+        assert_eq!(
+            surface.sync_material(false, Opaque, false),
+            MaterialPlan {
+                next: Opaque,
+                clear_mica: false,
+                clear_acrylic_first: false,
+                apply_appearance: false,
+            }
+        );
+        assert!(!surface.queue_caption_sync(false));
+
+        // First Root applies Mica and clears WS_DLGFRAME.
+        assert_eq!(
+            surface.sync_material(true, Mica, true),
+            MaterialPlan {
+                next: Mica,
+                clear_mica: false,
+                clear_acrylic_first: false,
+                apply_appearance: true,
+            }
+        );
+        assert!(surface.queue_caption_sync(false));
+        // Duplicate render before defer runs does not re-queue.
+        assert!(!surface.queue_caption_sync(false));
+        let action = caption_action(normal, surface.wants_glass(), false);
+        assert_eq!(
+            action,
+            CaptionAction::Update {
+                next_style: hidden,
+                glass: true,
+            }
+        );
+        surface.finish_caption_sync(action, true);
+        // Settled Mica state does nothing on subsequent frames (including a second Root wanting Mica).
+        assert_eq!(
+            surface.sync_material(true, Mica, true),
+            MaterialPlan {
+                next: Mica,
+                clear_mica: false,
+                clear_acrylic_first: false,
+                apply_appearance: false,
+            }
+        );
+        assert!(!surface.queue_caption_sync(false));
+
+        // Account switch or logout to Opaque on the same HWND clears Mica and restores WS_DLGFRAME.
+        assert_eq!(
+            surface.sync_material(false, Opaque, false),
+            MaterialPlan {
+                next: Opaque,
+                clear_mica: true,
+                clear_acrylic_first: false,
+                apply_appearance: true,
+            }
+        );
+        // While fullscreen, caption style is not queued or touched.
+        assert!(!surface.queue_caption_sync(true));
+        // Once out of fullscreen, caption restore queues and settles.
+        assert!(surface.queue_caption_sync(false));
+        let restore = caption_action(hidden, surface.wants_glass(), false);
+        assert_eq!(
+            restore,
+            CaptionAction::Update {
+                next_style: normal,
+                glass: false,
+            }
+        );
+        surface.finish_caption_sync(restore, true);
+        // Settled Opaque state does nothing on subsequent frames.
+        assert!(!surface.queue_caption_sync(false));
+        assert!(!surface.sync_material(false, Opaque, false).apply_appearance);
+
+        // Acrylic -> Mica clears acrylic first, and Mica -> Acrylic clears mica.
+        assert_eq!(
+            surface.sync_material(true, Acrylic, true),
+            MaterialPlan {
+                next: Acrylic,
+                clear_mica: false,
+                clear_acrylic_first: false,
+                apply_appearance: true,
+            }
+        );
+        assert_eq!(
+            surface.sync_material(true, Mica, true),
+            MaterialPlan {
+                next: Mica,
+                clear_mica: false,
+                clear_acrylic_first: true,
+                apply_appearance: true,
+            }
+        );
+        assert_eq!(
+            surface.sync_material(true, Acrylic, true),
+            MaterialPlan {
+                next: Acrylic,
+                clear_mica: true,
+                clear_acrylic_first: false,
+                apply_appearance: true,
+            }
+        );
+
+        // If WS_DLGFRAME was already cleared by an earlier Root while state says not suppressed,
+        // caption_action settles without rewriting styles so later frames do nothing.
+        let mut fresh = WindowSurfaceState::default();
+        fresh.sync_material(true, Mica, true);
+        assert!(fresh.queue_caption_sync(false));
+        let already_clear = caption_action(hidden, fresh.wants_glass(), false);
+        assert_eq!(already_clear, CaptionAction::Settle(true));
+        fresh.finish_caption_sync(already_clear, false);
+        assert!(!fresh.queue_caption_sync(false));
     }
 
     #[test]

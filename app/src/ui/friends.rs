@@ -23,6 +23,36 @@ pub(super) const RELATIONSHIP_OUTGOING: u64 = 4;
 const NOTE_LIMIT: usize = 120;
 pub(super) const FRIEND_REQUEST_KEY: &str = "friend-request:";
 const OPEN_DM_PREFIX: &str = "open-dm:";
+const LISTEN_INVITE_PREFIX: &str = "listen-invite:";
+
+enum DmMessage {
+    Text(String),
+    Listen(ListenInvite),
+    VoiceInvite { user: Id, content: String },
+}
+
+struct ListenInvite {
+    session_id: String,
+    party_id: Option<String>,
+}
+
+impl ListenInvite {
+    fn request(self, channel: Id) -> Request {
+        let mut activity = json!({
+            "type": super::activity_invite_embed::ACTIVITY_LISTEN,
+            "session_id": self.session_id,
+        });
+        if let Some(party) = self.party_id.filter(|id| !id.is_empty()) {
+            activity["party_id"] = json!(party);
+        }
+        Request::Rest {
+            key: Some(format!("{LISTEN_INVITE_PREFIX}{channel}")),
+            method: reqwest::Method::POST,
+            route: format!("/channels/{channel}/messages"),
+            body: Some(json!({"content": "", "activity": activity})),
+        }
+    }
+}
 
 /// Only direct, single-recipient channels can carry a person's messages.
 /// An outstanding creation can serve several submissions to that recipient.
@@ -32,7 +62,7 @@ pub(super) struct PendingDm {
     recipient: Id,
     main: Option<DmRoute>,
     sidebar_popout: Option<bool>,
-    messages: Vec<String>,
+    messages: Vec<DmMessage>,
 }
 
 #[derive(Clone, Copy)]
@@ -261,6 +291,7 @@ impl Root {
         if tab == FriendsTab::Add && self.add_friend.is_none() {
             let name = cx.new(|cx| {
                 let mut editor = Editor::new(editor_style(), cx);
+                editor.set_scrolling_single_line();
                 editor.set_placeholder_message("Enter a username");
                 editor
             });
@@ -362,6 +393,14 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> bool {
         let ok = report["ok"].as_bool().unwrap_or(false);
+        if key.starts_with(LISTEN_INVITE_PREFIX) {
+            if ok {
+                self.show_success_toast(dc_intl::t("PuLLzP").to_owned(), cx);
+            } else {
+                self.put_critical_toast(dc_intl::t("jo5Vbl").to_owned(), cx);
+            }
+            return true;
+        }
         if key.starts_with(OPEN_DM_PREFIX) {
             // Only a matching account, request and recipient may consume the
             // queue. The user may already have navigated somewhere else.
@@ -377,8 +416,16 @@ impl Root {
                 if self.dm_channel_for_user(pending.recipient) != Some(channel) {
                     self.stores.add_private_channel(&report["body"]);
                 }
-                for content in pending.messages {
-                    self.start_local_text(channel, content);
+                for message in pending.messages {
+                    match message {
+                        DmMessage::Text(content) => self.start_local_text(channel, content),
+                        DmMessage::Listen(invite) => self.post_listen_invite(channel, invite, cx),
+                        DmMessage::VoiceInvite { user, content } => {
+                            if !self.send_voice_invite_dm_in_channel(user, channel, content) {
+                                self.voice_invite_send_failed(user);
+                            }
+                        }
+                    }
                 }
                 if let Some(route) = pending.main {
                     self.enter_person_dm(channel, route, cx);
@@ -387,7 +434,16 @@ impl Root {
                     self.open_sidebar_dm(channel, as_popout, cx);
                 }
             } else if !pending.messages.is_empty() {
-                self.put_critical_toast(dc_intl::t("jo5Vbl").to_owned(), cx);
+                let mut had_other = false;
+                for message in pending.messages {
+                    match message {
+                        DmMessage::VoiceInvite { user, .. } => self.voice_invite_send_failed(user),
+                        DmMessage::Text(_) | DmMessage::Listen(_) => had_other = true,
+                    }
+                }
+                if had_other {
+                    self.put_critical_toast(dc_intl::t("jo5Vbl").to_owned(), cx);
+                }
             }
             cx.notify();
             return true;
@@ -512,10 +568,62 @@ impl Root {
                 self.select_home(Some(channel));
             }
         } else if let Some(pending) = self.request_person_dm(user) {
-            pending.messages.push(content);
+            pending.messages.push(DmMessage::Text(content));
             if open {
                 pending.main = Some(DmRoute::Chat);
             }
+        }
+    }
+
+    /// Sends a voice invite link (`778768` / `774300`) to `user`'s DM, creating the DM first if needed.
+    /// Tracks delivery via `sending_nonces` so the row shows "Sent" only once the DM goes out.
+    pub(super) fn send_voice_invite_dm(&mut self, user: Id, content: String) -> bool {
+        if self.pending_dm_index(user).is_none()
+            && let Some(channel) = self.dm_channel_for_user(user)
+        {
+            return self.send_voice_invite_dm_in_channel(user, channel, content);
+        }
+        if let Some(pending) = self.request_person_dm(user) {
+            pending.messages.push(DmMessage::VoiceInvite { user, content });
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn send_listen_invite(
+        &mut self,
+        user: Id,
+        session_id: Option<String>,
+        party_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        // Local Spotify presence has no session until Discord echoes it back.
+        // A presence from another device carries its own session.
+        let Some(session_id) = session_id
+            .or_else(|| self.stores.session_id.clone())
+            .filter(|id| !id.is_empty())
+        else {
+            self.put_critical_toast(dc_intl::t("jo5Vbl").to_owned(), cx);
+            return;
+        };
+        let invite = ListenInvite {
+            session_id,
+            party_id,
+        };
+        if self.pending_dm_index(user).is_none()
+            && let Some(channel) = self.dm_channel_for_user(user)
+        {
+            self.post_listen_invite(channel, invite, cx);
+        } else if let Some(pending) = self.request_person_dm(user) {
+            pending.messages.push(DmMessage::Listen(invite));
+        } else {
+            self.put_critical_toast(dc_intl::t("jo5Vbl").to_owned(), cx);
+        }
+    }
+
+    fn post_listen_invite(&mut self, channel: Id, invite: ListenInvite, cx: &mut Context<Self>) {
+        if self.requests.send(invite.request(channel)).is_err() {
+            self.put_critical_toast(dc_intl::t("jo5Vbl").to_owned(), cx);
         }
     }
 
@@ -1259,17 +1367,17 @@ impl Root {
                             .py(px(4.))
                             .flex()
                             .items_center()
-                            .child(div().w_full().child(form.name.clone())),
+                            .child(div().w_full().min_w(px(0.)).overflow_hidden().child(form.name.clone())),
                     )
                     .child(send),
             )
             .child(
                 div()
-                    .h(px(91.))
+                    .min_h(px(91.))
                     .border_t_1()
                     .border_color(color("--border-subtle"))
                     .pt(px(12.))
-                    .child(div().h(px(41.)).child(form.note.clone()))
+                    .child(div().min_h(px(41.)).child(form.note.clone()))
                     .child(
                         div()
                             .mt(px(3.))

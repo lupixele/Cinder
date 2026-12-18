@@ -462,6 +462,7 @@ impl Root {
     ) -> Gifs {
         let search = cx.new(|cx| {
             let mut editor = Editor::new(editor_style(), cx);
+            editor.set_scrolling_single_line();
             // `GIF_PICKER_QUERY` follows every change of the field, deleting included: a shortened query searches
             // again, and an emptied one returns to the front page.
             editor.set_reports_all_edits(true);
@@ -493,6 +494,7 @@ impl Root {
         });
         let favorites_search = cx.new(|cx| {
             let mut editor = Editor::new(editor_style(), cx);
+            editor.set_scrolling_single_line();
             editor.set_placeholder(dc_intl::t("+Kakw+").to_owned());
             editor
         });
@@ -2238,6 +2240,7 @@ impl Root {
                     div()
                         .flex_1()
                         .min_w(px(0.))
+                        .overflow_hidden()
                         .when(!has_text, |this| this.pr(px(8.)))
                         .child(editor),
                 )

@@ -325,6 +325,7 @@ impl Root {
                     .children(image.map(|image| {
                         gpui::img(image)
                             .size_full()
+                            .rounded(px(3.))
                             .object_fit(gpui::ObjectFit::Contain)
                     }))
                     .children(message.map(|message| {
@@ -608,6 +609,7 @@ impl Root {
             .children(image.map(|image| {
                 gpui::img(image)
                     .size_full()
+                    .rounded(px(4.))
                     .object_fit(gpui::ObjectFit::Contain)
             }))
             .children(message.map(|message| {

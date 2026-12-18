@@ -1084,7 +1084,7 @@ impl Root {
         div()
             .flex_1()
             .min_w(px(0.))
-            .pl(px(if system24 { 72. } else { 66. }))
+            .pl(px(if system24 { 74. } else { 70. }))
             .pr(px(24.))
             .flex()
             .items_center()

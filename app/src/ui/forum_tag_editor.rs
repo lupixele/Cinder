@@ -187,7 +187,7 @@ impl Root {
         let clamped_name: String = name.chars().take(MAX_TAG_LEN).collect();
         let name_editor = cx.new(|cx| {
             let mut editor = Editor::new(editor_style(), cx);
-            editor.set_single_line(true);
+            editor.set_scrolling_single_line();
             editor.set_keeps_text(true);
             editor.set_max_utf16(MAX_TAG_LEN);
             editor.set_placeholder(dc_intl::t("5vpeb4").to_owned());
@@ -404,7 +404,13 @@ impl Root {
                                     ))
                                     .child(emoji_btn_content),
                             )
-                            .child(div().flex_1().min_w_0().child(modal.name_editor.clone()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .child(modal.name_editor.clone()),
+                            )
                             .when(has_clearable, |row| {
                                 row.child(
                                     div()

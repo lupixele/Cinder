@@ -1438,7 +1438,17 @@ impl Root {
         use dc_state::member_list::Row;
         let guild = self.guild?;
         let list = self.stores.member_lists.get(&guild)?;
-        let fits = ((self.viewport.1 / 42.).ceil() as usize + 2).min(MAX_MEMBER_ROWS);
+        let heights = self.member_row_heights(Some(list));
+        let mut covered = 0.;
+        let mut visible = 0usize;
+        for height in heights {
+            if covered >= self.viewport.1 {
+                break;
+            }
+            covered += height;
+            visible += 1;
+        }
+        let fits = (visible + 2).min(MAX_MEMBER_ROWS);
         let mut items = Vec::new();
         let mut pictures = Vec::new();
         for row in list.rows.iter().take(fits) {

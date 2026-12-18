@@ -537,15 +537,23 @@ impl Root {
                         .bg(color("--background-mod-subtle")),
                 );
         }
+        let density = self.ui_density();
+        let row_h = density.channel_row_height();
+        let space_xs = density.space_xs();
         Some(
             rows.child(
-                div().flex_none().h(px(34.)).pt(px(1.)).pl(px(8.)).child(
+                div()
+                    .flex_none()
+                    .h(px(row_h))
+                    .pt(px(1.))
+                    .pl(px(space_xs))
+                    .child(
                     div()
                         .id("guild-guide-link")
                         .parity("guild-guide-link")
-                        .h(px(32.))
-                        .w(px(self.sidebar_row_width()))
-                        .px(px(8.))
+                        .h(px(row_h - 2.))
+                        .w(px(self.sidebar_row_width() + 8. - space_xs))
+                        .px(px(space_xs))
                         .rounded(px(8.))
                         .when(self.guild_guide_open, |row| {
                             row.bg(color("--background-mod-normal"))
@@ -554,7 +562,7 @@ impl Root {
                         .cursor_pointer()
                         .flex()
                         .items_center()
-                        .gap(px(8.))
+                        .gap(px(space_xs))
                         .on_click(cx.listener(|this, _, _, cx| this.open_guild_guide(cx)))
                         .child(icon(
                             "ob_signpost",

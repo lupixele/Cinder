@@ -98,6 +98,22 @@ impl Series {
     }
 }
 
+/// One transport-opened media packet captured by the simulated server for inspection.
+#[derive(Clone, Debug)]
+pub struct CapturedMediaPacket {
+    pub label: String,
+    pub stream: bool,
+    pub ssrc: u32,
+    pub payload_type: u8,
+    pub sequence: u16,
+    pub timestamp: u32,
+    pub marker: bool,
+    pub rtx: bool,
+    pub padding_only: bool,
+    pub post_execute: bool,
+    pub payload: Vec<u8>,
+}
+
 /// What the server saw of one connection.
 #[derive(Clone, Debug, Default)]
 pub struct ConnReport {
@@ -195,6 +211,8 @@ struct Conn {
     /// The socket ended without a leave: the session waits [`RESUME_GRACE`] for an op 7, numbered so a later
     /// detachment is not swept by an earlier timer.
     detached: Option<u64>,
+    /// True once `Op 22` (`ExecuteTransition`) has been sent to this connection.
+    dave_executed: bool,
 }
 
 /// How long a session whose socket dropped can still be resumed. The simulator's own choice, long enough for the
@@ -237,6 +255,8 @@ struct State {
     keyframe_interval_ms: Option<u64>,
     /// `dave_protocol_version` of op 4: 1, or 0 for a Stage channel without end-to-end encryption (no MLS group).
     dave_version: u16,
+    /// When true, omits Op 11 (`CLIENTS_CONNECT`) announcements (simulates Stage channels).
+    suppress_client_connect: bool,
     /// HELLO's `heartbeat_interval`, ms.
     heartbeat_interval_ms: f64,
     /// Heartbeats go unanswered (a socket that went silent).
@@ -251,6 +271,9 @@ struct State {
     deaf: HashSet<SocketAddr>,
     /// Connections whose media no longer reaches the server from any socket.
     muted: HashSet<u64>,
+    /// When true, records every transport-opened RTP media packet arriving at the server.
+    capture_media: bool,
+    captured_media: Vec<CapturedMediaPacket>,
     udp_port: u16,
 }
 
@@ -314,6 +337,9 @@ impl State {
                 }
                 mls::Send::Text(to, op, d) => {
                     if let Some(conn) = self.conns.get_mut(&to) {
+                        if op == 22 {
+                            conn.dave_executed = true;
+                        }
                         conn.send(op, d);
                     }
                 }
@@ -379,6 +405,7 @@ impl VoiceServer {
                 feedback: Feedback::default(),
                 keyframe_interval_ms: None,
                 dave_version: 1,
+                suppress_client_connect: false,
                 heartbeat_interval_ms: 13750.0,
                 acks_muted: false,
                 next_detach: 1,
@@ -388,6 +415,8 @@ impl VoiceServer {
                 strays: 0,
                 deaf: HashSet::new(),
                 muted: HashSet::new(),
+                capture_media: false,
+                captured_media: Vec::new(),
                 udp_port,
             }),
             network,
@@ -507,6 +536,64 @@ impl VoiceServer {
 
     pub fn dave_version(&self) -> u16 {
         self.shared.lock().dave_version
+    }
+
+    /// Upgrades all active rooms from DAVE protocol version 0 to version 1 by sending `Op 25`
+    /// (MLS external sender) and `Op 24` (`epoch: 1, protocol_version: 1`) to every described
+    /// connection, matching Discord's Stage channel upgrade sequence.
+    pub fn upgrade_to_dave_v1(&self) -> usize {
+        let mut state = self.shared.lock();
+        state.dave_version = 1;
+        let rooms: Vec<((u64, u64), Vec<u64>)> = state
+            .rooms
+            .iter()
+            .map(|(room, members)| (*room, members.clone()))
+            .collect();
+        let mut upgraded = 0;
+        for (room, members) in rooms {
+            let Some(external) = state.groups.0.get(&room).map(Group::external_sender) else {
+                continue;
+            };
+            for conn_id in members {
+                if let Some(conn) = state.conns.get_mut(&conn_id).filter(|c| c.described) {
+                    conn.dave_executed = false;
+                    conn.send_binary(25, &external);
+                    conn.send(24, json!({"epoch": 1, "protocol_version": 1}));
+                    upgraded += 1;
+                }
+            }
+        }
+        state.note(format!(
+            "upgraded {upgraded} connection(s) from DAVE v0 to v1"
+        ));
+        upgraded
+    }
+
+    /// Number of connections to which the server has sent `Op 22` (`ExecuteTransition`).
+    pub fn dave_executed_count(&self) -> usize {
+        self.shared
+            .lock()
+            .conns
+            .values()
+            .filter(|conn| conn.dave_executed)
+            .count()
+    }
+
+    /// Starts (or resets) capturing every transport-opened RTP media packet received by the server.
+    pub fn start_media_capture(&self) {
+        let mut state = self.shared.lock();
+        state.captured_media.clear();
+        state.capture_media = true;
+    }
+
+    /// Returns a snapshot of captured transport-opened RTP media packets.
+    pub fn captured_media(&self) -> Vec<CapturedMediaPacket> {
+        self.shared.lock().captured_media.clone()
+    }
+
+    /// Suppresses Op 11 (`CLIENTS_CONNECT`) announcements for testing Stage channels without Op 11.
+    pub fn set_suppress_client_connect(&self, suppress: bool) {
+        self.shared.lock().suppress_client_connect = suppress;
     }
 
     /// HELLO's heartbeat interval for connections from now on.
@@ -709,6 +796,25 @@ impl VoiceServer {
     pub fn log(&self) -> Vec<String> {
         self.shared.lock().log.clone()
     }
+
+    /// Forces the next prepared DAVE transition ID to `next_id` and skips its Op 22 execution.
+    pub fn skip_next_transition(&self, next_id: u16) {
+        let mut state = self.shared.lock();
+        for group in state.groups.0.values_mut() {
+            group.skip_next_transition(next_id);
+        }
+    }
+
+    /// Sends one raw voice signaling op to every connection labelled `label`.
+    pub fn send_text(&self, label: &str, op: u8, d: Value) -> usize {
+        let mut state = self.shared.lock();
+        let mut sent = 0;
+        for conn in state.conns.values_mut().filter(|c| c.label == label) {
+            conn.send(op, d.clone());
+            sent += 1;
+        }
+        sent
+    }
 }
 
 fn op_of(text: &str) -> Option<(u64, Value)> {
@@ -861,6 +967,7 @@ fn text_op(
                 since: now,
                 closing: None,
                 detached: None,
+                dave_executed: false,
             };
             let kind = if stream { "screen" } else { "video" };
             let port = state.udp_port;
@@ -902,8 +1009,29 @@ fn text_op(
             };
             let interval = state.keyframe_interval_ms;
             let dave_version = state.dave_version;
-            let room = {
+            let suppress_connect = state.suppress_client_connect;
+            let room = state.conns.get(&conn_id)?.room;
+            let others: Vec<u64> = state.rooms.get(&room).cloned().unwrap_or_default();
+            let other_users: Vec<(u64, u32, Option<Value>)> = others
+                .iter()
+                .filter_map(|other| state.conns.get(other))
+                .filter(|other| other.described)
+                .map(|other| {
+                    let video = other
+                        .video
+                        .as_ref()
+                        .map(|video| moved_rtx(video, other.rtx_ssrc, other.rtx_alias));
+                    (other.user, other.audio_ssrc, video)
+                })
+                .collect();
+            let newcomer = {
                 let conn = state.conns.get_mut(&conn_id)?;
+                // In Stage channels (suppress_connect), Op 12 for active speakers can arrive before Op 4.
+                if suppress_connect {
+                    for (user, audio, video) in &other_users {
+                        conn.send(12, announcement(*user, *audio, video.as_ref()));
+                    }
+                }
                 conn.crypto = Some(Crypto::new(mode, &conn.key));
                 let mut description = json!({
                     "mode": mode.name(),
@@ -917,47 +1045,34 @@ fn text_op(
                     description["keyframe_interval"] = json!(ms);
                 }
                 conn.send(4, description);
-                conn.room
+                conn.described = true;
+                (conn.user, conn.audio_ssrc)
             };
             let external = (dave_version > 0)
                 .then(|| state.groups.0.get(&room).map(Group::external_sender))
                 .flatten();
-            let others: Vec<u64> = state.rooms.get(&room).cloned().unwrap_or_default();
-            let newcomer = {
-                let conn = state.conns.get_mut(&conn_id)?;
+            if let Some(conn) = state.conns.get_mut(&conn_id) {
                 if let Some(external) = external {
                     conn.send_binary(25, &external);
                 }
-                conn.described = true;
-                (conn.user, conn.audio_ssrc)
-            };
-            let other_users: Vec<(u64, u32, Option<Value>)> = others
-                .iter()
-                .filter_map(|other| state.conns.get(other))
-                .filter(|other| other.described)
-                .map(|other| {
-                    let video = other
-                        .video
-                        .as_ref()
-                        .map(|video| moved_rtx(video, other.rtx_ssrc, other.rtx_alias));
-                    (other.user, other.audio_ssrc, video)
-                })
-                .collect();
-            if let Some(conn) = state.conns.get_mut(&conn_id) {
-                if !other_users.is_empty() {
-                    let ids: Vec<String> = other_users
-                        .iter()
-                        .map(|(user, ..)| user.to_string())
-                        .collect();
-                    conn.send(11, json!({"user_ids": ids}));
-                }
-                for (user, audio, video) in &other_users {
-                    conn.send(12, announcement(*user, *audio, video.as_ref()));
+                if !suppress_connect {
+                    if !other_users.is_empty() {
+                        let ids: Vec<String> = other_users
+                            .iter()
+                            .map(|(user, ..)| user.to_string())
+                            .collect();
+                        conn.send(11, json!({"user_ids": ids}));
+                    }
+                    for (user, audio, video) in &other_users {
+                        conn.send(12, announcement(*user, *audio, video.as_ref()));
+                    }
                 }
             }
             for other in &others {
                 if let Some(conn) = state.conns.get_mut(other).filter(|c| c.described) {
-                    conn.send(11, json!({"user_ids": [newcomer.0.to_string()]}));
+                    if !suppress_connect {
+                        conn.send(11, json!({"user_ids": [newcomer.0.to_string()]}));
+                    }
                     conn.send(12, announcement(newcomer.0, newcomer.1, None));
                 }
             }
@@ -1297,6 +1412,7 @@ fn media(shared: &Shared, from: SocketAddr, bytes: &[u8]) {
         return;
     };
     let video = opened.payload_type != wire::OPUS;
+    let capture = state.capture_media;
     {
         let Some(sender) = state.conns.get_mut(&sender_id) else {
             return;
@@ -1321,6 +1437,26 @@ fn media(shared: &Shared, from: SocketAddr, bytes: &[u8]) {
             &mut sender.report.series.audio_in
         };
         Series::add(series, bytes.len());
+    }
+    if capture
+        && let Some(sender) = state.conns.get(&sender_id)
+    {
+        let packet = CapturedMediaPacket {
+            label: sender.label.clone(),
+            stream: sender.stream,
+            ssrc: opened.ssrc,
+            payload_type: opened.payload_type,
+            sequence: opened.sequence,
+            timestamp: opened.timestamp,
+            marker: opened.header.get(1).is_some_and(|b| b & 0x80 != 0),
+            rtx: wire::is_rtx(opened.payload_type),
+            padding_only: opened.payload.is_empty(),
+            post_execute: sender.dave_executed,
+            payload: opened.payload.clone(),
+        };
+        if state.captured_media.len() < 20_000 {
+            state.captured_media.push(packet);
+        }
     }
     let alias = state
         .conns

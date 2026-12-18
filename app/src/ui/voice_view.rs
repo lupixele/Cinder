@@ -14,7 +14,7 @@ use dc_state::{Channel, Id, User};
 use dc_tokens::Theme;
 use gpui::{
     AnyElement, Bounds, Context, FontWeight, Hsla, IntoElement, MouseMoveEvent, PathBuilder,
-    Pixels, Point, Rgba, SharedString, Window, canvas, deferred, div, img, linear_color_stop,
+    Pixels, Point, Rgba, SharedString, Window, deferred, div, img, linear_color_stop,
     linear_gradient, point, prelude::*, px, rgba,
 };
 use std::cell::RefCell;
@@ -326,6 +326,14 @@ fn mid(name: &str) -> Rgba {
     rgba(Theme::Midnight.color(name))
 }
 
+fn mid_icon(name: &str, size: f32, token: &str) -> gpui::Svg {
+    gpui::svg()
+        .path(format!("icons/{name}.svg"))
+        .size(px(size))
+        .flex_none()
+        .text_color(mid(token))
+}
+
 /// The notice over the sharer's own tile while no window of the client is focused (modules 638480, 919706, 200749:
 /// `root_eYyGVJ` over the tile, a `body-md/semibold` header 4px above a `body-sm/medium` line, 4px of padding).
 fn own_preview_paused() -> AnyElement {
@@ -466,12 +474,8 @@ pub(super) struct State {
     /// A task redraws every second for the call timer.
     ticking: bool,
     pub menu: Option<Menu>,
-    /// "Invite to Voice" in the sidebar was closed with its X.
-    pub invite_dismissed: bool,
-    /// Module 778768 (`VoiceInviteSuggestionsPopover`): popover open/hovered state and per-user send status.
-    pub invite_suggestions_open: bool,
-    pub invite_suggestions_hovered: bool,
-    pub invite_suggestions_sent: HashMap<Id, VoiceInviteSendState>,
+    /// Modules 220995 & 778768: "Invite to Voice" sidebar row & suggestions popover state.
+    pub invite_suggestions: super::voice_invite_suggestions::State,
     /// The channel row was the last thing pressed: it keeps its action icons instead of the timer.
     pub row_focus: bool,
     /// The Stream Quality submenu of the Share menu is open.
@@ -542,10 +546,7 @@ impl Default for State {
             watching: false,
             ticking: false,
             menu: None,
-            invite_dismissed: false,
-            invite_suggestions_open: false,
-            invite_suggestions_hovered: false,
-            invite_suggestions_sent: HashMap::new(),
+            invite_suggestions: Default::default(),
             row_focus: false,
             quality_open: false,
             suggest: false,
@@ -580,15 +581,10 @@ impl Default for State {
     }
 }
 
-/// Module 778768 (`VoiceInviteSuggestionsPopover`): per-user invite row send state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum VoiceInviteSendState {
-    Sending,
-    Sent,
-}
-
 /// Module 778768 (`582904.kt`): maximum number of voice invite suggestions shown in the popover.
-pub(super) const MAX_VOICE_INVITE_SUGGESTIONS: usize = 5;
+#[cfg(test)]
+pub(super) const MAX_VOICE_INVITE_SUGGESTIONS: usize =
+    super::voice_invite_suggestions::MAX_SUGGESTIONS;
 
 /// What `Grid` lays out: columns, rows, the tile's width (its height is that over 16:9) and the list's paddings.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2415,6 +2411,7 @@ impl Root {
                             .child(match av {
                                 Some(image) => img(image.clone())
                                     .size_full()
+                                    .rounded_full()
                                     .object_fit(gpui::ObjectFit::Cover)
                                     .into_any_element(),
                                 None => div()
@@ -2658,13 +2655,19 @@ impl Root {
                     .gap(px(4.))
                     .text_size(px(if compact { 14. } else { 16. }))
                     .line_height(px(if compact { 18. } else { 20. }))
-                    .text_color(rgba(0xffffffff))
+                    .text_color(mid("--control-overlay-secondary-text-default"))
                     .when(stream_tile && !idle, |this| {
-                        this.child(icon("voice_view_stream", 16., "--white"))
+                        this.child(mid_icon(
+                            "voice_view_stream",
+                            16.,
+                            "--control-overlay-secondary-text-default",
+                        ))
                     })
                     // `eb` of module 175203 (`titleIcon_7NOr2f`, size "xs" 16px, `currentColor`), user tiles only, drawn
                     // while idle too.
-                    .children(mark.map(|mark| icon(mark, 16., "--white")))
+                    .children(mark.map(|mark| {
+                        mid_icon(mark, 16., "--control-overlay-secondary-text-default")
+                    }))
                     .when(!idle, |this| {
                         this.child(
                             div()
@@ -2708,7 +2711,11 @@ impl Root {
                 };
                 this.open_tile_menu(subject, true, event.position(), cx);
             }))
-            .child(icon("voice_view_more", 16., "--white"));
+            .child(mid_icon(
+                "voice_view_more",
+                16.,
+                "--control-overlay-secondary-text-default",
+            ));
         let outside = self.vv.outside;
         let media = self.tile_media_for(person);
         let video = matches!(media, TileMedia::Video(_));
@@ -3068,8 +3075,8 @@ impl Root {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .bg(color("--opacity-black-60"))
-                        .child(icon(glyph, 32., "--white")),
+                        .bg(mid("--opacity-black-60"))
+                        .child(mid_icon(glyph, 32., "--white")),
                 )
             })
             .children(indicators)
@@ -5533,389 +5540,6 @@ impl Root {
         self.toggle_audio_menu_at("call-mic-chevron", cx);
     }
 
-    // ---- sidebar ----
-
-    /// `220995.js`: under the members of the call this client is in, "Invite to Voice" with a ring timer; it leaves
-    /// by itself after ten seconds, or with its X.
-    pub(super) fn voice_invite_row(
-        &self,
-        guild: Id,
-        channel: Id,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let call = self.call.as_ref()?;
-        let since = call.connected_at?;
-        if call.guild != guild
-            || call.channel != channel
-            || self.vv.invite_dismissed
-            || (!self.vv.invite_suggestions_open
-                && !self.vv.invite_suggestions_hovered
-                && since.elapsed() >= INVITE_ROW_TIMEOUT)
-        {
-            return None;
-        }
-        let allowed = self.current_guild().is_some_and(|known| {
-            known
-                .channels
-                .iter()
-                .find(|known| known.id == channel)
-                .is_some_and(|found| {
-                    self.can_in_channel(found, dc_state::permissions::CREATE_INSTANT_INVITE)
-                })
-        });
-        if !allowed {
-            return None;
-        }
-        Some(
-            div()
-                .id("voice-invite-row")
-                .group("voice-invite-row")
-                .flex_none()
-                .h(px(32.))
-                .pl(px(44.))
-                .pr(px(17.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .cursor_pointer()
-                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                    this.vv.invite_suggestions_hovered = *hovered;
-                    if *hovered {
-                        this.vv.invite_suggestions_open = true;
-                    }
-                    cx.notify();
-                }))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.vv.invite_suggestions_open = !this.vv.invite_suggestions_open;
-                    cx.notify();
-                }))
-                .child(
-                    div()
-                        .relative()
-                        .size(px(24.))
-                        .flex_none()
-                        .when(!super::motion::reduced(), |ring_box| {
-                            ring_box.child(
-                                canvas(
-                                    |_, _, _| (),
-                                    move |bounds, _, window, cx| {
-                                        let progress = (since.elapsed().as_secs_f32()
-                                            / INVITE_ROW_TIMEOUT.as_secs_f32())
-                                        .clamp(0., 1.);
-                                        paint_invite_ring(bounds, progress, window);
-                                        if invite_ring_wants_frame(
-                                            progress,
-                                            window.content_mask().bounds.intersects(&bounds),
-                                            window.is_window_active(),
-                                            cx.reduce_motion(),
-                                        ) {
-                                            window.request_animation_frame();
-                                        }
-                                    },
-                                )
-                                .absolute()
-                                .inset_0()
-                                .size_full(),
-                            )
-                        })
-                        .child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(icon("voice_view_invite_button", 14., "--channels-default")),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("voice-invite-row-label")
-                        .flex_1()
-                        .text_size(px(14.))
-                        .line_height(px(18.))
-                        .font_weight(FontWeight(500.))
-                        .text_color(color("--channels-default"))
-                        .group_hover("voice-invite-row", |style| {
-                            style.text_color(color("--interactive-text-hover"))
-                        })
-                        .child(dc_intl::tr("Invite to Voice")),
-                )
-                .child(
-                    div()
-                        .id("voice-invite-dismiss")
-                        .relative()
-                        .size(px(16.))
-                        .child(
-                            div()
-                                .group_hover("voice-invite-row", |style| style.opacity(0.))
-                                .child(icon("menu_caret", 16., "--channels-default")),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .opacity(0.)
-                                .group_hover("voice-invite-row", |style| style.opacity(1.))
-                                .child(icon("close", 16., "--channels-default")),
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.vv.invite_dismissed = true;
-                            this.vv.invite_suggestions_open = false;
-                            cx.notify();
-                        })),
-                )
-                .into_any_element(),
-        )
-    }
-
-    /// Module 778768 (`582904.kt`): up to 5 guild members not currently in `channel`'s voice states,
-    /// excluding self & bots, prioritizing online/active users.
-    pub(super) fn voice_invite_suggestions_for(&self, guild: Id, channel: Id) -> Vec<Id> {
-        let me = self.stores.current_user.as_ref().map(|u| u.id);
-        let in_vc: HashSet<Id> = self
-            .stores
-            .voice_members(guild, channel)
-            .into_iter()
-            .map(|vs| vs.user_id)
-            .collect();
-        let mut candidates: Vec<(u8, Id)> = self
-            .stores
-            .users
-            .values()
-            .filter(|u| Some(u.id) != me && !u.bot && !in_vc.contains(&u.id))
-            .map(|u| {
-                let rank = match self.stores.known_status(u.id).map(String::as_str) {
-                    Some("online") => 0,
-                    Some("idle") => 1,
-                    Some("dnd") => 2,
-                    _ => 3,
-                };
-                (rank, u.id)
-            })
-            .collect();
-        candidates.sort_by_key(|(rank, id)| (*rank, *id));
-        candidates
-            .into_iter()
-            .take(MAX_VOICE_INVITE_SUGGESTIONS)
-            .map(|(_, id)| id)
-            .collect()
-    }
-
-    /// Module 778768 (`popover_d8EjQE`): 260px right-side Voice Invite Suggestions popover (`o53CL2`),
-    /// max 5 40px member rows (`jYnGPG` Invite / Sending / `8BEiNn` Sent) + `"See more..."` (`NOP3Ry`) footer.
-    pub(super) fn voice_invite_suggestions_layer(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if !self.vv.invite_suggestions_open {
-            return None;
-        }
-        let (guild, channel) = self
-            .call
-            .as_ref()
-            .map(|c| (c.guild, c.channel))
-            .or_else(|| self.guild.zip(self.channel))?;
-        let suggestions = self.voice_invite_suggestions_for(guild, channel);
-
-        let rows: Vec<AnyElement> = suggestions
-            .into_iter()
-            .map(|uid| {
-                let user = self.stores.users.get(&uid);
-                let name = user
-                    .map(|u| self.call_member_name(Some(guild), u))
-                    .unwrap_or_else(|| format!("User {uid}"));
-                let avatar =
-                    user.and_then(|u| self.images.get(&super::avatar_source(u).0).cloned());
-                let activity_sub = self.stores.presence.get(uid, Some(guild)).and_then(|p| {
-                    p.visible_activities()
-                        .into_iter()
-                        .find(|a| a["type"].as_u64() != Some(4))
-                        .and_then(|a| a["name"].as_str())
-                        .map(str::to_owned)
-                });
-                let send_state = self.vv.invite_suggestions_sent.get(&uid).copied();
-                let trailing: AnyElement = match send_state {
-                    None => div()
-                        .id(SharedString::from(format!("voice-invite-send-{uid}")))
-                        .size(px(28.))
-                        .rounded(px(6.))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(color("--background-mod-subtle")))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(icon("user_plus", 16., "--channels-default"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.vv
-                                .invite_suggestions_sent
-                                .insert(uid, VoiceInviteSendState::Sending);
-                            let _ = this.requests.send(crate::net::Request::Rest {
-                                key: Some(format!("voice-invite-create:{channel}:{uid}")),
-                                method: reqwest::Method::POST,
-                                route: format!("/channels/{channel}/invites"),
-                                body: Some(serde_json::json!({})),
-                            });
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                    Some(VoiceInviteSendState::Sending) => div()
-                        .px(px(6.))
-                        .text_size(px(12.))
-                        .text_color(color("--text-muted"))
-                        .child("...")
-                        .into_any_element(),
-                    Some(VoiceInviteSendState::Sent) => div()
-                        .px(px(6.))
-                        .text_size(px(12.))
-                        .line_height(px(16.))
-                        .font_weight(FontWeight(500.))
-                        .text_color(color("--text-muted"))
-                        .child(dc_intl::t("8BEiNn"))
-                        .into_any_element(),
-                };
-                div()
-                    .id(SharedString::from(format!("voice-invite-sugg-{uid}")))
-                    .h(px(40.))
-                    .px(px(8.))
-                    .rounded(px(8.))
-                    .hover(|s| s.bg(color("--background-mod-subtle")))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .size(px(24.))
-                            .flex_none()
-                            .rounded_full()
-                            .overflow_hidden()
-                            .bg(color("--background-mod-subtle"))
-                            .children(avatar.map(|pic| img(pic).size(px(24.)).rounded_full())),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(14.))
-                                    .line_height(px(18.))
-                                    .font_weight(FontWeight(500.))
-                                    .text_color(color("--text-default"))
-                                    .child(name),
-                            )
-                            .when_some(activity_sub, |col, sub| {
-                                col.child(
-                                    div()
-                                        .truncate()
-                                        .text_size(px(12.))
-                                        .line_height(px(16.))
-                                        .font_weight(FontWeight(500.))
-                                        .text_color(color("--text-status-online"))
-                                        .child(sub),
-                                )
-                            }),
-                    )
-                    .child(trailing)
-                    .into_any_element()
-            })
-            .collect();
-
-        let card = div()
-            .id("voice-invite-suggestions-popover")
-            .occlude()
-            .absolute()
-            .left(px(329.))
-            .bottom(px(140.))
-            .w(px(260.))
-            .rounded(px(12.))
-            .border_1()
-            .border_color(color("--border-subtle"))
-            .bg(color("--background-surface-high"))
-            .shadow(vec![super::shadow_high()])
-            .p(px(8.))
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                this.vv.invite_suggestions_hovered = *hovered;
-                cx.notify();
-            }))
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.vv.invite_suggestions_open = false;
-                this.vv.invite_suggestions_hovered = false;
-                cx.notify();
-            }))
-            .child(
-                div()
-                    .px(px(8.))
-                    .py(px(4.))
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .font_weight(FontWeight(600.))
-                    .text_color(color("--text-muted"))
-                    .child(dc_intl::t("o53CL2")),
-            )
-            .children(rows)
-            .child(
-                div()
-                    .id("voice-invite-see-more")
-                    .h(px(40.))
-                    .px(px(8.))
-                    .rounded(px(8.))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(color("--background-mod-subtle")))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .size(px(24.))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(icon("audit_group", 18., "--channels-default")),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(14.))
-                            .line_height(px(18.))
-                            .font_weight(FontWeight(500.))
-                            .text_color(color("--text-default"))
-                            .child(dc_intl::t("NOP3Ry")),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.vv.invite_suggestions_open = false;
-                        this.open_invite(cx);
-                    })),
-            );
-
-        Some(deferred(card).with_priority(60).into_any_element())
-    }
-
-    /// Capture harness: `voice-invite-suggestions [open|close]` (module 778768).
-    #[cfg(feature = "capture")]
-    pub(crate) fn script_voice_invite_suggestions(
-        &mut self,
-        arg: &str,
-        cx: &mut Context<Self>,
-    ) -> String {
-        if arg.eq_ignore_ascii_case("close") {
-            self.vv.invite_suggestions_open = false;
-            cx.notify();
-            return "voice-invite-suggestions: closed".to_owned();
-        }
-        self.vv.invite_suggestions_open = true;
-        cx.notify();
-        "voice-invite-suggestions: open".to_owned()
-    }
-
     // ---- not in the call ----
 
     pub(in crate::ui) fn locked_voice_channel_notice(&self, channel: &Channel) -> AnyElement {
@@ -6364,12 +5988,17 @@ fn paint_ring_circle(cx: Pixels, cy: Pixels, radius: f32, stroke: Rgba, window: 
 /// and only where it can be seen. Scrolled out of the channel list (below the voice panel, say) it is painted but
 /// clipped away, and asking for frames there redrew the whole window at the display's rate for ten seconds after
 /// every join; the frame that scrolls it back draws it at its time and goes on from there.
-fn invite_ring_wants_frame(progress: f32, visible: bool, active: bool, reduced: bool) -> bool {
+pub(super) fn invite_ring_wants_frame(
+    progress: f32,
+    visible: bool,
+    active: bool,
+    reduced: bool,
+) -> bool {
     progress < 1. && visible && active && !reduced
 }
 
 /// `timer_MRjIbW`: 2px ring (`r = 11`) of `--border-normal` with `--border-strong` walking clockwise from 12 o'clock.
-fn paint_invite_ring(bounds: Bounds<Pixels>, progress: f32, window: &mut Window) {
+pub(super) fn paint_invite_ring(bounds: Bounds<Pixels>, progress: f32, window: &mut Window) {
     const RADIUS: f32 = 11.;
     let cx = bounds.origin.x + bounds.size.width * 0.5;
     let cy = bounds.origin.y + bounds.size.height * 0.5;
@@ -7070,6 +6699,7 @@ mod tests {
         );
         let snap = RtcStatsSnapshot {
             connected: true,
+            remote_video_wants: Default::default(),
             transport: TransportStats {
                 ping_ms: Some(18),
                 ..TransportStats::default()

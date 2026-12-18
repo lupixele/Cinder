@@ -1273,7 +1273,7 @@ impl Root {
                         if super::horizontal_rail().is_some() {
                             row.w(px(40. * pose.height)).h(px(40.))
                         } else {
-                            row.w(px(72.)).h(px(40. * pose.height))
+                            row.w(px(self.rail_width())).h(px(40. * pose.height))
                         }
                     })
                     .opacity(pose.opacity)
@@ -1293,9 +1293,9 @@ impl Root {
                         probe.then_some("dm-rail-badge"),
                     ))
                     // Module 396655 (`tO`), 771640 (`oi`), 862328 (`BlobMask`): 20×20 outer cutout with 16×16 inner badge.
-                    .children(
-                        upper_badge.map(|(glyph, bg)| render_rail_upper_badge(glyph, bg, 14.)),
-                    )
+                    .children(upper_badge.map(|(glyph, bg)| {
+                        render_rail_upper_badge(glyph, bg, self.ui_density().rail_padding() - 2.)
+                    }))
                     .into_any_element()
             })
             .collect()

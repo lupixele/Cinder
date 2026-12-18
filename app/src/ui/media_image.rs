@@ -322,7 +322,14 @@ fn attachment_url_at(attachment: &Attachment, width: u32, height: u32, ratio: f3
 }
 
 /// `window.devicePixelRatio` (module 835517) as the main window last drew: f32 bits, 1.0 until the first frame.
+#[cfg(not(test))]
 static PIXEL_RATIO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+// Tests run in parallel and some draw a 2x window, so each test thread keeps its own ratio.
+#[cfg(test)]
+thread_local! {
+    static PIXEL_RATIO: std::cell::Cell<u32> = const { std::cell::Cell::new(0x3f80_0000) };
+}
 
 /// Records the main window's scale factor (with the UI zoom); pictures asked for afterwards are sized for it. Returns
 /// whether it changed, so the pictures already sized for the old one can be asked for again.
@@ -330,7 +337,11 @@ pub(super) fn set_pixel_ratio(ratio: f32) -> bool {
     if !ratio.is_finite() || ratio <= 0. {
         return false;
     }
-    PIXEL_RATIO.swap(ratio.to_bits(), std::sync::atomic::Ordering::Relaxed) != ratio.to_bits()
+    #[cfg(not(test))]
+    let old = PIXEL_RATIO.swap(ratio.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    let old = PIXEL_RATIO.replace(ratio.to_bits());
+    old != ratio.to_bits()
 }
 
 /// Whether a picture's address is a media proxy copy sized for the pixel ratio (`scaled_image_url`).
@@ -386,7 +397,11 @@ pub(super) fn emoji_url_at_ratio(url: &str, ratio: f32) -> Option<String> {
 }
 
 pub(super) fn pixel_ratio() -> f32 {
-    f32::from_bits(PIXEL_RATIO.load(std::sync::atomic::Ordering::Relaxed))
+    #[cfg(not(test))]
+    let bits = PIXEL_RATIO.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    let bits = PIXEL_RATIO.get();
+    f32::from_bits(bits)
 }
 
 /// Whether `url` is served by Discord's media proxy (`media.discordapp.net`, `images-ext-*.discordapp.net`),

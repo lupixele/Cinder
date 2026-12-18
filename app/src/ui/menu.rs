@@ -2243,6 +2243,7 @@ impl Root {
             let (name, emoji_id) = parse_reaction_route(&op.emoji);
             self.stores
                 .apply_own_reaction(channel, message, name, emoji_id, op.add);
+            self.apply_forum_starter_own_reaction(channel, message, name, emoji_id, op.add);
             self.who_reacted_own_change(message, &op.emoji, false, op.add);
             cx.notify();
         }

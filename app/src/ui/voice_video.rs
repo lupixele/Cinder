@@ -372,6 +372,9 @@ pub(super) struct Video {
     /// Own stream queued to restart after Change Stream / Stream Quality / Share Stream Audio once `STREAM_DELETE`
     /// completes (or the short fallback timer fires).
     pending_restart: Option<PendingRestart>,
+    /// Follows a running game across launcher and match windows (`ApplicationSwitchingManager` / `StreamDirector`,
+    /// module 596339), reconfiguring video and soundshare in place when the active game window changes.
+    pub(super) stream_director: Option<dc_state::running_games::StreamDirector>,
     /// The focused stream we watched, which its owner ended: `ApplicationStreamingStore` keeps it `ENDED` (module
     /// 616356 closes every other ended stream at once), and its tile says "This stream has ended." (module 566331)
     /// until Close Stream.
@@ -2154,7 +2157,9 @@ impl Root {
             cx.notify();
             return;
         }
+        let director = self.video.stream_director.clone();
         self.stream_stop_key(key, cx);
+        self.video.stream_director = director;
         self.video.pending_restart = Some(PendingRestart {
             key,
             source,
@@ -2542,6 +2547,7 @@ impl Root {
         }
         self.video.pending_watch = None;
         self.video.pending_restart = None;
+        self.video.stream_director = None;
         self.video.ended_focus = None;
         self.video.ended_failed = false;
         self.video.watched_owners.clear();
@@ -2608,6 +2614,7 @@ impl Root {
     /// Ends the stream we send, if any (op 19 and the connection).
     pub(crate) fn stream_stop(&mut self, cx: &mut Context<Self>) {
         self.video.pending_restart = None;
+        self.video.stream_director = None;
         let own: Vec<StreamKey> = self
             .video
             .streams
@@ -2634,6 +2641,7 @@ impl Root {
         live.controls.stop();
         self.video_forget_stream(key.owner(), cx);
         if live.last.role == Role::Send {
+            self.video.stream_director = None;
             self.streamer_mode_on_stream(false);
             self.sync_quest_heartbeats(cx);
         }
@@ -3240,6 +3248,116 @@ impl Root {
         });
     }
 
+    /// `ApplicationSwitchingManager._onGameDetectionUpdate` (module 596339): while our own stream follows a detected
+    /// game (such as a launcher transitioning into a match window), re-evaluates the target window on each scan and
+    /// switches both video and process-loopback audio in place when the target window changes.
+    #[cfg(all(windows, not(feature = "capture")))]
+    pub(super) fn stream_follow_running_games(&mut self, cx: &mut Context<Self>) {
+        use dc_state::running_games::{DirectorAction, StreamApp};
+        let Some(director) = self.video.stream_director.clone() else {
+            return;
+        };
+        if !self.own_stream_active() {
+            // A restart has no stream for a moment and goes on with the same game.
+            if self.video.pending_restart.is_none() {
+                self.video.stream_director = None;
+            }
+            return;
+        }
+        let expected_current = director.current().clone();
+        let running: Vec<dc_state::running_games::Game> =
+            self.detect.store.running_games().to_vec();
+        cx.spawn(async move |this, cx| {
+            let switched = cx
+                .background_executor()
+                .spawn(async move {
+                    let apps: Vec<StreamApp> = running
+                        .iter()
+                        .filter_map(|game| {
+                            let hwnd = game.pid.and_then(dc_detect::main_window);
+                            StreamApp::from_game(game, hwnd)
+                        })
+                        .collect();
+                    let mut next = director;
+                    match next.on_update(&apps) {
+                        DirectorAction::Switch(target) => {
+                            let hwnd = target.window_handle?;
+                            let source = dc_media::screen::window_source_fallback(
+                                hwnd,
+                                &target.name,
+                            )?;
+                            Some((next, target, source))
+                        }
+                        DirectorAction::Keep | DirectorAction::Pause | DirectorAction::Stop => None,
+                    }
+                })
+                .await;
+            let Some((next_director, target, source)) = switched else {
+                return;
+            };
+            let _ = this.update(cx, |root, cx| {
+                if !root.own_stream_active()
+                    || root
+                        .video
+                        .stream_director
+                        .as_ref()
+                        .is_none_or(|current| current.current() != &expected_current)
+                {
+                    return;
+                }
+                let prefs = super::go_live::Prefs::load();
+                let account = root.stream_account();
+                let (_, resolution, fps) = prefs.start_choice(account);
+                let Some((settings, resolution_used, fps_used)) =
+                    super::go_live::settings_for(&source, resolution, fps, prefs.sound)
+                else {
+                    return;
+                };
+                let icon = source
+                    .icon
+                    .as_ref()
+                    .and_then(super::video_tiles::render_image);
+                let display_name = if target.name.is_empty() {
+                    source.name.clone()
+                } else {
+                    target.name.clone()
+                };
+                info!(
+                    from_pid = expected_current.pid,
+                    from_window = ?expected_current.window_handle,
+                    to_pid = target.pid,
+                    to_window = ?target.window_handle,
+                    exe = %target.exe_name,
+                    sound = prefs.sound,
+                    "stream: following detected game to new window"
+                );
+                root.video.stream_director = Some(next_director);
+                let focus = root.vv.focus.tile;
+                root.stream_restart(
+                    StreamSource::Screen(settings),
+                    Started {
+                        #[cfg(target_os = "linux")]
+                        _pick: None,
+                        name: display_name,
+                        info: source,
+                        quality: (resolution_used, fps_used),
+                        icon,
+                    },
+                    focus,
+                    cx,
+                );
+            });
+        })
+        .detach();
+    }
+
+    #[cfg(not(all(windows, not(feature = "capture"))))]
+    pub(super) fn stream_follow_running_games(&mut self, _cx: &mut Context<Self>) {
+        if self.video.stream_director.is_some() && !self.own_stream_active() {
+            self.video.stream_director = None;
+        }
+    }
+
     /// Records a status change; an ended stream is dropped, and the gateway told when it does not know yet.
     fn stream_changed(&mut self, update: StreamUpdate, tell_gateway: bool, cx: &mut Context<Self>) {
         info!(status = ?update.status, viewers = update.viewers, "stream status");
@@ -3252,6 +3370,7 @@ impl Root {
                 let focused =
                     self.vv.focus.tile == Some((key.owner(), super::video_tiles::TileKind::Stream));
                 if live.last.role == Role::Send {
+                    self.video.stream_director = None;
                     self.streamer_mode_on_stream(false);
                     self.video.pending_restart = None;
                     if focused {

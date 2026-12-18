@@ -115,6 +115,7 @@ impl Root {
                 .child(match self.stream_preview_image(guild_id, target, user) {
                     Some(image) => img(image)
                         .size_full()
+                        .rounded(px(6.))
                         .object_fit(gpui::ObjectFit::Contain)
                         .into_any_element(),
                     None => div()

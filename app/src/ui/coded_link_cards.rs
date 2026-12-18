@@ -827,6 +827,9 @@ impl Root {
             }
             InviteClick::Modal => self.open_accept_invite_modal(key, cx),
             InviteClick::Transition { guild, channel } => {
+                if self.settings.is_some() {
+                    self.close_settings(cx);
+                }
                 let channel = channel.filter(|channel| {
                     self.stores.guild(guild).is_some_and(|known| {
                         known
@@ -1161,6 +1164,7 @@ impl Root {
                         img(picture)
                             .w_full()
                             .h(px(164.))
+                            .rounded_t(px(4.))
                             .object_fit(ObjectFit::Cover),
                     )
             });

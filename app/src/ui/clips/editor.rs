@@ -157,7 +157,7 @@ impl Editor {
             let mut field = Field::new(editor_style(), cx);
             field.set_keeps_text(true);
             field.set_reports_all_edits(true);
-            field.set_single_line(true);
+            field.set_scrolling_single_line();
             field.set_max_utf16(200);
             field
         });

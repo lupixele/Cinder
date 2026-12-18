@@ -5,6 +5,7 @@
 
 use super::SourceId;
 use super::portal::{self, Portal};
+use super::worker::{ClosePolicy, SourceState, classify_source_state};
 use crate::{Error, Result};
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -362,6 +363,19 @@ impl Capture {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .is_closed()
+    }
+
+    pub(crate) fn source_state(&mut self, stop_requested: bool) -> SourceState {
+        classify_source_state(
+            stop_requested,
+            !self.is_source_alive(),
+            false,
+            ClosePolicy {
+                close_confirms_gone: true,
+                poll_source_while_open: false,
+            },
+            None,
+        )
     }
 
     /// A stream that stopped delivering has nothing to repaint: it is alive as long as its session is.

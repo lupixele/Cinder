@@ -70,6 +70,9 @@ pub(super) enum Body {
     /// A quick reaction of the message hover bar (`np` in module 891522): `:name:` in `body-sm/medium` `text-strong`
     /// over the hint in `body-xs/normal` `text-default`, both centred (`emojiTooltipText_V_VY9Q`).
     Emoji(SharedString, SharedString),
+    /// An emoji in a message (module 930101): the rich tooltip of module 683063 with the emoji at 48px as its asset,
+    /// 8px before its name (one line) and `515vjG`.
+    MessageEmoji(super::emoji_popout::Kind),
     /// A profile badge (`ed.A` in module 328464): the art over the eyebrow, the title in the display face and a line
     /// of text, centred in a 200px card. `image` is the key of the art in `Root::images`.
     Badge {
@@ -246,7 +249,7 @@ impl Tip {
 pub(super) struct Active {
     key: SharedString,
     tip: Tip,
-    anchor: Bounds<Pixels>,
+    pub(super) anchor: Bounds<Pixels>,
     /// The window whose element it belongs to (`anchor` is in that window's coordinates); `None` is the main window.
     pub(super) window: Option<WindowId>,
 }
@@ -287,6 +290,8 @@ fn drawn_in(tip: Option<WindowId>, layer: WindowId, main: bool) -> bool {
 pub(super) struct Pending {
     pub(super) key: SharedString,
     pub(super) window: WindowId,
+    /// Where the target is, when the caller knew it.
+    pub(super) anchor: Option<Bounds<Pixels>>,
 }
 
 /// Where the box goes around its target, pushed along the target's edge to stay in the viewport.
@@ -804,6 +809,7 @@ impl Root {
         let request = std::rc::Rc::new(Pending {
             key: key.clone(),
             window,
+            anchor,
         });
         self.tip_pending = Some(request.clone());
         cx.spawn(async move |this, cx| {
@@ -1136,7 +1142,7 @@ impl Root {
                             .line_height(px(12.))
                             .font_weight(FontWeight(500.))
                             .when_some(picture.clone(), |this, picture| {
-                                this.child(img(picture).size(px(24.)))
+                                this.child(img(picture).size(px(24.)).rounded(px(8.)))
                             })
                             .when(picture.is_none(), |this| this.child(acronym)),
                     )
@@ -1150,6 +1156,31 @@ impl Root {
                     )
                     .into_any_element()
             }
+            Body::MessageEmoji(kind) => frame()
+                .max_w(px(272.))
+                .gap(px(8.))
+                .items_center()
+                .text_size(px(14.))
+                .line_height(px(18.))
+                .child(self.emoji_picture(kind))
+                .child(
+                    div()
+                        .min_w(px(0.))
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .truncate()
+                                .font_weight(FontWeight(500.))
+                                .child(kind.label()),
+                        )
+                        .child(
+                            div()
+                                .text_color(color("--text-subtle"))
+                                .child(dc_intl::t("515vjG")),
+                        ),
+                )
+                .into_any_element(),
             Body::Emoji(name, hint) => frame()
                 .flex_col()
                 .text_center()

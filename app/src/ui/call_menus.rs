@@ -217,10 +217,10 @@ impl Line {
         self
     }
 
-    /// `labelContainer_M3qk4j`: 32px of min height with 8px of padding; the captured rows are 34, 36 with an icon or a
-    /// control, 52 with a second line (`context_menu::Row::height`).
+    /// `labelContainer_M3qk4j`: 32px of min height with 8px of padding (4px vertically at Compact); the captured
+    /// rows are 34, 36 with an icon or a control, 52 with a second line (`context_menu::Row::height`).
     fn height(&self) -> f32 {
-        if self.sub.is_some() {
+        let base = if self.sub.is_some() {
             52.
         } else if self.icon.is_some()
             || self.check.is_some()
@@ -230,7 +230,8 @@ impl Line {
             36.
         } else {
             34.
-        }
+        };
+        super::current_density().menu_item_height(base)
     }
 }
 
@@ -1870,7 +1871,8 @@ impl Root {
         .flex_none()
         .child(self.anchor_probe(probe))
         .min_h(px(line.height()))
-        .p(px(8.))
+        .px(px(8.))
+        .py(px(self.ui_density().menu_item_padding_y()))
         .rounded(px(2.))
         .flex()
         .items_center()

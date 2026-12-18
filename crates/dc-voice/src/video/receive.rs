@@ -712,6 +712,24 @@ impl Receivers {
         self.sources.retain(|s| s.user != user);
     }
 
+    /// Drops buffered RTP packets and partial access units across all sources on a Stage v0 -> v1
+    /// encryption switch while preserving SSRC/layer bindings and reception statistics. Clears any
+    /// decrypt hold and arms immediate keyframe requests so old unencrypted packets cannot stall PLI.
+    pub fn reset_buffers(&mut self) {
+        for source in &mut self.sources {
+            source.window = Window::default();
+            source.assembler = Assembler::new(source.codec.unwrap_or(VideoCodec::H264));
+            source.awaiting = true;
+            source.decrypt_held = false;
+            source.last_undecryptable = None;
+            source.last_pli = None;
+            source.awaiting_since = None;
+            source.freeze_warned = false;
+            source.last_resync = None;
+        }
+        self.dave_key_state = None;
+    }
+
     /// Queues one authenticated video or video-RTX RTP packet accepted by `self.codecs`. Unknown SSRCs are dropped.
     pub fn push(&mut self, mut rtp: Rtp, now: Instant) {
         let (original, codec, media_pt, ssrc, sequence) =
@@ -1187,7 +1205,7 @@ pub(crate) fn hand_over(
     }
     let mut offered = 0;
     for unit in ready {
-        if !dave.contains(unit.user) {
+        if !dave.admits(unit.user) {
             // The chain is broken for this user whatever comes next, but hold PLIs until DAVE knows them.
             receivers.handed.dave_unknown += 1;
             receivers.hold_keyframe_undecryptable(unit.user, now);
@@ -1251,6 +1269,8 @@ struct Slot {
     send: mpsc::SyncSender<Job>,
     /// The decoder refused something and wants a keyframe.
     lost: Arc<AtomicBool>,
+    /// Set when the slot is dropped so an in-flight decode never delivers a pre-switch picture.
+    cancelled: Arc<AtomicBool>,
     playout: Playout,
     stats: Arc<DecoderStats>,
     thread: Option<JoinHandle<()>>,
@@ -1258,6 +1278,7 @@ struct Slot {
 
 impl Drop for Slot {
     fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
         // Closing the channel ends the thread; it is not joined here so a slow hardware decoder cannot stall the
         // audio loop.
         let _ = self.thread.take();
@@ -1395,6 +1416,17 @@ impl Decoders {
         self.failed.remove(&user);
     }
 
+    /// Drops every active decoder slot and its queued frames (both channel and playout queue).
+    pub fn clear(&mut self) {
+        self.slots.clear();
+        self.failed.clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn active_slots(&self) -> usize {
+        self.slots.len()
+    }
+
     /// Users whose decoder has been given access units for [`DECODER_STALL`] without giving back a picture. Their
     /// decoder is dropped (its thread ends) and a fresh one starts with the next keyframe.
     pub fn take_stalled(&mut self, now: Instant) -> Vec<u64> {
@@ -1446,6 +1478,8 @@ impl Decoders {
         let (send, receive) = mpsc::sync_channel::<Job>(DECODER_QUEUE);
         let lost = Arc::new(AtomicBool::new(false));
         let flag = lost.clone();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let stop = Arc::clone(&cancelled);
         let hub = self.hub.clone();
         let source = (self.kind)(user);
         let stats = Arc::new(DecoderStats::default());
@@ -1524,6 +1558,9 @@ impl Decoders {
                     let Some(job) = held.pop_front() else {
                         continue;
                     };
+                    if stop.load(Ordering::Acquire) {
+                        return;
+                    }
                     let decoding = std::time::Instant::now();
                     match codec {
                         VideoCodec::H264 => {
@@ -1564,6 +1601,9 @@ impl Decoders {
                                 decoder_stats
                                     .keyframes_decoded
                                     .fetch_add(1, Ordering::Relaxed);
+                            }
+                            if stop.load(Ordering::Acquire) {
+                                return;
                             }
                             hub.deliver(RemoteFrame {
                                 user,
@@ -1612,6 +1652,7 @@ impl Decoders {
             starved_since: None,
             send,
             lost,
+            cancelled,
             playout: Playout::default(),
             stats,
             thread: Some(thread),
@@ -2631,5 +2672,64 @@ mod tests {
             "the H.264 chain goes on without waiting for another keyframe"
         );
         assert_eq!(receivers.tally().rtx_outside_window, 1);
+    }
+
+    #[test]
+    fn stage_switch_reset_drops_buffered_unencrypted_rtp_and_decoders_and_requests_pli_without_decrypt_hold() {
+        // Buffered unencrypted video RTP in Receivers and queued frames in Decoders must
+        // be dropped at the Stage v0 -> v1 switch, a PLI must be requested immediately, and old
+        // unencrypted packets must not trigger decrypt_held.
+        let now = Instant::now();
+        let is_pli = |(header, _): &([u8; 8], Vec<u8>)| header[1] == 206 && header[0] & 31 == 1;
+        let delivered = Arc::new(AtomicU64::new(0));
+        let delivered_sink = Arc::clone(&delivered);
+        let hub = VideoHub::new();
+        hub.set_sink(Some(Arc::new(move |_| {
+            delivered_sink.fetch_add(1, Ordering::Relaxed);
+        })));
+        let mut decoders = Decoders::new(hub, |_| VideoSource::Camera);
+        let mut receivers = Receivers::default();
+        receivers.announce(1, 100, 101).unwrap();
+
+        let (mut dave, _peer) = crate::dave::Dave::test_stage_upgrade_prepared_pair(9, 7);
+        assert!(dave.unencrypted());
+
+        // Queue an unencrypted frame into Decoders (held in the decoder slot/queue) and buffer an
+        // unencrypted RTP frame inside Receivers before Op 22 switches to v1.
+        let _ = decoders.offer(1, VideoCodec::H264, vec![0, 0, 0, 1, 0x65, 0x88], 3000, now);
+        assert_eq!(decoders.active_slots(), 1);
+        let mut unencrypted_pkt = rtp(101, 100, 1, true, &[0x65, 0x88, 0x99]);
+        unencrypted_pkt.timestamp = 6000;
+        receivers.push(unencrypted_pkt, now);
+
+        // Execute v0 -> v1 switch and run the switch clears.
+        assert_eq!(dave.execute(7), Ok(true));
+        assert_eq!(dave.protocol(), 1);
+        decoders.clear();
+        receivers.reset_buffers();
+        assert_eq!(decoders.active_slots(), 0);
+        assert!(
+            receivers.source_of(1).is_some(),
+            "reset_buffers must preserve SSRC bindings"
+        );
+
+        // First post-switch hand_over must see zero old unencrypted packets (no decrypt failure,
+        // no decrypt_held), and feedback must immediately emit a PLI for a fresh encrypted keyframe.
+        assert_eq!(hand_over(&mut receivers, &mut decoders, &mut dave, now), 0);
+        assert_eq!(
+            receivers.tally().dave_failures,
+            0,
+            "buffered pre-switch unencrypted RTP must not reach decrypt after switch"
+        );
+        assert!(
+            receivers.feedback(7, now).iter().any(is_pli),
+            "switch reset must emit PLI immediately without decrypt_held"
+        );
+        std::thread::sleep(Duration::from_millis(40));
+        assert_eq!(
+            delivered.load(Ordering::Relaxed),
+            0,
+            "cleared decoders must not deliver pre-switch unencrypted frames after switch"
+        );
     }
 }

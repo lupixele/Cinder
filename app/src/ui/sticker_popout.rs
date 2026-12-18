@@ -939,7 +939,7 @@ impl Root {
                     .children(
                         icon_image
                             .filter(|_| has_icon)
-                            .map(|picture| img(picture).size(px(32.))),
+                            .map(|picture| img(picture).size(px(32.)).rounded(px(10.))),
                     ),
             )
             .child(

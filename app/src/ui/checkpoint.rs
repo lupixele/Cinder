@@ -1391,6 +1391,7 @@ impl Root {
             deferred(
                 div()
                     .id("checkpoint-coachmark-layer")
+                    .block_mouse_except_scroll()
                     .absolute()
                     .left(px(left))
                     .top(px(top))
@@ -1545,6 +1546,7 @@ impl Root {
             deferred(
                 div()
                     .id("checkpoint-relaunch-coachmark")
+                    .block_mouse_except_scroll()
                     .absolute()
                     .left(px(12.))
                     .bottom(px(74.))

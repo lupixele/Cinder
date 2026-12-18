@@ -68,9 +68,9 @@ pub(crate) fn intercept(request: Request, updates: &UnboundedSender<Update>) -> 
             generation,
         } => {
             tap(&sim, &controls.hub());
+            let (task, mut events) = dc_voice::connect(join, &controls);
             let updates = updates.clone();
             tokio::spawn(async move {
-                let (task, mut events) = dc_voice::connect(join, &controls);
                 while let Some(event) = events.recv().await {
                     if updates.send(Update::Voice(generation, event)).is_err() {
                         break;
@@ -88,9 +88,9 @@ pub(crate) fn intercept(request: Request, updates: &UnboundedSender<Update>) -> 
         } => {
             tap(&sim, &hub);
             let key = join.key;
+            let (task, mut events) = dc_voice::connect_stream(join, source, &hub, &controls);
             let updates = updates.clone();
             tokio::spawn(async move {
-                let (task, mut events) = dc_voice::connect_stream(join, source, &hub, &controls);
                 while let Some(event) = events.recv().await {
                     // Previews would be uploaded to Discord: here they are only counted.
                     if let dc_voice::StreamEvent::Preview { jpeg } = &event {

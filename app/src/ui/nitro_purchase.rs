@@ -1463,6 +1463,7 @@ impl Root {
                 // The slate editor's text is pure white (computed colour of the span in the capture).
                 style.text = "--white".into();
                 let mut editor = Editor::new(style, cx);
+                editor.set_max_height(px(85.));
                 editor.set_max_utf16(GIFT_MESSAGE_LIMIT);
                 editor.set_reports_all_edits(true);
                 editor.set_text(DEFAULT_GIFT_MESSAGE);
@@ -2451,7 +2452,9 @@ impl Root {
                         .flex_none()
                         .rounded(px(8.))
                         .overflow_hidden()
-                        .children(picture.map(|picture| gpui::img(picture).size(px(40.)))),
+                        .children(
+                            picture.map(|picture| gpui::img(picture).size(px(40.)).rounded(px(8.))),
+                        ),
                 )
                 .child(Self::nitro_text(
                     gifts_away(remaining, &tier),
@@ -2794,7 +2797,10 @@ impl Root {
                 .items_center()
                 .justify_center()
                 .child(match pic {
-                    Some(image) => gpui::img(image).size_full().into_any_element(),
+                    Some(image) => gpui::img(image)
+                        .size_full()
+                        .rounded_full()
+                        .into_any_element(),
                     None => Self::nitro_text(initial, 11., 14., 700., "--white").into_any_element(),
                 });
             div()
@@ -2905,6 +2911,8 @@ impl Root {
                             ))
                             .children(recipient_search.map(|ed| {
                                 div()
+                                    .min_w(px(0.))
+                                    .overflow_hidden()
                                     .px(px(8.))
                                     .py(px(5.))
                                     .rounded(px(6.))
@@ -2960,6 +2968,7 @@ impl Root {
                                                         .child(match pic {
                                                             Some(image) => gpui::img(image)
                                                                 .size_full()
+                                                                .rounded_full()
                                                                 .into_any_element(),
                                                             None => Self::nitro_text(
                                                                 initial, 11., 14., 700.,
@@ -4934,6 +4943,7 @@ impl Root {
                                         .child(match me_pic {
                                             Some(pic) => gpui::img(pic)
                                                 .size_full()
+                                                .rounded_full()
                                                 .object_fit(gpui::ObjectFit::Cover)
                                                 .into_any_element(),
                                             None => icon("nitro_wheel", 20., "--white")
@@ -6530,7 +6540,7 @@ impl Root {
         }
         let editor = cx.new(|cx| {
             let mut ed = Editor::new(super::editor_style(), cx);
-            ed.set_single_line(true);
+            ed.set_scrolling_single_line();
             ed.set_placeholder("Search friends".to_owned());
             ed.set_reports_all_edits(true);
             ed

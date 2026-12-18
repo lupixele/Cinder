@@ -5031,6 +5031,24 @@ impl Stores {
         }
     }
 
+    /// `LOAD_MESSAGE_INTERACTION_DATA_SUCCESS` (module 596344): attaches fetched command data to one message.
+    pub fn set_message_interaction_data(
+        &mut self,
+        channel: Id,
+        message: Id,
+        data: message_kinds::InteractionData,
+    ) -> bool {
+        let Some(known) = self
+            .messages
+            .get_mut(&channel)
+            .and_then(|list| list.iter_mut().find(|known| known.id == message))
+        else {
+            return false;
+        };
+        known.extra.interaction_data = Some(Box::new(data));
+        true
+    }
+
     /// Members in a voice channel, in the order they joined.
     pub fn voice_members(&self, guild: Id, channel: Id) -> Vec<&VoiceState> {
         self.voice_states

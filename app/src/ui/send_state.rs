@@ -711,6 +711,7 @@ impl Root {
     ) {
         self.forward_send_ended(nonce, matches!(outcome, Outcome::Sent(_)), cx);
         self.group_dm_invite_send_ended(nonce, matches!(outcome, Outcome::Sent(_)), cx);
+        self.voice_invite_dm_send_ended(nonce, matches!(outcome, Outcome::Sent(_)), cx);
         let resolved = self
             .send_ui
             .id_of_nonce_in_channel(channel, nonce)

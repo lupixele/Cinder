@@ -772,6 +772,7 @@ impl Root {
                     .border_color(color("--input-border-default"))
                     .bg(color("--input-background-default"))
                     .on_click(move |_, window, cx| window.focus(&focus, cx))
+                    .when(!long, |this| this.min_w(px(0.)).overflow_hidden())
                     .child(editor)
                     .into_any_element(),
             );

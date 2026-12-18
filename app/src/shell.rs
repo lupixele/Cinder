@@ -146,6 +146,18 @@ impl Shell {
             cx.quit();
             return false;
         }
+        if matches!(update, Update::Tray(Action::Restart)) {
+            return match crate::relaunch::start_successor() {
+                Ok(()) => {
+                    cx.quit();
+                    false
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "restart: could not start a new copy");
+                    true
+                }
+            };
+        }
         if matches!(update, Update::Tray(Action::Show)) {
             window.activate_window();
             return true;
@@ -534,7 +546,13 @@ impl Shell {
 }
 
 impl Render for Shell {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(target_os = "windows")]
+        if !matches!(self.screen, Screen::Main(_)) {
+            crate::ui::sync_opaque_window(window, cx);
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = cx;
         let screen: AnyElement = match &self.screen {
             Screen::Empty => div().into_any_element(),
             Screen::Login(login) => login.clone().into_any_element(),

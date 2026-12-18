@@ -6,12 +6,12 @@
 //! shape (the call loop interleaves audio devices and the mixer too tightly to share one function).
 use crate::{
     DisconnectReason, clock,
-    dave::Dave,
+    dave::{Dave, PrepareOutcome},
     mixer::Mixer,
     playout::CallPlayout,
     rtc_stats::{
         InboundAudioStats, InboundUserStats, InboundVideoStats, OutboundAudioStats, OutboundStats,
-        OutboundVideoStats, ScreenshareStats, StreamStats, TransportStats,
+        OutboundVideoStats, RemoteWantsTracker, ScreenshareStats, StreamStats, TransportStats,
     },
     rtp::{self, Mode, Transport},
     session::{
@@ -392,6 +392,18 @@ impl Capture {
             Self::Sim(_) => None,
         }
     }
+
+    fn delivered(&self) -> u64 {
+        match self {
+            Self::Screen(worker) => worker.delivered(),
+            Self::Synthetic(source, ..) => source.produced(),
+            #[cfg(feature = "sim")]
+            Self::Sim(share) => {
+                let (produced, skipped, _) = share.source.counts();
+                produced.saturating_add(skipped)
+            }
+        }
+    }
     /// The owner's own tile shows what the encoder takes, every picture, as the native engine's local video sink does
     /// (the self stream tile of module 555148 renders the stream's own video). Only the test pattern keeps the timed
     /// preview of `LOCAL_PREVIEW_INTERVAL`.
@@ -764,25 +776,275 @@ fn ticks(elapsed: Duration) -> u32 {
     (elapsed.as_micros() * 48 / 1000) as u32
 }
 
+/// Outcome of applying a stream `Op 21` (`DavePrepareTransition`) or `Op 22` (`DaveExecuteTransition`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct StreamTransitionEffect {
+    send_ready: bool,
+    force_keyframe: bool,
+    send_pli: bool,
+    reset_invalid: bool,
+    executed_ok: bool,
+}
+
+/// One-shot Stage v0 -> v1 encryption switch for a Go Live stream connection.
+/// Fires at most once, only when `dave.protocol()` transitions from 0 to 1.
+/// Ordinary encrypted streams (protocol 1 from the start) never trip it.
+#[derive(Default)]
+struct StreamStageSwitch {
+    was_unencrypted: bool,
+}
+
+struct StreamSwitchMedia<'a> {
+    sender: &'a mut Option<VideoSender>,
+    frames: &'a mut mpsc::Receiver<EncodedFrame>,
+    awaiting_keyframe: &'a mut bool,
+    sent_keyframe: &'a mut bool,
+    live_announced: &'a mut bool,
+    pending_audio: &'a mut VecDeque<f32>,
+    sound: &'a mut mpsc::Receiver<AudioChunk>,
+    playout: Option<&'a CallPlayout>,
+    was_watch_active: &'a mut bool,
+    stream_gen: u64,
+    owner: u64,
+    mixer: &'a mut Mixer,
+    hub: &'a VideoHub,
+    audio_clock: &'a mut clock::FrameClock,
+    receivers: &'a mut Receivers,
+    decoders: &'a mut Decoders,
+}
+
+impl StreamStageSwitch {
+    fn note_unencrypted(&mut self, dave: &Dave) {
+        if dave.unencrypted() {
+            self.was_unencrypted = true;
+        }
+    }
+
+    /// Runs the full encryption switch once when `dave` moves from version 0 to version 1.
+    /// Returns `true` if the switch ran; ordinary v1 connections always return `false`.
+    fn finish(&mut self, dave: &Dave, media: &mut StreamSwitchMedia<'_>) -> bool {
+        if dave.unencrypted() {
+            self.was_unencrypted = true;
+            return false;
+        }
+        if !self.was_unencrypted {
+            return false;
+        }
+        self.was_unencrypted = false;
+        if let Some(sender) = media.sender.as_mut() {
+            sender.clear();
+        }
+        while media.frames.try_recv().is_ok() {}
+        *media.awaiting_keyframe = true;
+        *media.sent_keyframe = false;
+        *media.live_announced = false;
+        media.pending_audio.clear();
+        while media.sound.try_recv().is_ok() {}
+        if let Some(p) = media.playout {
+            let _ = p.clear_stream_for_switch(media.stream_gen, media.owner);
+            *media.was_watch_active = false;
+        } else {
+            media.mixer.clear();
+            media.hub.clear_stream_audio_of(media.owner);
+            media.audio_clock.reset();
+        }
+        media.decoders.clear();
+        media.receivers.reset_buffers();
+        true
+    }
+}
+
+struct WatchAudio<'a> {
+    playout: Option<&'a CallPlayout>,
+    was_active: &'a mut bool,
+    stream_gen: u64,
+    owner: u64,
+    mixer: &'a mut Mixer,
+    hub: &'a VideoHub,
+    audio_queue: u64,
+    audio_clock: &'a mut clock::FrameClock,
+}
+
+/// Steps watched stream audio on one 20 ms tick for both `CallPlayout` and headless `Mixer`.
+/// Gated on `dave.media_ready() && transport_ready`, matching call audio and module 510098
+/// so unencrypted Stage audio keeps playing between preparing and running an upgrade.
+fn tick_watch_audio(dave: &Dave, transport_ready: bool, audio: &mut WatchAudio<'_>, now: Instant) {
+    let enabled = dave.media_ready() && transport_ready;
+    if enabled {
+        if audio.playout.is_some() {
+            *audio.was_active = true;
+        } else {
+            // One frame per 20 ms of real time: fallback path when no CallPlayout is attached.
+            for _ in 0..audio.audio_clock.due(now.into_std()) {
+                if let Some(frame) = audio.mixer.pop_stereo() {
+                    audio.hub.push_stream_audio(audio.owner, audio.audio_queue, frame);
+                }
+            }
+        }
+    } else if let Some(p) = audio.playout {
+        if *audio.was_active {
+            let _ = p.clear_stream_for(audio.stream_gen, audio.owner);
+            *audio.was_active = false;
+        }
+    } else {
+        audio.mixer.clear();
+        audio.hub.clear_stream_audio_of(audio.owner);
+        audio.audio_clock.reset();
+    }
+}
+
+struct StreamTransitionState<'a> {
+    resuming: bool,
+    deadline: &'a mut Option<Instant>,
+    now: Instant,
+}
+
+fn apply_stream_prepare_transition(
+    stage_switch: &mut StreamStageSwitch,
+    dave: &mut Dave,
+    id: u16,
+    state: StreamTransitionState<'_>,
+    media: &mut StreamSwitchMedia<'_>,
+) -> Result<StreamTransitionEffect, &'static str> {
+    let mut effect = StreamTransitionEffect::default();
+    match dave.prepare_transition(id)? {
+        PrepareOutcome::SendReady => {
+            state
+                .deadline
+                .get_or_insert_with(|| state.now + RENEGOTIATION);
+            effect.send_ready = true;
+        }
+        PrepareOutcome::Immediate => {
+            if !state.resuming {
+                *state.deadline = None;
+            }
+        }
+        PrepareOutcome::PendingGroup => {
+            state
+                .deadline
+                .get_or_insert_with(|| state.now + RENEGOTIATION);
+        }
+    }
+    if stage_switch.finish(dave, media) && dave.media_secure() {
+        effect.force_keyframe = true;
+        effect.send_pli = true;
+    }
+    Ok(effect)
+}
+
+fn apply_stream_execute_transition(
+    stage_switch: &mut StreamStageSwitch,
+    dave: &mut Dave,
+    id: u16,
+    state: StreamTransitionState<'_>,
+    media: &mut StreamSwitchMedia<'_>,
+) -> Result<StreamTransitionEffect, &'static str> {
+    let mut effect = StreamTransitionEffect::default();
+    match dave.execute(id) {
+        Ok(true) => {
+            effect.executed_ok = true;
+            if dave.settled() && !state.resuming {
+                *state.deadline = None;
+            } else if !dave.settled() && !dave.waiting {
+                state
+                    .deadline
+                    .get_or_insert_with(|| state.now + RENEGOTIATION);
+            }
+            if stage_switch.finish(dave, media) && dave.media_secure() {
+                effect.force_keyframe = true;
+                effect.send_pli = true;
+            }
+        }
+        Ok(false) => {
+            effect.executed_ok = true;
+        }
+        Err(_) => {
+            dave.reset()?;
+            *state.deadline = Some(state.now + RENEGOTIATION);
+            effect.reset_invalid = true;
+            let _ = stage_switch.finish(dave, media);
+        }
+    }
+    Ok(effect)
+}
+
+fn apply_stream_prepare_epoch(
+    stage_switch: &mut StreamStageSwitch,
+    dave: &mut Dave,
+    deadline: &mut Option<Instant>,
+    now: Instant,
+    media: &mut StreamSwitchMedia<'_>,
+) -> Result<bool, &'static str> {
+    dave.reinitialize()?;
+    if dave.alone() {
+        dave.require_encrypted();
+    }
+    *deadline = Some(now + RENEGOTIATION);
+    Ok(stage_switch.finish(dave, media))
+}
+
+/// Clears `deadline` whenever stream DAVE negotiation is settled or waiting alone and no Resume is
+/// under way. Keeps `deadline` armed during a Stage v0 -> v1 upgrade, after an ignored commit with
+/// no Welcome, while a prepared transition awaits execution, or while a Resume is unanswered.
+fn update_stream_negotiation_state(
+    dave: &Dave,
+    transport_ready: bool,
+    resuming: bool,
+    deadline: &mut Option<Instant>,
+) {
+    let settled = dave.settled() && transport_ready;
+    let waiting = dave.waiting && transport_ready;
+    if (settled || waiting) && !resuming {
+        *deadline = None;
+    }
+}
+
 /// Drops a watched stream's audio queue, playout slot, and stream telemetry when its connection ends.
-struct ForgetAudio {
+pub(crate) struct ForgetAudio {
     hub: VideoHub,
     playout: Option<Arc<CallPlayout>>,
     owner: u64,
     audio_queue: u64,
+    stream_gen: u64,
     stream_key: String,
+}
+
+impl ForgetAudio {
+    pub(crate) fn enter(hub: VideoHub, owner: u64, stream_key: String) -> Self {
+        let (audio_queue, playout, stream_gen) = hub.begin_stream_session(owner);
+        Self {
+            hub,
+            playout,
+            owner,
+            audio_queue,
+            stream_gen,
+            stream_key,
+        }
+    }
+
+    pub(crate) fn playout(&self) -> Option<Arc<CallPlayout>> {
+        self.playout.clone()
+    }
+
+    pub(crate) fn audio_queue(&self) -> u64 {
+        self.audio_queue
+    }
+
+    pub(crate) fn stream_gen(&self) -> u64 {
+        self.stream_gen
+    }
 }
 
 impl Drop for ForgetAudio {
     fn drop(&mut self) {
         // A replacement connection that already began owns the queue, the playout slot and the telemetry.
-        if !self.hub.forget_stream_audio(self.owner, self.audio_queue) {
-            return;
-        }
+        let removed_audio = self.hub.forget_stream_audio(self.owner, self.audio_queue);
         if let Some(playout) = &self.playout {
-            playout.remove_stream(self.owner);
+            let _ = playout.end_stream_session(self.owner, self.stream_gen);
         }
-        self.hub.stream_stats().remove(&self.stream_key);
+        if removed_audio {
+            self.hub.stream_stats().remove(&self.stream_key);
+        }
     }
 }
 
@@ -830,24 +1092,20 @@ pub(crate) async fn run(
     mut controls: watch::Receiver<StreamControlState>,
     hub: VideoHub,
     events: mpsc::UnboundedSender<StreamEvent>,
+    audio: ForgetAudio,
 ) -> Result<DisconnectReason, &'static str> {
     #[cfg(feature = "sim")]
     let _live = crate::sim::Live::stream();
+    let playout = audio.playout();
+    let audio_queue = audio.audio_queue();
+    let stream_gen = audio.stream_gen();
+    // However this connection ends, the audio that waited for the call and telemetry go with it.
+    let _audio = audio;
     let url = signal::endpoint_url(&join.endpoint)?;
     let own = join.user_id;
     let stage = join.stage;
     let owner = join.key.owner();
     let stream_key_str = join.key.to_string();
-    let playout = hub.playout();
-    // However this connection ends, the audio that waited for the call and telemetry go with it.
-    let audio_queue = hub.begin_stream_audio(owner);
-    let _audio = ForgetAudio {
-        hub: hub.clone(),
-        playout: playout.clone(),
-        owner,
-        audio_queue,
-        stream_key: stream_key_str.clone(),
-    };
     let sending = join.role == Role::Send;
     if sending && source.is_none() {
         return Err(NO_SOURCE);
@@ -880,7 +1138,7 @@ pub(crate) async fn run(
     )
     .await?;
 
-    let mut dave = Dave::new(own, join.channel_id)?;
+    let mut dave = Dave::new(own, join.channel_id)?.with_stage(stage);
     let mut mode: Option<Mode> = None;
     let mut transport: Option<Transport> = None;
     let mut secured_at: Option<Instant> = None;
@@ -917,7 +1175,6 @@ pub(crate) async fn run(
     let mut resuming = false;
     let mut resume_attempts = 0u8;
     let mut connected = false;
-    let mut waiting_announced = false;
     let mut signal_window = Instant::now();
     let mut signal_count = 0u16;
     let mut packet = [0u8; rtp::MAX_PACKET + 1];
@@ -1000,6 +1257,7 @@ pub(crate) async fn run(
     let mut audio_clock = clock::FrameClock::default();
     let mut stream_audio_ssrc: Option<u32> = None;
     let mut was_watch_active = false;
+    let mut stage_switch = StreamStageSwitch::default();
     let mut sink_wants_at = Instant::now();
     let mut tally = [0u32; 4];
     let mut tally_at = Instant::now() + Duration::from_secs(5);
@@ -1013,6 +1271,8 @@ pub(crate) async fn run(
     let mut last_fps_at = Instant::now();
     let mut prev_encoded_frames = 0u64;
     let mut encoded_fps = 0u32;
+    let mut delivered_offset = 0u64;
+    let mut remote_wants = RemoteWantsTracker::default();
     let mut prev_decoded_frames = 0u64;
     let mut decoded_fps = 0u32;
     let mut outbound_audio_packets = 0u64;
@@ -1281,25 +1541,41 @@ pub(crate) async fn run(
                 }
                 if secured_at.is_some_and(|at| now >= at + PEER_GRACE) && !discovering && !resuming && dave.should_wait_for_peer() {
                     dave.enter_sole_member_waiting()?;
+                    let mut media = StreamSwitchMedia {
+                        sender: &mut sender,
+                        frames: &mut frames,
+                        awaiting_keyframe: &mut awaiting_keyframe,
+                        sent_keyframe: &mut sent_keyframe,
+                        live_announced: &mut live_announced,
+                        pending_audio: &mut pending_audio,
+                        sound: &mut sound,
+                        playout: playout.as_deref(),
+                        was_watch_active: &mut was_watch_active,
+                        stream_gen,
+                        owner,
+                        mixer: &mut mixer,
+                        hub: &hub,
+                        audio_clock: &mut audio_clock,
+                        receivers: &mut receivers,
+                        decoders: &mut decoders,
+                    };
+                    let _ = stage_switch.finish(&dave, &mut media);
                 }
                 // Media (UDP + DAVE) stays live while the control WebSocket resumes in the background (`921747.js`).
-                let enabled = dave.media_ready() && transport.is_some() && !discovering;
-                let waiting = dave.waiting && transport.is_some() && !discovering;
-                if waiting && !waiting_announced {
-                    deadline = None;
-                    waiting_announced = true;
-                }
-                if enabled {
-                    deadline = None;
-                }
-                if !waiting && !enabled {
-                    waiting_announced = false;
-                }
+                let transport_ready = transport.is_some() && !discovering;
+                let enabled = dave.media_ready() && transport_ready;
+                let waiting = dave.waiting && transport_ready;
+                update_stream_negotiation_state(
+                    &dave,
+                    transport_ready,
+                    resuming,
+                    &mut deadline,
+                );
                 if (enabled || waiting) && !connected {
                     connected = true;
                     let _ = events.send(StreamEvent::Connected);
                 }
-                let secure = enabled && dave.session.is_ready() && !dave.transitioning();
+                let secure = enabled && dave.media_secure();
 
                 if sending {
                     if capture_task.as_ref().is_some_and(|task| task.is_finished()) {
@@ -1332,6 +1608,7 @@ pub(crate) async fn run(
                         let limits = new_source.limits();
                         sent_dims = Some((limits.width, limits.height));
                         if let Some(old) = capture.take() {
+                            delivered_offset = delivered_offset.saturating_add(old.delivered());
                             old.set_local_preview_enabled(false);
                             capture_stop = Some(CaptureStop::start(move || old.stop_for_replacement())?);
                         }
@@ -1506,23 +1783,26 @@ pub(crate) async fn run(
                             capture.force_keyframe();
                         }
                     }
-                    // A stream that waits for a keyframe longer than an encoder needs to make one: warn once with
-                    // the state, and keep asking the encoder every second (each refused picture asks too).
-                    if sending && secure && capture.is_some() && sender.is_some()
-                        && send_watch.awaiting(awaiting_keyframe, now)
-                        && let Some(capture) = &capture
-                    {
-                        let (queued, age) = sender.as_ref().map_or((0, Duration::ZERO), |s| s.queue_state(now));
-                        warn!(
-                            waited_ms = send_watch.awaiting_ms(now),
-                            since_keyframe_ms = sender.as_ref().and_then(|s| s.since_keyframe(now)).map(|d| d.as_millis() as u64),
-                            dropped_awaiting = send_watch.dropped_awaiting,
-                            pacer_queue = queued,
-                            pacer_age_ms = age.as_millis() as u64,
-                            "stream still waits for a keyframe from the encoder; asking again"
-                        );
-                        send_watch.forced(Force::Escalated);
-                        capture.force_keyframe();
+                    // A stream that waits for a keyframe longer than an encoder needs to make one: ask the encoder
+                    // every second (each refused picture asks too), and back off the warning so a minimized window
+                    // does not flood logs every second for minutes.
+                    if sending && secure && capture.is_some() && sender.is_some() {
+                        let action = send_watch.awaiting_action(awaiting_keyframe, now);
+                        if action.ask && let Some(capture) = &capture {
+                            if action.warn {
+                                let (queued, age) = sender.as_ref().map_or((0, Duration::ZERO), |s| s.queue_state(now));
+                                warn!(
+                                    waited_ms = send_watch.awaiting_ms(now),
+                                    since_keyframe_ms = sender.as_ref().and_then(|s| s.since_keyframe(now)).map(|d| d.as_millis() as u64),
+                                    dropped_awaiting = send_watch.dropped_awaiting,
+                                    pacer_queue = queued,
+                                    pacer_age_ms = age.as_millis() as u64,
+                                    "stream still waits for a keyframe from the encoder; asking again"
+                                );
+                            }
+                            send_watch.forced(Force::Escalated);
+                            capture.force_keyframe();
+                        }
                     }
                     // Media leaves but no transport-wide feedback describes it any more: the server stopped hearing
                     // this socket while its own reports still arrive. A fresh socket (`fastUdpReconnect`) brings the
@@ -1747,18 +2027,18 @@ pub(crate) async fn run(
                     }
                 } else {
                     // Watching: audio flows directly into CallPlayout (or legacy VideoHub fallback if headless).
+                    let mut watch_audio = WatchAudio {
+                        playout: playout.as_deref(),
+                        was_active: &mut was_watch_active,
+                        stream_gen,
+                        owner,
+                        mixer: &mut mixer,
+                        hub: &hub,
+                        audio_queue,
+                        audio_clock: &mut audio_clock,
+                    };
+                    tick_watch_audio(&dave, transport_ready, &mut watch_audio, now);
                     if secure {
-                        if let Some(p) = &playout {
-                            was_watch_active = true;
-                            let _ = p;
-                        } else {
-                            // One frame per 20 ms of real time: fallback path when no CallPlayout is attached.
-                            for _ in 0..audio_clock.due(now.into_std()) {
-                                if let Some(frame) = mixer.pop_stereo() {
-                                    hub.push_stream_audio(owner, audio_queue, frame);
-                                }
-                            }
-                        }
                         // Repairs that expired since the last packet; arrivals are handed over as they come.
                         tally[3] += receive::hand_over(&mut receivers, &mut decoders, &mut dave, now);
                         let unsupported = decoders.take_unsupported();
@@ -1791,15 +2071,6 @@ pub(crate) async fn run(
                             text_or_resume(&mut ws, &mut reconnect, transport.is_some(), signal::media_sink_wants(100)).await?;
                             sink_wants_at = now + SINK_WANTS_INTERVAL;
                         }
-                    } else if let Some(p) = &playout {
-                        if was_watch_active {
-                            p.clear_stream(owner);
-                            was_watch_active = false;
-                        }
-                    } else {
-                        mixer.clear();
-                        hub.clear_stream_audio_of(owner);
-                        audio_clock.reset();
                     }
                 }
                 if now >= tally_at {
@@ -2090,6 +2361,10 @@ pub(crate) async fn run(
                                 height: out_h,
                                 fps_encoded: encoded_fps,
                                 frames_encoded: vs.frames_encoded,
+                                frames_delivered: delivered_offset
+                                    .saturating_add(capture.as_ref().map_or(0, Capture::delivered)),
+                                encode_busy_us: 0,
+                                sampled_at: Some(now.into_std()),
                                 frames_dropped: est.as_ref().map_or(0, |e| e.dropped_pictures),
                                 key_frames_encoded: vs.keyframes_encoded,
                                 qp_sum: 0,
@@ -2118,6 +2393,7 @@ pub(crate) async fn run(
                         sending,
                         connected: enabled || waiting,
                         paused: controls.borrow().paused,
+                        remote_video_wants: remote_wants.state(),
                         outbound_loss_rate,
                         soundshare_failed: capture.as_ref().is_some_and(Capture::soundshare_failed),
                         screenshare: capture.as_ref().and_then(Capture::screenshare_stats),
@@ -2282,17 +2558,26 @@ pub(crate) async fn run(
                     rtp::OPUS_PAYLOAD_TYPE => {
                         receivers.observe_audio(rtp.ssrc, rtp.sequence, rtp.timestamp, arrived);
                         if let Some(p) = &playout {
-                            if stream_audio_ssrc == Some(rtp.ssrc) && dave.contains(owner) {
+                            if stream_audio_ssrc == Some(rtp.ssrc) && dave.admits(owner) {
                                 stream_audio_packets += 1;
                                 stream_audio_bytes += rtp.payload.len() as u64;
                                 match dave.decrypt(owner, davey::MediaType::AUDIO, &rtp.payload) {
-                                    Ok(opus) => p.push_stream_packet(owner, rtp.ssrc, rtp.sequence, rtp.timestamp, &opus),
+                                    Ok(opus) => {
+                                        let _ = p.push_stream_packet_for(
+                                            stream_gen,
+                                            owner,
+                                            rtp.ssrc,
+                                            rtp.sequence,
+                                            rtp.timestamp,
+                                            &opus,
+                                        );
+                                    }
                                     Err(_) => decryption_failures += 1,
                                 }
                             }
                         } else {
                             let Some(user) = mixer.user(rtp.ssrc) else { continue };
-                            if !dave.contains(user) {
+                            if !dave.admits(user) {
                                 continue;
                             }
                             let Ok(opus) = dave.decrypt(user, davey::MediaType::AUDIO, &rtp.payload) else {
@@ -2303,17 +2588,19 @@ pub(crate) async fn run(
                         }
                     }
                     pt if codecs.accepts_payload_type(pt) => {
-                        tally[2] += 1;
-                        let now = arrived;
-                        receivers.push(rtp, now);
-                        if dave.session.is_ready() && !dave.transitioning() {
-                            tally[3] += receive::hand_over(&mut receivers, &mut decoders, &mut dave, now);
-                            // NACK for a hole and PLI for a lost chain go as soon as they are due, not on the tick.
-                            if let (Some(crypto), Some(socket)) = (transport.as_mut(), udp.as_ref()) {
-                                for (header, body) in receivers.feedback(ssrc, now) {
-                                    // Feedback is best effort: a transient UDP error never kills the stream.
-                                    if let Ok(wire) = crypto.seal_rtcp(&header, &body) {
-                                        udp_failures.send_best_effort(socket, &wire);
+                        if dave.media_secure() || !dave.unencrypted() {
+                            tally[2] += 1;
+                            let now = arrived;
+                            receivers.push(rtp, now);
+                            if dave.media_secure() {
+                                tally[3] += receive::hand_over(&mut receivers, &mut decoders, &mut dave, now);
+                                // NACK for a hole and PLI for a lost chain go as soon as they are due, not on the tick.
+                                if let (Some(crypto), Some(socket)) = (transport.as_mut(), udp.as_ref()) {
+                                    for (header, body) in receivers.feedback(ssrc, now) {
+                                        // Feedback is best effort: a transient UDP error never kills the stream.
+                                        if let Ok(wire) = crypto.seal_rtcp(&header, &body) {
+                                            udp_failures.send_best_effort(socket, &wire);
+                                        }
                                     }
                                 }
                             }
@@ -2429,6 +2716,7 @@ pub(crate) async fn run(
                                 ssrc = ready.ssrc;
                                 video_ssrc = ready.video_ssrc;
                                 rtx_ssrc = ready.rtx_ssrc;
+                                remote_wants.reset();
                                 mode = Some(ready.mode);
                                 if server_version >= 6 {
                                     text_or_resume(&mut ws, &mut reconnect, transport.is_some(), signal::backend_version()).await?;
@@ -2534,6 +2822,7 @@ pub(crate) async fn run(
                                 if dave_version == Some(0) {
                                     debug!("stream at DAVE protocol version 0: media is not end-to-end encrypted");
                                     dave.start_unencrypted();
+                                    stage_switch.note_unencrypted(&dave);
                                 } else {
                                     send_or_resume(&mut ws, &mut reconnect, transport.is_some(), Message::Binary(dave.key_package()?.into())).await?;
                                 }
@@ -2593,13 +2882,15 @@ pub(crate) async fn run(
                             Some(VoiceOp::Speaking) => {
                                 // The owner's audio source (stream audio).
                                 let user = signal::id(data, "user_id")?;
-                                if !sending && user == owner && dave.contains(user) {
+                                if !sending && user == owner && dave.admits(user) {
                                     let value = u32::try_from(signal::number(data, "ssrc")?).map_err(|_| "Invalid voice SSRC")?;
-                                    stream_audio_ssrc = Some(value);
-                                    if let Some(p) = &playout {
-                                        p.announce_stream(owner, value, hub.stream_volume(owner));
-                                    } else {
-                                        mixer.announce(user, value)?;
+                                    if value != 0 {
+                                        stream_audio_ssrc = Some(value);
+                                        if let Some(p) = &playout {
+                                            let _ = p.announce_stream_for(stream_gen, owner, value, hub.stream_volume(owner));
+                                        } else if let Err(error) = mixer.announce(user, value) {
+                                            warn!(error, "stream voice source refused");
+                                        }
                                     }
                                 }
                             }
@@ -2610,12 +2901,12 @@ pub(crate) async fn run(
                                     if let Some((height, fps)) = remote.quality {
                                         let _ = events.send(StreamEvent::Quality { height, fps });
                                     }
-                                    if remote.audio_ssrc != 0 && dave.contains(remote.user) {
+                                    if remote.audio_ssrc != 0 && dave.admits(remote.user) {
                                         stream_audio_ssrc = Some(remote.audio_ssrc);
                                         if let Some(p) = &playout {
-                                            p.announce_stream(owner, remote.audio_ssrc, hub.stream_volume(owner));
-                                        } else {
-                                            mixer.announce(remote.user, remote.audio_ssrc)?;
+                                            let _ = p.announce_stream_for(stream_gen, owner, remote.audio_ssrc, hub.stream_volume(owner));
+                                        } else if let Err(error) = mixer.announce(remote.user, remote.audio_ssrc) {
+                                            warn!(error, "stream voice source refused");
                                         }
                                     }
                                     let before = receivers.source_of(remote.user);
@@ -2679,7 +2970,7 @@ pub(crate) async fn run(
                                 let user = signal::id(data, "user_id")?;
                                 if let Some(p) = &playout {
                                     if user == owner {
-                                        p.remove_stream(owner);
+                                        let _ = p.remove_stream_for(stream_gen, owner);
                                         stream_audio_ssrc = None;
                                     }
                                 } else {
@@ -2687,6 +2978,9 @@ pub(crate) async fn run(
                                 }
                                 if clients.remove(&user) {
                                     let _ = events.send(StreamEvent::Participants { count: clients.len() });
+                                    if sending && clients.is_empty() {
+                                        remote_wants.reset();
+                                    }
                                 }
                                 if !sending && user == owner {
                                     receivers.remove(user);
@@ -2698,7 +2992,9 @@ pub(crate) async fn run(
                                     if was_ready {
                                         // Keep the epoch-N MLS group intact until the SFU commits removal (including 2 -> 1).
                                         dave.ready = true;
-                                        deadline = None;
+                                        if dave.settled() && !resuming {
+                                            deadline = None;
+                                        }
                                     } else if was_group_member {
                                         deadline = Some(Instant::now() + RENEGOTIATION);
                                     }
@@ -2714,33 +3010,101 @@ pub(crate) async fn run(
                                 }
                                 let id = signal::transition(data)?;
                                 info!(transition = id, protocol = ?version, "stream DAVE protocol transition prepared");
-                                dave.prepare_protocol(id);
-                                if id == 0 {
-                                    if dave.session.is_ready() {
-                                        dave.execute(0)?;
-                                    } else if dave.alone() {
-                                        dave.enter_sole_member_waiting()?;
-                                        deadline = None;
-                                        waiting_announced = true;
-                                    } else {
-                                        dave.pending_protocol = None;
-                                        dave.ready = false;
+                                let now = Instant::now();
+                                let mut media = StreamSwitchMedia {
+                                    sender: &mut sender,
+                                    frames: &mut frames,
+                                    awaiting_keyframe: &mut awaiting_keyframe,
+                                    sent_keyframe: &mut sent_keyframe,
+                                    live_announced: &mut live_announced,
+                                    pending_audio: &mut pending_audio,
+                                    sound: &mut sound,
+                                    playout: playout.as_deref(),
+                                    was_watch_active: &mut was_watch_active,
+                                    stream_gen,
+                                    owner,
+                                    mixer: &mut mixer,
+                                    hub: &hub,
+                                    audio_clock: &mut audio_clock,
+                                    receivers: &mut receivers,
+                                    decoders: &mut decoders,
+                                };
+                                let effect = apply_stream_prepare_transition(
+                                    &mut stage_switch,
+                                    &mut dave,
+                                    id,
+                                    StreamTransitionState {
+                                        resuming,
+                                        deadline: &mut deadline,
+                                        now,
+                                    },
+                                    &mut media,
+                                )?;
+                                if effect.force_keyframe && let Some(capture) = &capture {
+                                    capture.hold(false);
+                                    send_watch.forced(Force::DaveEpoch);
+                                    capture.force_keyframe();
+                                }
+                                if effect.send_pli && !sending && let (Some(crypto), Some(socket)) = (transport.as_mut(), udp.as_ref()) {
+                                    for (header, body) in receivers.feedback(ssrc, now) {
+                                        if let Ok(wire) = crypto.seal_rtcp(&header, &body) {
+                                            udp_failures.send_best_effort(socket, &wire);
+                                        }
                                     }
-                                } else {
+                                }
+                                if effect.send_ready {
                                     text_or_resume(&mut ws, &mut reconnect, transport.is_some(), signal::transition_ready(id)).await?;
                                 }
                             }
                             Some(VoiceOp::DaveExecuteTransition) => {
                                 let id = signal::transition(data)?;
-                                let executed = dave.execute(id);
-                                info!(transition = id, ok = executed.is_ok(), ready = dave.ready, "stream DAVE transition executed");
-                                if executed.is_err() {
-                                    waiting_announced = false;
+                                let now = Instant::now();
+                                let mut media = StreamSwitchMedia {
+                                    sender: &mut sender,
+                                    frames: &mut frames,
+                                    awaiting_keyframe: &mut awaiting_keyframe,
+                                    sent_keyframe: &mut sent_keyframe,
+                                    live_announced: &mut live_announced,
+                                    pending_audio: &mut pending_audio,
+                                    sound: &mut sound,
+                                    playout: playout.as_deref(),
+                                    was_watch_active: &mut was_watch_active,
+                                    stream_gen,
+                                    owner,
+                                    mixer: &mut mixer,
+                                    hub: &hub,
+                                    audio_clock: &mut audio_clock,
+                                    receivers: &mut receivers,
+                                    decoders: &mut decoders,
+                                };
+                                let effect = apply_stream_execute_transition(
+                                    &mut stage_switch,
+                                    &mut dave,
+                                    id,
+                                    StreamTransitionState {
+                                        resuming,
+                                        deadline: &mut deadline,
+                                        now,
+                                    },
+                                    &mut media,
+                                )?;
+                                info!(transition = id, ok = effect.executed_ok, ready = dave.ready, "stream DAVE transition executed");
+                                if effect.force_keyframe && let Some(capture) = &capture {
+                                    capture.hold(false);
+                                    send_watch.forced(Force::DaveEpoch);
+                                    capture.force_keyframe();
+                                }
+                                if effect.send_pli && !sending && let (Some(crypto), Some(socket)) = (transport.as_mut(), udp.as_ref()) {
+                                    for (header, body) in receivers.feedback(ssrc, now) {
+                                        if let Ok(wire) = crypto.seal_rtcp(&header, &body) {
+                                            udp_failures.send_best_effort(socket, &wire);
+                                        }
+                                    }
+                                }
+                                if effect.reset_invalid {
                                     if id != 0 {
                                         text_or_resume(&mut ws, &mut reconnect, transport.is_some(), signal::invalid_commit_welcome(id)).await?;
                                     }
-                                    dave.reset()?;
-                                    deadline = Some(Instant::now() + RENEGOTIATION);
                                     send_or_resume(&mut ws, &mut reconnect, transport.is_some(), Message::Binary(dave.key_package()?.into())).await?;
                                 }
                             }
@@ -2753,8 +3117,31 @@ pub(crate) async fn run(
                                     return Ok(refuse(&mut ws, close::DAVE_DOWNGRADE_REFUSED, DaveAt::Epoch.as_str()).await);
                                 }
                                 if signal::number(data, "epoch")? == 1 {
-                                    dave.reinitialize()?;
-                                    deadline = Some(Instant::now() + RENEGOTIATION);
+                                    let mut media = StreamSwitchMedia {
+                                        sender: &mut sender,
+                                        frames: &mut frames,
+                                        awaiting_keyframe: &mut awaiting_keyframe,
+                                        sent_keyframe: &mut sent_keyframe,
+                                        live_announced: &mut live_announced,
+                                        pending_audio: &mut pending_audio,
+                                        sound: &mut sound,
+                                        playout: playout.as_deref(),
+                                        was_watch_active: &mut was_watch_active,
+                                        stream_gen,
+                                        owner,
+                                        mixer: &mut mixer,
+                                        hub: &hub,
+                                        audio_clock: &mut audio_clock,
+                                        receivers: &mut receivers,
+                                        decoders: &mut decoders,
+                                    };
+                                    let _ = apply_stream_prepare_epoch(
+                                        &mut stage_switch,
+                                        &mut dave,
+                                        &mut deadline,
+                                        Instant::now(),
+                                        &mut media,
+                                    )?;
                                     send_or_resume(&mut ws, &mut reconnect, transport.is_some(), Message::Binary(dave.key_package()?.into())).await?;
                                 }
                             }
@@ -2766,10 +3153,19 @@ pub(crate) async fn run(
                                 resuming = false;
                                 resume_attempts = 0;
                                 last_healthy_at = Instant::now();
-                                if dave.ready || dave.waiting {
+                                if dave.settled() || dave.waiting {
                                     deadline = None;
                                 }
                                 text_or_resume(&mut ws, &mut reconnect, transport.is_some(), signal::speaking_flags(if audio_speaking { 2 } else { 0 }, ssrc)).await?;
+                            }
+                            Some(VoiceOp::MediaSinkWants) => {
+                                if sending {
+                                    remote_wants.observe(data, std::time::Instant::now());
+                                    debug!(
+                                        active = remote_wants.state().active,
+                                        "stream remote media sink wants updated"
+                                    );
+                                }
                             }
                             _ => debug!(op = message.raw_op, "stream signaling op ignored"),
                         }
@@ -2792,7 +3188,6 @@ pub(crate) async fn run(
                                     }
                                     Ok(None) => {}
                                     Err(_) => {
-                                        waiting_announced = false;
                                         dave.reset()?;
                                         deadline = Some(Instant::now() + RENEGOTIATION);
                                         send_or_resume(&mut ws, &mut reconnect, transport.is_some(), Message::Binary(dave.key_package()?.into())).await?;
@@ -2800,12 +3195,73 @@ pub(crate) async fn run(
                                 }
                             }
                             op if op == VoiceOp::MlsPrepareCommitTransition as u8 || op == VoiceOp::MlsWelcome as u8 => {
-                                waiting_announced = false;
                                 match dave.group_changed(op, frame.payload) {
-                                    Ok(id) => {
+                                    Ok(None) => {
+                                        debug!(op, "stream DAVE commit ignored while awaiting welcome");
+                                        if !dave.settled() {
+                                            deadline.get_or_insert_with(|| Instant::now() + RENEGOTIATION);
+                                        }
+                                    }
+                                    Ok(Some(id)) => {
                                         info!(op, transition = id, epochs = dave.epochs(), ready = dave.ready, "stream DAVE group changed");
                                         if id != 0 {
                                             text_or_resume(&mut ws, &mut reconnect, transport.is_some(), signal::transition_ready(id)).await?;
+                                        }
+                                        let now = Instant::now();
+                                        if dave.settled() {
+                                            if !resuming {
+                                                deadline = None;
+                                            }
+                                        } else {
+                                            deadline = Some(now + RENEGOTIATION);
+                                        }
+                                        let mut media = StreamSwitchMedia {
+                                            sender: &mut sender,
+                                            frames: &mut frames,
+                                            awaiting_keyframe: &mut awaiting_keyframe,
+                                            sent_keyframe: &mut sent_keyframe,
+                                            live_announced: &mut live_announced,
+                                            pending_audio: &mut pending_audio,
+                                            sound: &mut sound,
+                                            playout: playout.as_deref(),
+                                            was_watch_active: &mut was_watch_active,
+                                            stream_gen,
+                                            owner,
+                                            mixer: &mut mixer,
+                                            hub: &hub,
+                                            audio_clock: &mut audio_clock,
+                                            receivers: &mut receivers,
+                                            decoders: &mut decoders,
+                                        };
+                                        if stage_switch.finish(&dave, &mut media) {
+                                            if dave.media_secure() {
+                                                if let Some(capture) = &capture {
+                                                    capture.hold(false);
+                                                    send_watch.forced(Force::DaveEpoch);
+                                                    capture.force_keyframe();
+                                                }
+                                                if !sending && let (Some(crypto), Some(socket)) = (transport.as_mut(), udp.as_ref()) {
+                                                    for (header, body) in receivers.feedback(ssrc, now) {
+                                                        if let Ok(wire) = crypto.seal_rtcp(&header, &body) {
+                                                            udp_failures.send_best_effort(socket, &wire);
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else if !dave.unencrypted() {
+                                            // The epoch changed: pictures and audio of the old one are gone.
+                                            if let Some(sender) = sender.as_mut() {
+                                                sender.clear();
+                                            }
+                                            if let Some(capture) = &capture {
+                                                send_watch.forced(Force::DaveEpoch);
+                                                capture.force_keyframe();
+                                            }
+                                            if let Some(p) = &playout {
+                                                let _ = p.clear_stream_for(stream_gen, owner);
+                                            } else {
+                                                mixer.clear();
+                                            }
                                         }
                                     }
                                     Err(error) => {
@@ -2817,25 +3273,22 @@ pub(crate) async fn run(
                                         text_or_resume(&mut ws, &mut reconnect, transport.is_some(), signal::invalid_commit_welcome(id)).await?;
                                         dave.reset()?;
                                         send_or_resume(&mut ws, &mut reconnect, transport.is_some(), Message::Binary(dave.key_package()?.into())).await?;
+                                        deadline = Some(Instant::now() + RENEGOTIATION);
+                                        if !dave.unencrypted() {
+                                            if let Some(sender) = sender.as_mut() {
+                                                sender.clear();
+                                            }
+                                            if let Some(capture) = &capture {
+                                                send_watch.forced(Force::DaveEpoch);
+                                                capture.force_keyframe();
+                                            }
+                                            if let Some(p) = &playout {
+                                                let _ = p.clear_stream_for(stream_gen, owner);
+                                            } else {
+                                                mixer.clear();
+                                            }
+                                        }
                                     }
-                                }
-                                if dave.ready {
-                                    deadline = None;
-                                } else {
-                                    deadline = Some(Instant::now() + RENEGOTIATION);
-                                }
-                                // The epoch changed: pictures and audio of the old one are gone.
-                                if let Some(sender) = sender.as_mut() {
-                                    sender.clear();
-                                }
-                                if let Some(capture) = &capture {
-                                    send_watch.forced(Force::DaveEpoch);
-                                    capture.force_keyframe();
-                                }
-                                if let Some(p) = &playout {
-                                    p.clear_stream(owner);
-                                } else {
-                                    mixer.clear();
                                 }
                             }
                             op => debug!(op, "stream binary op ignored"),
@@ -2893,6 +3346,16 @@ enum Force {
 const KEYFRAME_OVERDUE: Duration = Duration::from_secs(2);
 /// How often an overdue keyframe is asked for again.
 const KEYFRAME_ASK_AGAIN: Duration = Duration::from_secs(1);
+/// Initial and maximum backoff intervals between repeated overdue-keyframe warnings.
+const KEYFRAME_WARN_BACKOFF_INITIAL: Duration = Duration::from_secs(2);
+const KEYFRAME_WARN_BACKOFF_MAX: Duration = Duration::from_secs(60);
+
+/// What [`SendWatch::awaiting_action`] tells the sender loop to do on this tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct AwaitingAction {
+    ask: bool,
+    warn: bool,
+}
 
 /// The sending side's keyframe bookkeeping between two tally lines: pictures the stream dropped and why, keyframe
 /// requests to the encoder by cause, and how long the stream has been waiting for a keyframe.
@@ -2909,6 +3372,8 @@ struct SendWatch {
     awaiting_since: Option<Instant>,
     asked_again: Option<Instant>,
     warned: bool,
+    last_warned: Option<Instant>,
+    warn_interval: Duration,
 }
 
 impl SendWatch {
@@ -2925,9 +3390,10 @@ impl SendWatch {
         })
     }
 
-    /// Follows the stream's wait for a keyframe; true when the encoder should be asked again now (the wait passed
-    /// [`KEYFRAME_OVERDUE`], then every [`KEYFRAME_ASK_AGAIN`]). The first time also warns, from the caller.
-    fn awaiting(&mut self, awaiting: bool, now: Instant) -> bool {
+    /// Follows the stream's wait for a keyframe: asks the encoder every [`KEYFRAME_ASK_AGAIN`] after
+    /// [`KEYFRAME_OVERDUE`], while backing off repeated warnings from [`KEYFRAME_WARN_BACKOFF_INITIAL`] up to
+    /// [`KEYFRAME_WARN_BACKOFF_MAX`].
+    fn awaiting_action(&mut self, awaiting: bool, now: Instant) -> AwaitingAction {
         if !awaiting {
             if let Some(since) = self.awaiting_since.take()
                 && self.warned
@@ -2939,7 +3405,9 @@ impl SendWatch {
             }
             self.warned = false;
             self.asked_again = None;
-            return false;
+            self.last_warned = None;
+            self.warn_interval = Duration::ZERO;
+            return AwaitingAction::default();
         }
         let since = *self.awaiting_since.get_or_insert(now);
         if now.saturating_duration_since(since) < KEYFRAME_OVERDUE
@@ -2947,11 +3415,35 @@ impl SendWatch {
                 .asked_again
                 .is_some_and(|at| now.saturating_duration_since(at) < KEYFRAME_ASK_AGAIN)
         {
-            return false;
+            return AwaitingAction::default();
         }
         self.asked_again = Some(now);
-        self.warned = true;
-        true
+        let warn = match self.last_warned {
+            None => {
+                self.last_warned = Some(now);
+                self.warn_interval = KEYFRAME_WARN_BACKOFF_INITIAL;
+                true
+            }
+            Some(at) if now.saturating_duration_since(at) >= self.warn_interval => {
+                self.last_warned = Some(now);
+                self.warn_interval = self
+                    .warn_interval
+                    .saturating_mul(2)
+                    .min(KEYFRAME_WARN_BACKOFF_MAX);
+                true
+            }
+            Some(_) => false,
+        };
+        if warn {
+            self.warned = true;
+        }
+        AwaitingAction { ask: true, warn }
+    }
+
+    /// Follows the stream's wait for a keyframe; true when the encoder should be asked again now.
+    #[cfg(test)]
+    fn awaiting(&mut self, awaiting: bool, now: Instant) -> bool {
+        self.awaiting_action(awaiting, now).ask
     }
 
     /// The counts since the last call; the wait goes on.
@@ -2960,6 +3452,8 @@ impl SendWatch {
         self.awaiting_since = counts.awaiting_since.take();
         self.asked_again = counts.asked_again.take();
         self.warned = std::mem::take(&mut counts.warned);
+        self.last_warned = counts.last_warned.take();
+        self.warn_interval = std::mem::take(&mut counts.warn_interval);
         counts
     }
 }
@@ -3162,6 +3656,40 @@ mod tests {
     }
 
     #[test]
+    fn overdue_keyframe_warning_backs_off_across_minutes_and_resets_after_keyframe() {
+        let start = Instant::now();
+        let at_s = |secs: u64| start + Duration::from_secs(secs);
+        let mut watch = SendWatch::default();
+        let mut warn_times = Vec::new();
+        let mut ask_count = 0usize;
+        for sec in 0..=180 {
+            let action = watch.awaiting_action(true, at_s(sec));
+            if action.ask {
+                ask_count += 1;
+            }
+            if action.warn {
+                warn_times.push(sec);
+            }
+            // Tally drains every 5 seconds must not reset warning backoff.
+            if sec > 0 && sec % 5 == 0 {
+                let _ = watch.take();
+            }
+        }
+        // Still asks the encoder every second after the initial 2s grace,
+        // while warnings back off exponentially (2, 4, 8, 16, 32, 64, 124).
+        assert_eq!(ask_count, 179);
+        assert_eq!(warn_times, vec![2, 4, 8, 16, 32, 64, 124]);
+
+        // Once a keyframe arrives, a subsequent stall starts fresh at +2s again.
+        assert_eq!(watch.awaiting_action(false, at_s(181)), AwaitingAction::default());
+        assert_eq!(watch.awaiting_action(true, at_s(182)), AwaitingAction::default());
+        assert_eq!(
+            watch.awaiting_action(true, at_s(184)),
+            AwaitingAction { ask: true, warn: true }
+        );
+    }
+
+    #[test]
     fn thumbnails_fit_512_by_288_and_are_jpeg() {
         let wide = dc_media::Picture::rgba(1920, 1080, vec![200; 1920 * 1080 * 4]).unwrap();
         let jpeg = jpeg_thumbnail(&wide).unwrap();
@@ -3283,5 +3811,1180 @@ mod tests {
         sync_stream_qos(None, &mut flow, &mut wanted, false);
         assert_eq!(wanted, None);
         assert!(flow.is_none());
+    }
+
+    #[test]
+    fn ignored_commit_without_welcome_keeps_stream_deadline_armed_during_stage_upgrade() {
+        let mut dave = Dave::new(2, 9).unwrap();
+        dave.start_unencrypted();
+        let mut deadline = Some(Instant::now() + RENEGOTIATION);
+
+        // Initial unencrypted stage stream settles and clears its deadline.
+        update_stream_negotiation_state(&dave, true, false, &mut deadline);
+        assert!(deadline.is_none());
+
+        // Op 24 initiates v0 -> v1 upgrade: media_ready stays true, but DAVE is not settled.
+        dave.reinitialize().unwrap();
+        assert!(dave.media_ready());
+        assert!(!dave.settled());
+        let armed = Instant::now() + RENEGOTIATION;
+        deadline = Some(armed);
+
+        // Ignored Op 29 commit with no Welcome after it.
+        assert_eq!(dave.group_changed(29, &[0, 5, 1, 2, 3]), Ok(None));
+
+        // Stream ticks must NOT clear deadline while upgrade is unsettled.
+        update_stream_negotiation_state(&dave, true, false, &mut deadline);
+        assert_eq!(deadline, Some(armed));
+    }
+
+    #[test]
+    fn unexecuted_transition_keeps_stream_deadline_armed_until_executed() {
+        let (_alice, mut dave) = Dave::test_established_pair(9);
+        let mut deadline = Some(Instant::now() + RENEGOTIATION);
+
+        update_stream_negotiation_state(&dave, true, false, &mut deadline);
+        assert!(deadline.is_none());
+
+        dave.prepare_protocol(5);
+        assert!(dave.transitioning() && !dave.settled());
+        let armed = Instant::now() + RENEGOTIATION;
+        deadline = Some(armed);
+        update_stream_negotiation_state(&dave, true, false, &mut deadline);
+        assert_eq!(deadline, Some(armed));
+
+        dave.prepare_protocol(6);
+        assert_eq!(dave.execute(6), Ok(true));
+        assert!(!dave.transitioning() && dave.settled());
+        update_stream_negotiation_state(&dave, true, false, &mut deadline);
+        assert!(deadline.is_none());
+    }
+
+    #[test]
+    fn healthy_stream_never_hits_dave_deadline_after_reinit_quick_peer_or_zero_transition() {
+        // 1. Op 24 epoch 1 while alone past PEER_GRACE.
+        {
+            let mut dave = Dave::new(1, 9).unwrap();
+            dave.session
+                .set_external_sender(&Dave::test_external_sender())
+                .unwrap();
+            let secured_at = Instant::now();
+            let mut now = secured_at + PEER_GRACE + Duration::from_millis(20);
+            assert!(dave.should_wait_for_peer());
+            dave.enter_sole_member_waiting().unwrap();
+            let mut deadline = Some(now + NEGOTIATION);
+            update_stream_negotiation_state(&dave, true, false, &mut deadline);
+            assert!(deadline.is_none());
+
+            dave.reinitialize().unwrap();
+            deadline = Some(now + RENEGOTIATION);
+
+            now += Duration::from_millis(20);
+            assert!(now >= secured_at + PEER_GRACE && dave.should_wait_for_peer());
+            dave.enter_sole_member_waiting().unwrap();
+            update_stream_negotiation_state(&dave, true, false, &mut deadline);
+
+            now += Duration::from_secs(35);
+            assert!(
+                !deadline.is_some_and(|d| now >= d),
+                "stream Op 24 epoch 1 while alone must not leave DAVE deadline armed"
+            );
+        }
+
+        // 2. Viewer joins (Op 11) and leaves (Op 13) inside one tick while alone.
+        {
+            let mut dave = Dave::new(1, 9).unwrap();
+            dave.session
+                .set_external_sender(&Dave::test_external_sender())
+                .unwrap();
+            let secured_at = Instant::now();
+            let mut now = secured_at + PEER_GRACE + Duration::from_millis(20);
+            dave.enter_sole_member_waiting().unwrap();
+            let mut deadline = Some(now + NEGOTIATION);
+            update_stream_negotiation_state(&dave, true, false, &mut deadline);
+            assert!(deadline.is_none());
+
+            assert!(dave.connect(&[2]).unwrap());
+            deadline = Some(now + NEGOTIATION);
+            assert!(dave.disconnect(2).unwrap());
+
+            now += Duration::from_millis(20);
+            assert!(now >= secured_at + PEER_GRACE && dave.should_wait_for_peer());
+            dave.enter_sole_member_waiting().unwrap();
+            update_stream_negotiation_state(&dave, true, false, &mut deadline);
+
+            now += Duration::from_secs(35);
+            assert!(
+                !deadline.is_some_and(|d| now >= d),
+                "stream join and leave within one tick while alone must not leave DAVE deadline armed"
+            );
+        }
+
+        // 3. Op 21 with non-zero id followed by Op 21 id 0 inside one tick on an established stream.
+        {
+            let (mut dave, _peer) = Dave::test_established_pair(9);
+            let mut now = Instant::now();
+            let mut deadline = Some(now + NEGOTIATION);
+            update_stream_negotiation_state(&dave, true, false, &mut deadline);
+            assert!(deadline.is_none());
+
+            dave.prepare_protocol(5);
+            deadline.get_or_insert_with(|| now + RENEGOTIATION);
+            dave.prepare_protocol(0);
+            assert!(dave.session.is_ready());
+            assert_eq!(dave.execute(0), Ok(true));
+            assert!(dave.settled());
+
+            now += Duration::from_millis(20);
+            update_stream_negotiation_state(&dave, true, false, &mut deadline);
+
+            now += Duration::from_secs(35);
+            assert!(
+                !deadline.is_some_and(|d| now >= d),
+                "stream Op 21 id 5 followed by Op 21 id 0 must not leave DAVE deadline armed"
+            );
+        }
+    }
+
+    #[test]
+    fn stream_recoveries_still_hit_deadline_after_30s() {
+        // Recovery 1: ignored commit with no Welcome after it.
+        {
+            let mut dave = Dave::new(2, 9).unwrap();
+            dave.start_unencrypted();
+            let mut now = Instant::now();
+            let mut deadline = Some(now + RENEGOTIATION);
+            update_stream_negotiation_state(&dave, true, false, &mut deadline);
+            dave.reinitialize().unwrap();
+            deadline = Some(now + RENEGOTIATION);
+            assert_eq!(dave.group_changed(29, &[0, 5, 1, 2, 3]), Ok(None));
+
+            now += Duration::from_millis(20);
+            update_stream_negotiation_state(&dave, true, false, &mut deadline);
+            now += Duration::from_secs(35);
+            assert!(
+                deadline.is_some_and(|d| now >= d),
+                "stream ignored commit with no Welcome must still expire the recovery deadline"
+            );
+        }
+
+        // Recovery 2: prepared transition that never executes.
+        {
+            let (mut dave, _peer) = Dave::test_established_pair(9);
+            let mut now = Instant::now();
+            let mut deadline = Some(now + RENEGOTIATION);
+            update_stream_negotiation_state(&dave, true, false, &mut deadline);
+            dave.prepare_protocol(5);
+            deadline = Some(now + RENEGOTIATION);
+
+            now += Duration::from_millis(20);
+            update_stream_negotiation_state(&dave, true, false, &mut deadline);
+            now += Duration::from_secs(35);
+            assert!(
+                deadline.is_some_and(|d| now >= d),
+                "stream prepared transition that never executes must still expire the recovery deadline"
+            );
+        }
+    }
+
+    #[test]
+    fn stream_resume_deadline_stays_armed_until_resumed() {
+        // Case 1: settled stream loses its control socket and begins Resume.
+        {
+            let (dave, _peer) = Dave::test_established_pair(9);
+            assert!(dave.settled());
+            let mut now = Instant::now();
+            let resume_deadline = now + RENEGOTIATION;
+            let mut deadline = Some(resume_deadline);
+
+            now += Duration::from_millis(20);
+            update_stream_negotiation_state(&dave, true, true, &mut deadline);
+            assert_eq!(
+                deadline,
+                Some(resume_deadline),
+                "ticks while Resume is in flight must not wipe the stream Resume deadline"
+            );
+            now += Duration::from_secs(35);
+            assert!(deadline.is_some_and(|d| now >= d));
+
+            // Once Op 9 Resumed answers, resuming becomes false and the deadline clears.
+            update_stream_negotiation_state(&dave, true, false, &mut deadline);
+            assert!(deadline.is_none());
+        }
+
+        // Case 2: lone waiting stream loses its control socket and begins Resume.
+        {
+            let mut dave = Dave::new(1, 9).unwrap();
+            dave.session
+                .set_external_sender(&Dave::test_external_sender())
+                .unwrap();
+            dave.enter_sole_member_waiting().unwrap();
+            assert!(dave.waiting);
+            let mut now = Instant::now();
+            let resume_deadline = now + RENEGOTIATION;
+            let mut deadline = Some(resume_deadline);
+
+            now += Duration::from_millis(20);
+            update_stream_negotiation_state(&dave, true, true, &mut deadline);
+            assert_eq!(
+                deadline,
+                Some(resume_deadline),
+                "ticks while Resume is in flight on a lone stream must not wipe the Resume deadline"
+            );
+            update_stream_negotiation_state(&dave, true, false, &mut deadline);
+            assert!(deadline.is_none());
+        }
+    }
+
+    fn test_stream_h264_keyframe(bytes: usize) -> EncodedFrame {
+        let mut data = vec![0u8, 0, 0, 1, 0x65];
+        data.resize(bytes.max(16), 0x5a);
+        EncodedFrame {
+            data,
+            keyframe: true,
+            timestamp: 90_000,
+            codec: dc_media::VideoCodec::H264,
+        }
+    }
+
+    fn test_stream_h264_delta(timestamp: u32) -> EncodedFrame {
+        EncodedFrame {
+            data: vec![0, 0, 0, 1, 0x41, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x11, 0x22, 0x33, 0x44, 0x55],
+            keyframe: false,
+            timestamp,
+            codec: dc_media::VideoCodec::H264,
+        }
+    }
+
+    #[test]
+    fn stream_stage_upgrade_sequences_a_to_d_require_encryption() {
+        let now = Instant::now();
+
+        // Sequence A: Op 21 (v1, id=5) -> Op 22 (5) before MLS group is ready.
+        {
+            let mut dave = Dave::new(1, 9).unwrap().with_stage(true);
+            dave.start_unencrypted();
+            let mut stage_switch = StreamStageSwitch::default();
+            stage_switch.note_unencrypted(&dave);
+            let mut deadline = None;
+            let mut sender = None;
+            let (_ftx, mut frames) = mpsc::channel(4);
+            let mut awaiting_keyframe = false;
+            let mut sent_keyframe = true;
+            let mut live_announced = true;
+            let mut pending_audio = VecDeque::new();
+            let (_atx, mut sound) = mpsc::channel(4);
+            let mut was_watch_active = false;
+            let mut mixer = Mixer::stereo();
+            let hub = VideoHub::new();
+            let mut audio_clock = clock::FrameClock::default();
+            let mut receivers = Receivers::default();
+            let mut decoders = Decoders::new(hub.clone(), VideoSource::Stream);
+            let mut media = StreamSwitchMedia {
+                sender: &mut sender,
+                frames: &mut frames,
+                awaiting_keyframe: &mut awaiting_keyframe,
+                sent_keyframe: &mut sent_keyframe,
+                live_announced: &mut live_announced,
+                pending_audio: &mut pending_audio,
+                sound: &mut sound,
+                playout: None,
+                was_watch_active: &mut was_watch_active,
+                stream_gen: 1,
+                owner: 1,
+                mixer: &mut mixer,
+                hub: &hub,
+                audio_clock: &mut audio_clock,
+                receivers: &mut receivers,
+                decoders: &mut decoders,
+            };
+
+            let prep = apply_stream_prepare_transition(
+                &mut stage_switch,
+                &mut dave,
+                5,
+                StreamTransitionState {
+                    resuming: false,
+                    deadline: &mut deadline,
+                    now,
+                },
+                &mut media,
+            )
+            .unwrap();
+            assert!(prep.send_ready);
+            assert!(!prep.force_keyframe);
+            assert!(deadline.is_some());
+
+            let exec = apply_stream_execute_transition(
+                &mut stage_switch,
+                &mut dave,
+                5,
+                StreamTransitionState {
+                    resuming: false,
+                    deadline: &mut deadline,
+                    now,
+                },
+                &mut media,
+            )
+            .unwrap();
+            assert!(!exec.force_keyframe, "switch while MLS unready must not force a premature keyframe");
+            assert_eq!(dave.protocol(), 1, "stream Sequence A must set protocol to 1");
+            assert!(!dave.media_ready() && !dave.media_secure());
+            assert!(
+                deadline.is_some(),
+                "stream Sequence A must keep recovery deadline armed"
+            );
+            update_stream_negotiation_state(&dave, true, false, &mut deadline);
+            assert!(deadline.is_some());
+        }
+
+        // Sequence B: Op 21 (v1, id=0) while alone in a Stage v0 stream.
+        {
+            let mut dave = Dave::new(1, 9).unwrap().with_stage(true);
+            dave.start_unencrypted();
+            dave.session
+                .set_external_sender(&Dave::test_external_sender())
+                .unwrap();
+            let mut stage_switch = StreamStageSwitch::default();
+            stage_switch.note_unencrypted(&dave);
+            let mut deadline = Some(now + RENEGOTIATION);
+            let mut sender = None;
+            let (_ftx, mut frames) = mpsc::channel(4);
+            let mut awaiting_keyframe = false;
+            let mut sent_keyframe = true;
+            let mut live_announced = true;
+            let mut pending_audio = VecDeque::new();
+            let (_atx, mut sound) = mpsc::channel(4);
+            let mut was_watch_active = false;
+            let mut mixer = Mixer::stereo();
+            let hub = VideoHub::new();
+            let mut audio_clock = clock::FrameClock::default();
+            let mut receivers = Receivers::default();
+            let mut decoders = Decoders::new(hub.clone(), VideoSource::Stream);
+            let mut media = StreamSwitchMedia {
+                sender: &mut sender,
+                frames: &mut frames,
+                awaiting_keyframe: &mut awaiting_keyframe,
+                sent_keyframe: &mut sent_keyframe,
+                live_announced: &mut live_announced,
+                pending_audio: &mut pending_audio,
+                sound: &mut sound,
+                playout: None,
+                was_watch_active: &mut was_watch_active,
+                stream_gen: 1,
+                owner: 1,
+                mixer: &mut mixer,
+                hub: &hub,
+                audio_clock: &mut audio_clock,
+                receivers: &mut receivers,
+                decoders: &mut decoders,
+            };
+
+            apply_stream_prepare_transition(
+                &mut stage_switch,
+                &mut dave,
+                0,
+                StreamTransitionState {
+                    resuming: false,
+                    deadline: &mut deadline,
+                    now,
+                },
+                &mut media,
+            )
+            .unwrap();
+            assert_eq!(dave.protocol(), 1, "stream Sequence B must set protocol to 1");
+            assert!(!dave.unencrypted());
+            assert!(!dave.media_ready() && !dave.media_secure());
+            assert!(dave.waiting);
+            assert!(deadline.is_none());
+        }
+
+        // Sequence C: Op 21 (v1, id=0) while not alone before MLS group is ready.
+        {
+            let mut dave = Dave::new(1, 9).unwrap().with_stage(true);
+            dave.start_unencrypted();
+            assert!(dave.connect(&[2]).unwrap());
+            dave.ready = true;
+            let mut stage_switch = StreamStageSwitch::default();
+            stage_switch.note_unencrypted(&dave);
+            let mut deadline = None;
+            let mut sender = None;
+            let (_ftx, mut frames) = mpsc::channel(4);
+            let mut awaiting_keyframe = false;
+            let mut sent_keyframe = true;
+            let mut live_announced = true;
+            let mut pending_audio = VecDeque::new();
+            let (_atx, mut sound) = mpsc::channel(4);
+            let mut was_watch_active = false;
+            let mut mixer = Mixer::stereo();
+            let hub = VideoHub::new();
+            let mut audio_clock = clock::FrameClock::default();
+            let mut receivers = Receivers::default();
+            let mut decoders = Decoders::new(hub.clone(), VideoSource::Stream);
+            let mut media = StreamSwitchMedia {
+                sender: &mut sender,
+                frames: &mut frames,
+                awaiting_keyframe: &mut awaiting_keyframe,
+                sent_keyframe: &mut sent_keyframe,
+                live_announced: &mut live_announced,
+                pending_audio: &mut pending_audio,
+                sound: &mut sound,
+                playout: None,
+                was_watch_active: &mut was_watch_active,
+                stream_gen: 1,
+                owner: 1,
+                mixer: &mut mixer,
+                hub: &hub,
+                audio_clock: &mut audio_clock,
+                receivers: &mut receivers,
+                decoders: &mut decoders,
+            };
+
+            apply_stream_prepare_transition(
+                &mut stage_switch,
+                &mut dave,
+                0,
+                StreamTransitionState {
+                    resuming: false,
+                    deadline: &mut deadline,
+                    now,
+                },
+                &mut media,
+            )
+            .unwrap();
+            assert_eq!(dave.protocol(), 1, "stream Sequence C must set protocol to 1");
+            assert!(!dave.unencrypted());
+            assert!(!dave.media_ready() && !dave.media_secure());
+            assert!(deadline.is_some());
+            update_stream_negotiation_state(&dave, true, false, &mut deadline);
+            assert!(deadline.is_some());
+        }
+
+        // Sequence D: Op 21 (v1, id=5), then MLS Welcome (id=6), then Op 22 (5).
+        {
+            let (mut dave, _peer) = Dave::test_established_pair_for_stage_sequence_d(9);
+            let mut stage_switch = StreamStageSwitch::default();
+            stage_switch.note_unencrypted(&dave);
+            let mut deadline = Some(now + RENEGOTIATION);
+            let mut sender = None;
+            let (_ftx, mut frames) = mpsc::channel(4);
+            let mut awaiting_keyframe = false;
+            let mut sent_keyframe = true;
+            let mut live_announced = true;
+            let mut pending_audio = VecDeque::new();
+            let (_atx, mut sound) = mpsc::channel(4);
+            let mut was_watch_active = false;
+            let mut mixer = Mixer::stereo();
+            let hub = VideoHub::new();
+            let mut audio_clock = clock::FrameClock::default();
+            let mut receivers = Receivers::default();
+            let mut decoders = Decoders::new(hub.clone(), VideoSource::Stream);
+            let mut media = StreamSwitchMedia {
+                sender: &mut sender,
+                frames: &mut frames,
+                awaiting_keyframe: &mut awaiting_keyframe,
+                sent_keyframe: &mut sent_keyframe,
+                live_announced: &mut live_announced,
+                pending_audio: &mut pending_audio,
+                sound: &mut sound,
+                playout: None,
+                was_watch_active: &mut was_watch_active,
+                stream_gen: 1,
+                owner: 1,
+                mixer: &mut mixer,
+                hub: &hub,
+                audio_clock: &mut audio_clock,
+                receivers: &mut receivers,
+                decoders: &mut decoders,
+            };
+
+            apply_stream_execute_transition(
+                &mut stage_switch,
+                &mut dave,
+                5,
+                StreamTransitionState {
+                    resuming: false,
+                    deadline: &mut deadline,
+                    now,
+                },
+                &mut media,
+            )
+            .unwrap();
+            assert_eq!(dave.protocol(), 1, "stream Sequence D must set protocol to 1");
+            assert!(!dave.unencrypted());
+            assert!(dave.transitioning() && !dave.media_secure());
+            assert!(deadline.is_some());
+        }
+    }
+
+    #[test]
+    fn stream_stage_upgrade_clears_waiting_video_rtx_history_inbound_video_and_audio_once() {
+        let now = Instant::now();
+        let is_pli = |(header, _): &([u8; 8], Vec<u8>)| header[1] == 206 && header[0] & 31 == 1;
+        let (mut dave, _peer) = Dave::test_stage_upgrade_prepared_pair(9, 7);
+        let mut stage_switch = StreamStageSwitch::default();
+        stage_switch.note_unencrypted(&dave);
+        let mut v0 = Dave::new(2, 9).unwrap().with_stage(true);
+        v0.start_unencrypted();
+        let mut video = VideoSender::new(200, 201, 150_000, 500_000, 2_500_000);
+        let keyframe = test_stream_h264_keyframe(12_000);
+        assert_eq!(video.offer(&keyframe, &mut v0, now), Ok(true));
+
+        let mut transport = Transport::new(Mode::Aes256GcmRtpSize, &[9u8; 32]);
+        let mut sent_before = Vec::new();
+        video
+            .flush(now, &mut transport, |pkt| {
+                sent_before.push(pkt.to_vec());
+                Ok(())
+            })
+            .unwrap();
+        assert!(!sent_before.is_empty(), "need packets in RTX history");
+        let first_seq = u16::from_be_bytes([sent_before[0][2], sent_before[0][3]]);
+
+        let mut frame2 = test_stream_h264_keyframe(12_000);
+        frame2.timestamp = 93_000;
+        assert_eq!(video.offer(&frame2, &mut v0, now), Ok(true));
+        assert!(!video.idle(), "need waiting unencrypted packets in pacer");
+
+        let mut sender = Some(video);
+        let (ftx, mut frames) = mpsc::channel(4);
+        ftx.try_send(test_stream_h264_keyframe(64)).unwrap();
+        let mut awaiting_keyframe = false;
+        let mut sent_keyframe = true;
+        let mut live_announced = true;
+        let mut pending_audio = VecDeque::from(vec![0.25f32; 1920]);
+        let (atx, mut sound) = mpsc::channel(4);
+        atx.try_send(AudioChunk {
+            samples: vec![0.1f32; 1920],
+        })
+        .unwrap();
+        let mut was_watch_active = false;
+        let mut mixer = Mixer::stereo();
+        let hub = VideoHub::new();
+        hub.set_sink(Some(Arc::new(|_| {})));
+        let mut audio_clock = clock::FrameClock::default();
+        // Inbound watched stream video: buffered unencrypted RTP + active decoder slot.
+        let mut receivers = Receivers::default();
+        receivers.announce(1, 400, 401).unwrap();
+        receivers.push(
+            rtp::Rtp {
+                payload_type: rtp::H264_PAYLOAD_TYPE,
+                marker: true,
+                ssrc: 400,
+                sequence: 1,
+                timestamp: 3000,
+                transport_sequence: None,
+                payload: vec![0x65, 0x88, 0x99],
+            },
+            now,
+        );
+        let mut decoders = Decoders::new(hub.clone(), VideoSource::Stream);
+        let _ = decoders.offer(1, VideoCodec::H264, vec![0, 0, 0, 1, 0x65, 0x88], 3000, now);
+        assert_eq!(decoders.active_slots(), 1);
+
+        let mut deadline = Some(now + RENEGOTIATION);
+        let mut media = StreamSwitchMedia {
+            sender: &mut sender,
+            frames: &mut frames,
+            awaiting_keyframe: &mut awaiting_keyframe,
+            sent_keyframe: &mut sent_keyframe,
+            live_announced: &mut live_announced,
+            pending_audio: &mut pending_audio,
+            sound: &mut sound,
+            playout: None,
+            was_watch_active: &mut was_watch_active,
+            stream_gen: 1,
+            owner: 2,
+            mixer: &mut mixer,
+            hub: &hub,
+            audio_clock: &mut audio_clock,
+            receivers: &mut receivers,
+            decoders: &mut decoders,
+        };
+
+        let effect = apply_stream_execute_transition(
+            &mut stage_switch,
+            &mut dave,
+            7,
+            StreamTransitionState {
+                resuming: false,
+                deadline: &mut deadline,
+                now,
+            },
+            &mut media,
+        )
+        .unwrap();
+        assert_eq!(dave.protocol(), 1);
+        assert!(effect.force_keyframe, "switch must force a fresh keyframe");
+        assert!(effect.send_pli, "switch must request inbound stream keyframe immediately");
+        assert!(awaiting_keyframe && !sent_keyframe, "next picture must be a keyframe");
+        assert!(frames.try_recv().is_err(), "stale frames must be drained");
+        assert!(pending_audio.is_empty(), "queued stream audio must be cleared");
+        assert!(sound.try_recv().is_err(), "queued sound chunks must be drained");
+        assert_eq!(decoders.active_slots(), 0, "switch must drop inbound stream decoders");
+        assert_eq!(receive::hand_over(&mut receivers, &mut decoders, &mut dave, now), 0);
+        assert_eq!(
+            receivers.tally().dave_failures,
+            0,
+            "buffered pre-switch unencrypted stream RTP must not arm decrypt_held"
+        );
+        assert!(
+            receivers.feedback(7, now).iter().any(is_pli),
+            "inbound stream must emit PLI immediately after switch"
+        );
+
+        // Calling finish a second time must be a no-op (happens at most once).
+        let mut second_media = StreamSwitchMedia {
+            sender: &mut sender,
+            frames: &mut frames,
+            awaiting_keyframe: &mut awaiting_keyframe,
+            sent_keyframe: &mut sent_keyframe,
+            live_announced: &mut live_announced,
+            pending_audio: &mut pending_audio,
+            sound: &mut sound,
+            playout: None,
+            was_watch_active: &mut was_watch_active,
+            stream_gen: 1,
+            owner: 2,
+            mixer: &mut mixer,
+            hub: &hub,
+            audio_clock: &mut audio_clock,
+            receivers: &mut receivers,
+            decoders: &mut decoders,
+        };
+        assert!(!stage_switch.finish(&dave, &mut second_media));
+
+        let video = sender.as_mut().unwrap();
+        assert!(video.idle(), "waiting unencrypted pacer packets must be thrown away");
+
+        let packets_before = video.stats_snapshot().packets_sent;
+        let after = now + Duration::from_secs(1);
+        let feedback = rtp::Feedback {
+            nacks: vec![first_seq],
+            ..rtp::Feedback::default()
+        };
+        assert!(
+            video.feedback_resolved(&feedback, &[], after),
+            "NACK for cleared history must request a fresh keyframe instead of resending plaintext"
+        );
+        let mut sent_after = Vec::new();
+        video
+            .flush(after, &mut transport, |pkt| {
+                sent_after.push(pkt.to_vec());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            video.stats_snapshot().packets_sent,
+            packets_before,
+            "must neither flush queued unencrypted packets nor resend unencrypted RTX after switch"
+        );
+        for pkt in &sent_after {
+            let opened = transport.open(pkt).expect("probe packet must open");
+            assert!(
+                opened.payload.is_empty(),
+                "only empty RTP padding probes may leave before the first encrypted keyframe"
+            );
+        }
+    }
+
+    #[test]
+    fn stream_media_secure_allows_unencrypted_stage_and_blocks_unready_encrypted_group() {
+        let mut stage_v0 = Dave::new(1, 9).unwrap().with_stage(true);
+        stage_v0.start_unencrypted();
+        assert!(!stage_v0.session.is_ready());
+        assert!(stage_v0.media_ready() && stage_v0.media_secure());
+
+        let mut enc_v1 = Dave::new(1, 9).unwrap().with_stage(true);
+        enc_v1
+            .session
+            .set_external_sender(&Dave::test_external_sender())
+            .unwrap();
+        assert!(!enc_v1.media_secure());
+        enc_v1.enter_sole_member_waiting().unwrap();
+        assert!(!enc_v1.media_secure());
+
+        let (mut settled, _peer) = Dave::test_established_pair(9);
+        assert!(settled.media_secure());
+        settled.prepare_protocol(5);
+        assert!(!settled.media_secure());
+        assert_eq!(settled.execute(5), Ok(true));
+        assert!(settled.media_secure());
+    }
+
+    #[test]
+    fn stream_stage_switch_drops_pre_switch_audio_still_waiting_in_playout_ingress() {
+        // Unencrypted stream packets already queued in playout.ingress.packets before the
+        // RT callback drains them must not play out after the v0 -> v1 switch executes.
+        let now = Instant::now();
+        let playout = CallPlayout::new(Arc::new(std::sync::atomic::AtomicU32::new(0)));
+        let (mut reader, _) = playout.open_reader();
+        let stream_gen = playout.begin_stream_session(2);
+        assert!(playout.announce_stream_for(stream_gen, 2, 2002, 1.0));
+
+        let mut enc = opus2::Encoder::new(
+            48_000,
+            opus2::Channels::Stereo,
+            opus2::Application::Audio,
+        )
+        .unwrap();
+        let mut opus_out = vec![0u8; 4000];
+        let mut tone = [0.0f32; 960 * 2];
+        for i in 0..960 {
+            let s = (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 48_000.0).sin() * 0.5;
+            tone[i * 2] = s;
+            tone[i * 2 + 1] = s;
+        }
+        for i in 0..6 {
+            let len = enc.encode_float(&tone, &mut opus_out).unwrap();
+            assert!(playout.push_stream_packet_for(
+                stream_gen,
+                2,
+                2002,
+                i as u16,
+                i as u32 * 960,
+                &opus_out[..len],
+            ));
+        }
+
+        let (mut dave, _peer) = Dave::test_stage_upgrade_prepared_pair(9, 7);
+        let mut stage_switch = StreamStageSwitch::default();
+        stage_switch.note_unencrypted(&dave);
+        let mut sender = None;
+        let (_ftx, mut frames) = mpsc::channel(4);
+        let mut awaiting_keyframe = false;
+        let mut sent_keyframe = true;
+        let mut live_announced = true;
+        let mut pending_audio = VecDeque::new();
+        let (_atx, mut sound) = mpsc::channel(4);
+        let mut was_watch_active = true;
+        let mut mixer = Mixer::stereo();
+        let hub = VideoHub::new();
+        let mut audio_clock = clock::FrameClock::default();
+        let mut receivers = Receivers::default();
+        let mut decoders = Decoders::new(hub.clone(), VideoSource::Stream);
+        let mut deadline = Some(now + RENEGOTIATION);
+        let mut media = StreamSwitchMedia {
+            sender: &mut sender,
+            frames: &mut frames,
+            awaiting_keyframe: &mut awaiting_keyframe,
+            sent_keyframe: &mut sent_keyframe,
+            live_announced: &mut live_announced,
+            pending_audio: &mut pending_audio,
+            sound: &mut sound,
+            playout: Some(&playout),
+            was_watch_active: &mut was_watch_active,
+            stream_gen,
+            owner: 2,
+            mixer: &mut mixer,
+            hub: &hub,
+            audio_clock: &mut audio_clock,
+            receivers: &mut receivers,
+            decoders: &mut decoders,
+        };
+        apply_stream_execute_transition(
+            &mut stage_switch,
+            &mut dave,
+            7,
+            StreamTransitionState {
+                resuming: false,
+                deadline: &mut deadline,
+                now,
+            },
+            &mut media,
+        )
+        .unwrap();
+
+        let mut half = [0.0f32; 960];
+        let mut max_rms = 0.0f32;
+        for _ in 0..12 {
+            if reader.pull_10ms(&mut half, true) {
+                let rms = (half.iter().map(|s| s * s).sum::<f32>() / half.len() as f32).sqrt();
+                max_rms = max_rms.max(rms);
+            }
+        }
+        assert!(
+            max_rms < 1e-4,
+            "pre-switch unencrypted stream audio queued in playout ingress must not play after v1 switch (rms={max_rms})"
+        );
+    }
+
+    #[test]
+    fn normal_v1_stream_joins_and_leaves_match_d75e1891_keyframes_and_dropped_pictures() {
+        // An ordinary v1 stream over 3 joins and 2 leaves must match baseline behavior:
+        // - 0 clears/keyframes on Op 21 / Op 22
+        // - on Op 29 (5 commits): 1 Force::DaveEpoch per commit, sender cleared, frames/sound/
+        //   pending_audio NOT drained, awaiting_keyframe/sent_keyframe/live_announced preserved,
+        //   so delta frames after Op 22 are accepted with 0 dropped pictures and 0 Force::Awaiting.
+        let server = crate::dave::tests::TestDelivery::new();
+        let mut alice = Dave::new(1, 9).unwrap();
+        let mut bob = Dave::new(2, 9).unwrap();
+        alice.session.set_external_sender(&server.external).unwrap();
+        bob.session.set_external_sender(&server.external).unwrap();
+        alice.connect(&[1, 2]).unwrap();
+        bob.connect(&[1, 2]).unwrap();
+        let bob_pkg = bob.key_package().unwrap();
+        let (commit1, welcome1) = server.add(&mut alice, &bob_pkg);
+        let id1 = 1u16.to_be_bytes();
+        assert_eq!(bob.group_changed(30, &[&id1[..], &welcome1].concat()), Ok(Some(1)));
+        assert_eq!(alice.group_changed(29, &[&id1[..], &commit1].concat()), Ok(Some(1)));
+        alice.execute(1).unwrap();
+        bob.execute(1).unwrap();
+
+        let now = Instant::now();
+        let mut stage_switch = StreamStageSwitch::default();
+        let mut video = VideoSender::new(200, 201, 150_000, 500_000, 2_500_000);
+        assert_eq!(video.offer(&test_stream_h264_keyframe(12_000), &mut alice, now), Ok(true));
+        let mut sender = Some(video);
+        let (ftx, mut frames) = mpsc::channel(4);
+        ftx.try_send(test_stream_h264_delta(93_000)).unwrap();
+        let mut awaiting_keyframe = false;
+        let mut sent_keyframe = true;
+        let mut live_announced = true;
+        let mut pending_audio = VecDeque::from(vec![0.25f32; 1920]);
+        let (atx, mut sound) = mpsc::channel(4);
+        atx.try_send(AudioChunk {
+            samples: vec![0.1f32; 1920],
+        })
+        .unwrap();
+        let mut was_watch_active = false;
+        let mut mixer = Mixer::stereo();
+        let hub = VideoHub::new();
+        let mut audio_clock = clock::FrameClock::default();
+        let mut receivers = Receivers::default();
+        let mut decoders = Decoders::new(hub.clone(), VideoSource::Stream);
+        let mut deadline = None;
+
+        let mut forced_new_viewer = 0usize;
+        let mut forced_dave_epoch = 0usize;
+        let mut forced_awaiting = 0usize;
+        let mut dropped_pictures = 0usize;
+        let mut ts = 96_000u32;
+
+        let steps: [(bool, u64, u16); 5] = [
+            (true, 3, 2),
+            (true, 4, 3),
+            (false, 3, 4),
+            (true, 5, 5),
+            (false, 4, 6),
+        ];
+        for (is_join, user, tid) in steps {
+            let was_ready = alice.ready;
+            let commit = if is_join {
+                assert!(alice.connect(&[user]).unwrap());
+                if was_ready {
+                    alice.ready = true;
+                }
+                forced_new_viewer += 1;
+                let mut joiner = Dave::new(user, 9).unwrap();
+                joiner.session.set_external_sender(&server.external).unwrap();
+                let pkg = joiner.key_package().unwrap();
+                server.add(&mut alice, &pkg).0
+            } else {
+                assert!(alice.disconnect(user).unwrap());
+                if was_ready {
+                    alice.ready = true;
+                }
+                server.remove(&mut alice, user)
+            };
+            let id_bytes = tid.to_be_bytes();
+            assert_eq!(
+                alice.group_changed(29, &[&id_bytes[..], &commit].concat()),
+                Ok(Some(tid))
+            );
+            {
+                let mut media = StreamSwitchMedia {
+                    sender: &mut sender,
+                    frames: &mut frames,
+                    awaiting_keyframe: &mut awaiting_keyframe,
+                    sent_keyframe: &mut sent_keyframe,
+                    live_announced: &mut live_announced,
+                    pending_audio: &mut pending_audio,
+                    sound: &mut sound,
+                    playout: None,
+                    was_watch_active: &mut was_watch_active,
+                    stream_gen: 1,
+                    owner: 2,
+                    mixer: &mut mixer,
+                    hub: &hub,
+                    audio_clock: &mut audio_clock,
+                    receivers: &mut receivers,
+                    decoders: &mut decoders,
+                };
+                assert!(!stage_switch.finish(&alice, &mut media));
+            }
+            // Exact d75e1891 Op 29 path for !dave.unencrypted(): clears sender + forces DaveEpoch,
+            // leaving frames/sound/pending_audio and awaiting/sent_keyframe/live_announced intact.
+            if let Some(s) = sender.as_mut() {
+                s.clear();
+            }
+            forced_dave_epoch += 1;
+
+            {
+                let mut media = StreamSwitchMedia {
+                    sender: &mut sender,
+                    frames: &mut frames,
+                    awaiting_keyframe: &mut awaiting_keyframe,
+                    sent_keyframe: &mut sent_keyframe,
+                    live_announced: &mut live_announced,
+                    pending_audio: &mut pending_audio,
+                    sound: &mut sound,
+                    playout: None,
+                    was_watch_active: &mut was_watch_active,
+                    stream_gen: 1,
+                    owner: 2,
+                    mixer: &mut mixer,
+                    hub: &hub,
+                    audio_clock: &mut audio_clock,
+                    receivers: &mut receivers,
+                    decoders: &mut decoders,
+                };
+                let exec = apply_stream_execute_transition(
+                    &mut stage_switch,
+                    &mut alice,
+                    tid,
+                    StreamTransitionState {
+                        resuming: false,
+                        deadline: &mut deadline,
+                        now,
+                    },
+                    &mut media,
+                )
+                .unwrap();
+                assert!(!exec.force_keyframe);
+            }
+            // Frame arriving right after Op 22: matches d75e1891 (not dropped, no Force::Awaiting).
+            let delta = test_stream_h264_delta(ts);
+            ts += 3_000;
+            if awaiting_keyframe && !delta.keyframe && !sent_keyframe {
+                dropped_pictures += 1;
+                forced_awaiting += 1;
+            } else {
+                assert_eq!(sender.as_mut().unwrap().offer(&delta, &mut alice, now), Ok(true));
+            }
+        }
+        assert_eq!(forced_new_viewer, 3);
+        assert_eq!(forced_dave_epoch, 5);
+        assert_eq!(forced_awaiting, 0, "normal v1 stream matches d75e1891: 0 Force::Awaiting");
+        assert_eq!(dropped_pictures, 0, "normal v1 stream matches d75e1891: 0 dropped pictures");
+        assert!(!awaiting_keyframe && sent_keyframe && live_announced);
+        assert_eq!(pending_audio.len(), 1920);
+        assert!(frames.try_recv().is_ok());
+        assert!(sound.try_recv().is_ok());
+    }
+
+    #[test]
+    fn stream_watch_audio_plays_during_stage_prepare_on_both_playout_paths_and_clears_on_switch() {
+        // Between preparing (Op 24 / Op 21 / Op 30) and executing (Op 22) a Stage upgrade,
+        // both CallPlayout and headless Mixer keep playing unencrypted audio (matching module 510098
+        // and call audio), and clear at the switch.
+        let mut now = Instant::now();
+        let (mut dave, _peer) = Dave::test_stage_upgrade_prepared_pair(9, 7);
+        assert!(dave.media_ready() && !dave.media_secure());
+
+        let mut enc = opus2::Encoder::new(
+            48_000,
+            opus2::Channels::Stereo,
+            opus2::Application::Audio,
+        )
+        .unwrap();
+        let mut opus_out = vec![0u8; 4000];
+        let mut tone = [0.0f32; 960 * 2];
+        for i in 0..960 {
+            let s = (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 48_000.0).sin() * 0.5;
+            tone[i * 2] = s;
+            tone[i * 2 + 1] = s;
+        }
+        let mut pkts = Vec::new();
+        for _ in 0..6 {
+            let len = enc.encode_float(&tone, &mut opus_out).unwrap();
+            pkts.push(opus_out[..len].to_vec());
+        }
+
+        // Path 1: CallPlayout stays active and plays during prepared upgrade (!media_secure, media_ready).
+        let playout = CallPlayout::new(Arc::new(std::sync::atomic::AtomicU32::new(0)));
+        let (mut reader, _) = playout.open_reader();
+        let stream_gen = playout.begin_stream_session(1);
+        assert!(playout.announce_stream_for(stream_gen, 1, 2002, 1.0));
+        let mut was_watch_active = true;
+        let mut mixer = Mixer::stereo();
+        let hub = VideoHub::new();
+        let mut audio_clock = clock::FrameClock::default();
+        for (i, p) in pkts.iter().enumerate() {
+            assert!(playout.push_stream_packet_for(stream_gen, 1, 2002, i as u16, i as u32 * 960, p));
+        }
+        let mut watch = WatchAudio {
+            playout: Some(&playout),
+            was_active: &mut was_watch_active,
+            stream_gen,
+            owner: 1,
+            mixer: &mut mixer,
+            hub: &hub,
+            audio_queue: 1,
+            audio_clock: &mut audio_clock,
+        };
+        tick_watch_audio(&dave, true, &mut watch, now);
+        assert!(was_watch_active, "CallPlayout path must stay active during prepared Stage upgrade");
+        let mut half = [0.0f32; 960];
+        let mut playout_rms = 0.0f32;
+        for _ in 0..12 {
+            if reader.pull_10ms(&mut half, true) {
+                let rms = (half.iter().map(|s| s * s).sum::<f32>() / half.len() as f32).sqrt();
+                playout_rms = playout_rms.max(rms);
+            }
+        }
+        assert!(
+            playout_rms > 0.05,
+            "CallPlayout path must keep playing unencrypted audio during prepare (rms={playout_rms})"
+        );
+
+        // Path 2: headless Mixer + VideoHub also keeps playing during prepared Stage upgrade.
+        let hub2 = VideoHub::new();
+        let (audio_queue, _, _) = hub2.begin_stream_session(1);
+        let mut mixer2 = Mixer::stereo();
+        mixer2.announce(1, 2002).unwrap();
+        for (i, p) in pkts.iter().enumerate() {
+            mixer2.push(2002, i as u16, i as u32 * 960, p);
+        }
+        let mut clock2 = clock::FrameClock::default();
+        let mut was_active2 = false;
+        for _ in 0..6 {
+            let mut watch2 = WatchAudio {
+                playout: None,
+                was_active: &mut was_active2,
+                stream_gen: 1,
+                owner: 1,
+                mixer: &mut mixer2,
+                hub: &hub2,
+                audio_queue,
+                audio_clock: &mut clock2,
+            };
+            tick_watch_audio(&dave, true, &mut watch2, now);
+            now += Duration::from_millis(20);
+        }
+        let mut headless_rms = 0.0f32;
+        for _ in 0..6 {
+            if let Some(frame) = hub2.pop_stream_audio(None) {
+                let rms = (frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32).sqrt();
+                headless_rms = headless_rms.max(rms);
+            }
+        }
+        assert!(
+            headless_rms > 0.05,
+            "headless Mixer path must keep playing unencrypted audio during prepare (rms={headless_rms})"
+        );
+
+        // At the switch (Op 22), both paths are cleared cleanly.
+        let mut stage_switch = StreamStageSwitch::default();
+        stage_switch.note_unencrypted(&dave);
+        let mut sender = None;
+        let (_ftx, mut frames) = mpsc::channel(4);
+        let mut awaiting_keyframe = false;
+        let mut sent_keyframe = true;
+        let mut live_announced = true;
+        let mut pending_audio = VecDeque::new();
+        let (_atx, mut sound) = mpsc::channel(4);
+        let mut receivers = Receivers::default();
+        let mut decoders = Decoders::new(hub2.clone(), VideoSource::Stream);
+        let mut deadline = Some(now + RENEGOTIATION);
+        let mut media = StreamSwitchMedia {
+            sender: &mut sender,
+            frames: &mut frames,
+            awaiting_keyframe: &mut awaiting_keyframe,
+            sent_keyframe: &mut sent_keyframe,
+            live_announced: &mut live_announced,
+            pending_audio: &mut pending_audio,
+            sound: &mut sound,
+            playout: None,
+            was_watch_active: &mut was_active2,
+            stream_gen: 1,
+            owner: 1,
+            mixer: &mut mixer2,
+            hub: &hub2,
+            audio_clock: &mut clock2,
+            receivers: &mut receivers,
+            decoders: &mut decoders,
+        };
+        apply_stream_execute_transition(
+            &mut stage_switch,
+            &mut dave,
+            7,
+            StreamTransitionState {
+                resuming: false,
+                deadline: &mut deadline,
+                now,
+            },
+            &mut media,
+        )
+        .unwrap();
+        assert_eq!(dave.protocol(), 1);
+        assert!(
+            hub2.pop_stream_audio(None).is_none(),
+            "headless VideoHub stream audio must be cleared at v0 -> v1 switch"
+        );
+    }
+
+    #[test]
+    fn lone_stage_v0_stream_upgraded_via_op24_stays_connected_past_30s() {
+        // Lone user in a Stage v0 stream receiving Op 24 (epoch 1, v1) switches to v1,
+        // enters sole-member waiting on tick, and clears deadline instead of dropping after 30 s.
+        let mut now = Instant::now();
+        let secured_at = now;
+        let mut dave = Dave::new(1, 9).unwrap().with_stage(true);
+        dave.start_unencrypted();
+        dave.session
+            .set_external_sender(&Dave::test_external_sender())
+            .unwrap();
+        let mut stage_switch = StreamStageSwitch::default();
+        stage_switch.note_unencrypted(&dave);
+        let mut sender = None;
+        let (_ftx, mut frames) = mpsc::channel(4);
+        let mut awaiting_keyframe = false;
+        let mut sent_keyframe = true;
+        let mut live_announced = true;
+        let mut pending_audio = VecDeque::new();
+        let (_atx, mut sound) = mpsc::channel(4);
+        let mut was_watch_active = false;
+        let mut mixer = Mixer::stereo();
+        let hub = VideoHub::new();
+        let mut audio_clock = clock::FrameClock::default();
+        let mut receivers = Receivers::default();
+        let mut decoders = Decoders::new(hub.clone(), VideoSource::Stream);
+        let mut deadline = None;
+
+        let mut media = StreamSwitchMedia {
+            sender: &mut sender,
+            frames: &mut frames,
+            awaiting_keyframe: &mut awaiting_keyframe,
+            sent_keyframe: &mut sent_keyframe,
+            live_announced: &mut live_announced,
+            pending_audio: &mut pending_audio,
+            sound: &mut sound,
+            playout: None,
+            was_watch_active: &mut was_watch_active,
+            stream_gen: 1,
+            owner: 1,
+            mixer: &mut mixer,
+            hub: &hub,
+            audio_clock: &mut audio_clock,
+            receivers: &mut receivers,
+            decoders: &mut decoders,
+        };
+        assert!(apply_stream_prepare_epoch(&mut stage_switch, &mut dave, &mut deadline, now, &mut media).unwrap());
+        assert_eq!(dave.protocol(), 1);
+        assert!(!dave.media_ready() && !dave.media_secure());
+
+        now = secured_at + PEER_GRACE;
+        assert!(dave.should_wait_for_peer());
+        dave.enter_sole_member_waiting().unwrap();
+        update_stream_negotiation_state(&dave, true, false, &mut deadline);
+        assert!(dave.waiting);
+        assert!(deadline.is_none());
+
+        now += Duration::from_secs(35);
+        assert!(
+            !deadline.is_some_and(|d| now >= d),
+            "lone Stage v0 stream upgraded via Op 24 must not time out after 30 s"
+        );
     }
 }

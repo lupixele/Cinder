@@ -3075,7 +3075,7 @@ pub(crate) const DEFS: &[Def] = &[
                 key: "showBookmarkBar",
                 label: "Show Bookmark Bar",
                 description: "Show the bookmark bar below or beside tabs.",
-                kind: Kind::Switch { default: false },
+                kind: Kind::Switch { default: true },
             },
             Setting {
                 key: "bookmarkNotificationDot",
@@ -3368,7 +3368,7 @@ pub(crate) const DEFS: &[Def] = &[
                 key: "showResizeHandle",
                 label: "Show Tab Resize Controls",
                 description: "Show resize controls to adjust tab width.",
-                kind: Kind::Switch { default: false },
+                kind: Kind::Switch { default: true },
             },
             Setting {
                 key: "openNewTabsInCompactMode",

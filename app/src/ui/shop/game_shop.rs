@@ -727,9 +727,12 @@ impl Root {
                             .rounded(px(4.))
                             .overflow_hidden()
                             .bg(color("--background-mod-subtle"))
-                            .children(
-                                logo.map(|logo| img(logo).size_full().object_fit(ObjectFit::Cover)),
-                            ),
+                            .children(logo.map(|logo| {
+                                img(logo)
+                                    .size_full()
+                                    .rounded(px(4.))
+                                    .object_fit(ObjectFit::Cover)
+                            })),
                     )
                     .child(
                         text(16., 20., 500., "--text-default")
@@ -1225,7 +1228,12 @@ impl Root {
                         .top_0()
                         .left_0()
                         .size_full()
-                        .child(img(image).size_full().object_fit(ObjectFit::Cover))
+                        .child(
+                            img(image)
+                                .size_full()
+                                .rounded(px(8. - BORDER))
+                                .object_fit(ObjectFit::Cover),
+                        )
                 }));
             // `bottomGradient_RGwqSL`: an element as tall as the card that starts a quarter down.
             let black = |alpha: f32| gpui::hsla(0., 0., 0., alpha);
@@ -1708,6 +1716,7 @@ impl Root {
         let app_id = modal.application_id.clone();
         let card = div()
             .id("coupon-complete-modal")
+            .occlude()
             .w(px(480.))
             .rounded(px(12.))
             .overflow_hidden()
@@ -1855,6 +1864,7 @@ impl Root {
             gpui::deferred(
                 div()
                     .id("coupon-complete-backdrop")
+                    .occlude()
                     // A web view under the backdrop steps aside while it shows (`web_frames.rs`).
                     .child(super::super::web_frames::layer_probe())
                     .absolute()
@@ -1912,19 +1922,22 @@ impl Root {
         let app_id = pop.map(|p| p.app_id.clone())?;
         let app_for_hover = app_id.clone();
         let has_new_badge = pop.is_some();
+        let density = self.ui_density();
+        let row_h = density.channel_row_height();
+        let space_xs = density.space_xs();
         Some(
             div()
                 .id(SharedString::from(format!("game-shop-{guild_id}")))
-                .mx(px(8.))
-                .h(px(34.))
-                .px(px(8.))
+                .mx(px(space_xs))
+                .h(px(row_h))
+                .px(px(space_xs))
                 .rounded(px(8.))
                 .cursor_pointer()
                 .hover(|s| s.bg(color("--background-mod-subtle")))
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap(px(8.))
+                .gap(px(space_xs))
                 .child(
                     div()
                         .flex()
@@ -2037,6 +2050,7 @@ impl Root {
                                 .absolute()
                                 .inset_0()
                                 .size_full()
+                                .rounded(px(7.))
                                 .object_fit(gpui::ObjectFit::Cover),
                         )
                     })
@@ -2081,6 +2095,7 @@ impl Root {
                     .child(if let Some(img_data) = asset_img {
                         gpui::img(img_data)
                             .size_full()
+                            .rounded(px(7.))
                             .object_fit(gpui::ObjectFit::Cover)
                             .into_any_element()
                     } else {

@@ -635,6 +635,28 @@ impl Root {
         });
     }
 
+    /// Module 891522 `sD` (`sy.A.open(guildId, MEMBERS)` + `sy.A.selectRole(roleId)`): opens Server Settings >
+    /// Members filtered on `role`.
+    pub(super) fn open_server_settings_members_role(
+        &mut self,
+        guild: Id,
+        role: Id,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_server_settings(guild, cx);
+        if !self.server_settings_page_allowed(guild, super::server_settings::Page::Members) {
+            return;
+        }
+        let state = Self::new_members_state(guild, cx);
+        if let Some(open) = self.server_settings.as_mut() {
+            open.page = super::server_settings::Page::Members;
+            let members = open.members.get_or_insert(state);
+            members.filters.roles = vec![role];
+        }
+        self.request_members_page(guild, cx);
+        cx.notify();
+    }
+
     /// The channel list's Members row: the server's Members view replaces the chat.
     pub(super) fn open_member_view(&mut self, guild: Id, cx: &mut Context<Self>) {
         let state = Self::new_members_state(guild, cx);

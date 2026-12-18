@@ -1160,6 +1160,7 @@ impl VideoSender {
         self.pacer.clear();
         self.history.clear();
         self.keyframe_queued = None;
+        self.keyframe_left = None;
     }
 
     /// The pacer made no progress for half a second.

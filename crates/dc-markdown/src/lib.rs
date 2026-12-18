@@ -1889,6 +1889,32 @@ mod tests {
     }
 
     #[test]
+    fn masked_link_arrow_stays_text_unless_emoji_selector_present() {
+        let bare = inline("[Otw\u{00f3}rz w przegl\u{0105}darce \u{2197}](https://example.com)");
+        assert_eq!(bare.len(), 1);
+        assert_eq!(bare[0].kind, Kind::Link("https://example.com".to_owned()));
+        assert_eq!(bare[0].text, "Otw\u{00f3}rz w przegl\u{0105}darce \u{2197}");
+
+        let text_sel =
+            inline("[Otw\u{00f3}rz w przegl\u{0105}darce \u{2197}\u{fe0e}](https://example.com)");
+        assert_eq!(text_sel.len(), 1);
+        assert_eq!(
+            text_sel[0].kind,
+            Kind::Link("https://example.com".to_owned())
+        );
+
+        let emoji_sel =
+            inline("[Otw\u{00f3}rz w przegl\u{0105}darce \u{2197}\u{fe0f}](https://example.com)");
+        assert_eq!(emoji_sel.len(), 2);
+        assert_eq!(
+            emoji_sel[0].kind,
+            Kind::Link("https://example.com".to_owned())
+        );
+        assert_eq!(emoji_sel[1].kind, Kind::Unicode);
+        assert_eq!(emoji_sel[1].text, "\u{2197}\u{fe0f}");
+    }
+
+    #[test]
     fn mixed_letters_and_markup_never_cut_inside_a_letter() {
         for text in mixed_texts(20_000) {
             let _ = parse(&text);

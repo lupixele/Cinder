@@ -247,6 +247,16 @@ fn toggle_switch(this: &mut Root, key: &'static str, on: bool, cx: &mut Context<
         this.toggle_focus_mode(cx);
         return;
     }
+    if key == super::clips::DECOUPLED {
+        this.set_clips_decoupled_enabled(!on, cx);
+        cx.notify();
+        return;
+    }
+    if key == super::clips::DECOUPLED_MIC {
+        this.set_clips_decoupled_mic_enabled(!on, cx);
+        cx.notify();
+        return;
+    }
     this.setting_choices.insert(key, Choice::On(!on));
     this.voice_setting_changed(key);
     #[cfg(windows)]
@@ -397,7 +407,7 @@ pub(super) fn plain_switch(
     on: bool,
     changed: impl Fn(&mut Root, bool) + 'static,
     cx: &mut Context<Root>,
-) -> impl IntoElement {
+) -> gpui::Stateful<gpui::Div> {
     row_switch(id, on, changed, cx, None)
 }
 
@@ -408,7 +418,7 @@ pub(super) fn plugin_switch(
     on: bool,
     changed: impl Fn(&mut Root, bool) + 'static,
     cx: &mut Context<Root>,
-) -> impl IntoElement {
+) -> gpui::Stateful<gpui::Div> {
     let palette = crate::ui::theme_interactions::plugin_colors(&id, on);
     row_switch(id, on, changed, cx, palette)
 }
@@ -419,7 +429,7 @@ fn row_switch(
     changed: impl Fn(&mut Root, bool) + 'static,
     cx: &mut Context<Root>,
     palette: Option<(gpui::Rgba, gpui::Rgba)>,
-) -> impl IntoElement {
+) -> gpui::Stateful<gpui::Div> {
     let reduced = motion::reduced();
     let state = motion::controls::switch_state(&id, on, reduced);
     let thumb = motion::controls::thumb(state, on, reduced);
@@ -1714,7 +1724,7 @@ impl Root {
                                             && self.unsubscribe_disabled(),
                                         |this| this.opacity(0.5),
                                     )
-                                    .child(button(id, text, *kind))
+                                    .child(button(id, *text, *kind))
                             })),
                     );
                 }

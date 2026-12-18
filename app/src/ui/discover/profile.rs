@@ -719,7 +719,7 @@ impl Root {
                         .border_1()
                         .border_color(color("--border-subtle"))
                         .overflow_hidden()
-                        .children(picture.map(|image| img(image).size_full())),
+                        .children(picture.map(|image| img(image).size_full().rounded(px(3.)))),
                 )
                 .when(busy, |this| {
                     this.child(

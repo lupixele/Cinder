@@ -31,6 +31,8 @@ pub struct Prefs {
     output_gain: AtomicU32,
     /// Bumped when a device changes, so the worker reopens its streams.
     pub(crate) generation: AtomicU64,
+    /// Bumped only when the input device changes, so input-only workers ignore speaker changes.
+    pub(crate) input_generation: AtomicU64,
     /// Echo cancellation, Reduce Room Echo and Noise Suppression, read by the worker before every frame.
     pub processing: crate::process::ProcessingPrefs,
     /// `qos`: mark the voice UDP packets high priority.
@@ -55,6 +57,7 @@ pub fn prefs() -> &'static Prefs {
         input_gain: AtomicU32::new(1.0f32.to_bits()),
         output_gain: AtomicU32::new(1.0f32.to_bits()),
         generation: AtomicU64::new(0),
+        input_generation: AtomicU64::new(0),
         processing: crate::process::ProcessingPrefs::new(),
         qos: AtomicBool::new(false),
         input_detected: AtomicU8::new(0),
@@ -77,6 +80,7 @@ impl Prefs {
         if let Ok(mut slot) = self.input.lock() {
             *slot = device;
         }
+        self.input_generation.fetch_add(1, Ordering::AcqRel);
         self.generation.fetch_add(1, Ordering::AcqRel);
     }
     pub fn set_output_device(&self, device: Option<String>) {
@@ -728,6 +732,8 @@ struct SendTally {
     dropped: u64,
     /// Frames the standard suppressor carried in DeepFilterNet's place (loading, falling behind, a quiet microphone).
     standard: u64,
+    /// 10 ms hops DeepFilterNet ran per treatment `[Muted, Both, ErbOnly, Bypass]` at the last tally.
+    stage_hops: [u64; 4],
 }
 
 fn energy(frame: &Frame) -> f64 {
@@ -763,6 +769,19 @@ impl SendTally {
         let fallbacks = crate::process::DEEP_FALLBACKS.load(Ordering::Relaxed);
         let dropped = CAPTURE_DROPPED.load(Ordering::Relaxed);
         let standard = crate::process::DEEP_STANDARD_FRAMES.load(Ordering::Relaxed);
+        let stage_hops: [u64; 4] = std::array::from_fn(|i| {
+            crate::process::DEEP_STAGE_HOPS[i].load(Ordering::Relaxed)
+        });
+        let stage_delta: [u64; 4] =
+            std::array::from_fn(|i| stage_hops[i].saturating_sub(self.stage_hops[i]));
+        let stage_total: u64 = stage_delta.iter().sum();
+        let stage_share = |count: u64| -> f32 {
+            if stage_total == 0 {
+                0.0
+            } else {
+                count as f32 / stage_total as f32
+            }
+        };
         if self.frames > 0 {
             let open_in = level_db(self.open_input, self.open);
             let open_out = level_db(self.open_output, self.open);
@@ -788,6 +807,10 @@ impl SendTally {
                 denoiser_speech_db =
                     f32::from_bits(crate::process::DEEP_SPEECH_LEVEL.load(Ordering::Relaxed)),
                 denoiser_standard_frames = standard.saturating_sub(self.standard),
+                denoiser_muted_share = stage_share(stage_delta[0]),
+                denoiser_both_share = stage_share(stage_delta[1]),
+                denoiser_erb_share = stage_share(stage_delta[2]),
+                denoiser_bypass_share = stage_share(stage_delta[3]),
                 capture_dropped = dropped.saturating_sub(self.dropped),
                 "voice microphone tally"
             );
@@ -797,6 +820,7 @@ impl SendTally {
             fallbacks,
             dropped,
             standard,
+            stage_hops,
             ..SendTally::default()
         };
     }
@@ -812,13 +836,27 @@ pub(crate) fn process_frame(
     voice: &mut crate::gate::Gate,
     processing: &crate::process::ProcessingPrefs,
 ) -> bool {
+    process_frame_inner(frame, processor, voice, processing, true)
+}
+
+/// Shared capture processing and voice gate step; `update_meter` is `false` for background
+/// standalone clip capture so it never clobbers the Voice & Video settings meter.
+pub(crate) fn process_frame_inner(
+    frame: &mut Frame,
+    processor: &mut crate::process::Processor,
+    voice: &mut crate::gate::Gate,
+    processing: &crate::process::ProcessingPrefs,
+    update_meter: bool,
+) -> bool {
     // A manual threshold is calibrated against the microphone. If it listens after noise
     // suppression, changing filters can close it on a quiet syllable at the very same input level.
     let manual = (!processing.auto_threshold() && !processing.push_to_talk())
         .then(|| voice.update(frame, processing));
     processor.capture(frame, processing);
     let (level, open) = manual.unwrap_or_else(|| voice.update(frame, processing));
-    processing.set_meter(level, open);
+    if update_meter {
+        processing.set_meter(level, open);
+    }
     open
 }
 
@@ -1407,6 +1445,10 @@ impl Drop for Preview {
 /// The microphone of a voice message recording (a child module so it can use what this one keeps private).
 #[path = "voice_input.rs"]
 pub(crate) mod voice_input;
+
+/// Standalone microphone capture for Clips without streaming outside a voice call.
+#[path = "clip_mic.rs"]
+pub mod clip_mic;
 
 /// A call's speaker callback without a device: what the OS buffer receives, for offline level measurements.
 #[cfg(test)]

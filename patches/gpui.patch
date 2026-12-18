@@ -12177,7 +12177,7 @@ index e7a45a034d..0bea8ab059 100644
  pub(crate) use platform::*;
  pub(crate) use system_notifications::*;
 diff --git a/crates/gpui_windows/src/platform.rs b/crates/gpui_windows/src/platform.rs
-index 4cf4b6b..3c92636 100644
+index 4cf4b6b..b7da62f 100644
 --- a/crates/gpui_windows/src/platform.rs
 +++ b/crates/gpui_windows/src/platform.rs
 @@ -28,7 +28,9 @@ use windows::{
@@ -12444,7 +12444,7 @@ index 4cf4b6b..3c92636 100644
 +                self.inner.dispatch_message(&msg);
              }
          }
-
+ 
 @@ -597,6 +723,12 @@ impl Platform for WindowsPlatform {
      }
  
@@ -12469,19 +12469,22 @@ index 4cf4b6b..3c92636 100644
  
          Ok(Box::new(window))
      }
-@@ -1152,6 +1287,63 @@ impl Platform for WindowsPlatform {
+@@ -1152,6 +1287,84 @@ impl Platform for WindowsPlatform {
      }
  }
-
+ 
 +/// TranslateMessage posts characters at the back of the queue. A burst of
 +/// posted keys can therefore run Enter (or change the editor) before the
 +/// characters from the preceding keys. Take just this translation, leaving
 +/// any existing text, other windows, IME and quit messages in queue order.
-+fn translate_key_text(key: &MSG) -> SmallVec<[MSG; 2]> {
-+    let peek = |text: &mut MSG, flags| unsafe {
++/// When text is already queued for the window (an IME's backspace and WM_CHAR
++/// replacement), the key is translated on the hidden `scratch_hwnd` of the same
++/// thread instead, so its characters neither fall behind nor mix with that text.
++fn translate_key_text(key: &MSG, scratch_hwnd: HWND) -> SmallVec<[MSG; 2]> {
++    let peek = |text: &mut MSG, hwnd: HWND, flags| unsafe {
 +        PeekMessageW(
 +            text,
-+            Some(key.hwnd),
++            Some(hwnd),
 +            WM_CHAR,
 +            WM_DEADCHAR,
 +            flags | PM_QS_POSTMESSAGE,
@@ -12490,22 +12493,32 @@ index 4cf4b6b..3c92636 100644
 +    };
 +    let mut out = SmallVec::new();
 +    let mut text = MSG::default();
-+    let had_text = peek(&mut text, PM_NOREMOVE);
++    let mut target = key.hwnd;
++    let mut had_text = peek(&mut text, target, PM_NOREMOVE);
++    if had_text && scratch_hwnd != key.hwnd && !scratch_hwnd.is_invalid() {
++        target = scratch_hwnd;
++        had_text = peek(&mut text, target, PM_NOREMOVE);
++    }
++    let translated = MSG {
++        hwnd: target,
++        ..*key
++    };
 +    // Its return value is true even for keys that produce no characters.
-+    unsafe { _ = TranslateMessage(key) };
++    unsafe { _ = TranslateMessage(&translated) };
 +    if !had_text {
 +        // A single translation may include a surrogate pair or a dead
 +        // key followed by a character. No dispatch between peek and take.
-+        while peek(&mut text, PM_NOREMOVE)
++        while peek(&mut text, target, PM_NOREMOVE)
 +            && matches!(text.message, WM_CHAR | WM_DEADCHAR)
-+            && text.hwnd == key.hwnd
++            && text.hwnd == target
 +            && text.lParam == key.lParam
-+            && peek(&mut text, PM_REMOVE)
++            && peek(&mut text, target, PM_REMOVE)
 +        {
 +            if text.message == WM_QUIT {
 +                unsafe { PostQuitMessage(text.wParam.0 as i32) };
 +                break;
 +            }
++            text.hwnd = key.hwnd;
 +            out.push(text);
 +        }
 +    }
@@ -12527,16 +12540,24 @@ index 4cf4b6b..3c92636 100644
 +            PM_NOREMOVE | PM_QS_POSTMESSAGE,
 +        )
 +        .as_bool()
++            || PeekMessageW(
++                &mut pending,
++                None,
++                WM_IME_CHAR,
++                WM_IME_CHAR,
++                PM_NOREMOVE | PM_QS_POSTMESSAGE,
++            )
++            .as_bool()
 +    }
 +}
 +
  impl WindowsPlatformInner {
      fn new(context: &mut PlatformWindowCreateContext) -> Result<Rc<Self>> {
          let state = WindowsPlatformState::new(context.directx_devices.take());
-@@ -1180,13 +1372,26 @@ impl WindowsPlatformInner {
+@@ -1180,13 +1393,26 @@ impl WindowsPlatformInner {
              .and_then(|window| window_from_hwnd(window.as_raw()))
      }
-
+ 
 -    fn translate_accelerator(&self, msg: &MSG) -> bool {
 -        if msg.message != WM_KEYDOWN && msg.message != WM_SYSKEYDOWN {
 -            return false;
@@ -12548,7 +12569,7 @@ index 4cf4b6b..3c92636 100644
 +                return;
 +            }
 +            if msg.message == WM_KEYDOWN && msg.wParam.0 != VK_PROCESSKEY.0 as usize {
-+                let text = translate_key_text(msg);
++                let text = translate_key_text(msg, self.dispatcher.platform_window_handle.as_raw());
 +                unsafe { DispatchMessageW(msg) };
 +                for ch in &text {
 +                    unsafe { DispatchMessageW(ch) };
@@ -12564,9 +12585,9 @@ index 4cf4b6b..3c92636 100644
 -        self.window_from_hwnd(msg.hwnd)
 -            .is_some_and(|window| window.handle_keydown_msg(msg.wParam, msg.lParam) == Some(0))
      }
-
+ 
      /// Calls `project` to project to the corresponding callback field, removes it from callbacks, calls `f` with the callback and then puts the callback back.
-@@ -1217,7 +1422,25 @@ impl WindowsPlatformInner {
+@@ -1217,7 +1443,25 @@ impl WindowsPlatformInner {
              | WM_GPUI_DISPLAYS_CHANGED
              | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(msg, wparam, lparam),
              WM_POWERBROADCAST => self.handle_power_broadcast(wparam, lparam),
@@ -12593,7 +12614,7 @@ index 4cf4b6b..3c92636 100644
              WM_QUERYENDSESSION => Some(1),
              WM_ENDSESSION if wparam.0 != 0 => self.handle_end_session(),
              _ => None,
-@@ -1317,12 +1540,7 @@ impl WindowsPlatformInner {
+@@ -1317,12 +1561,7 @@ impl WindowsPlatformInner {
                      // then quit out of foreground work to allow us to process other gpui events first before returning back to foreground task work
                      // if we don't we might not for example process window quit events
                      let mut msg = MSG::default();
@@ -12607,7 +12628,7 @@ index 4cf4b6b..3c92636 100644
                      let peek_msg = |msg: &mut _, msg_kind| unsafe {
                          PeekMessageW(msg, None, 0, 0, PM_REMOVE | msg_kind).as_bool()
                      };
-@@ -1331,7 +1549,7 @@ impl WindowsPlatformInner {
+@@ -1331,7 +1570,7 @@ impl WindowsPlatformInner {
                      if peek_msg(&mut msg, PM_QS_PAINT) {
                          process_message(&msg);
                      }
@@ -12616,7 +12637,7 @@ index 4cf4b6b..3c92636 100644
                          process_message(&msg);
                      }
                      // Allow the main loop to process other gpui events before going back into `run_foreground_task`
-@@ -1401,12 +1619,20 @@ impl WindowsPlatformInner {
+@@ -1401,12 +1640,20 @@ impl WindowsPlatformInner {
      fn handle_power_broadcast(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
          match wparam.0 as u32 {
              PBT_APMSUSPEND => {
@@ -12637,7 +12658,7 @@ index 4cf4b6b..3c92636 100644
                  if let Some(enabled) = unsafe { power_saving_status(lparam) } {
                      if self.state.low_power_mode_enabled.replace(enabled) != enabled {
                          self.with_callback(
-@@ -1434,6 +1660,65 @@ impl WindowsPlatformInner {
+@@ -1434,6 +1681,65 @@ impl WindowsPlatformInner {
      }
  }
  
@@ -12703,7 +12724,7 @@ index 4cf4b6b..3c92636 100644
  unsafe fn power_saving_status(lparam: LPARAM) -> Option<bool> {
      let setting = unsafe { (lparam.0 as *const POWERBROADCAST_SETTING).as_ref()? };
      if setting.PowerSetting != GUID_POWER_SAVING_STATUS || setting.DataLength != 4 {
-@@ -1464,6 +1749,11 @@ impl Drop for WindowsPlatform {
+@@ -1464,6 +1770,11 @@ impl Drop for WindowsPlatform {
              if let Some(notification) = self.power_saving_notification.borrow_mut().take() {
                  UnregisterPowerSettingNotification(notification).log_err();
              }
@@ -12715,7 +12736,7 @@ index 4cf4b6b..3c92636 100644
              DestroyWindow(self.handle)
                  .context("Destroying platform window")
                  .log_err();
-@@ -1705,6 +1995,45 @@ fn should_auto_hide_scrollbars() -> Result<bool> {
+@@ -1705,6 +2016,45 @@ fn should_auto_hide_scrollbars() -> Result<bool> {
      Ok(ui_settings.AutoHideScrollBars()?)
  }
  
@@ -12761,7 +12782,7 @@ index 4cf4b6b..3c92636 100644
  fn check_device_lost(device: &ID3D11Device) -> bool {
      let device_state = unsafe { device.GetDeviceRemovedReason() };
      match device_state {
-@@ -1784,22 +2113,31 @@ fn handle_gpu_device_lost(
+@@ -1784,22 +2134,31 @@ fn handle_gpu_device_lost(
          );
      }
  
@@ -12799,7 +12820,7 @@ index 4cf4b6b..3c92636 100644
                      WM_GPUI_FORCE_UPDATE_WINDOW,
                      Some(WPARAM(validation_number)),
                      None,
-@@ -1807,6 +2145,10 @@ fn handle_gpu_device_lost(
+@@ -1807,6 +2166,10 @@ fn handle_gpu_device_lost(
              }
          }
      }
@@ -12810,7 +12831,7 @@ index 4cf4b6b..3c92636 100644
      Ok(())
  }
  
-@@ -1921,6 +2263,102 @@ mod tests {
+@@ -1921,6 +2284,138 @@ mod tests {
  
      use crate::{read_from_clipboard, write_to_clipboard};
      use gpui::ClipboardItem;
@@ -12837,6 +12858,21 @@ index 4cf4b6b..3c92636 100644
 +                None,
 +            )
 +            .unwrap();
++            let scratch = CreateWindowExW(
++                WINDOW_EX_STYLE(0),
++                windows::core::w!("STATIC"),
++                None,
++                WINDOW_STYLE(0),
++                0,
++                0,
++                0,
++                0,
++                Some(HWND_MESSAGE),
++                None,
++                None,
++                None,
++            )
++            .unwrap();
 +            let key = MSG {
 +                hwnd,
 +                message: WM_KEYDOWN,
@@ -12848,22 +12884,42 @@ index 4cf4b6b..3c92636 100644
 +            let pop = |m: &mut MSG| PeekMessageW(m, Some(hwnd), 0, 0, PM_REMOVE).as_bool();
 +            PostMessageW(Some(hwnd), WM_KEYDOWN, WPARAM(13), LPARAM(0x1c0001)).unwrap();
 +            for _ in 0..6 {
-+                let text = super::translate_key_text(&key);
++                let text = super::translate_key_text(&key, scratch);
 +                assert_eq!(text.len(), 1);
-+                assert_eq!((text[0].message, text[0].wParam.0), (WM_CHAR, 32));
++                assert_eq!(
++                    (text[0].hwnd, text[0].message, text[0].wParam.0),
++                    (hwnd, WM_CHAR, 32)
++                );
 +            }
 +            assert!(pop(&mut next));
 +            assert_eq!((next.message, next.wParam.0), (WM_KEYDOWN, 13));
 +            assert!(!pop(&mut next));
 +
-+            // Do not pull pre-existing text ahead, even with the same scan code.
++            // A later backspace + posted WM_CHAR on `hwnd` must not defer `key`'s
++            // own translation behind them, nor be pulled ahead of the backspace.
++            PostMessageW(Some(hwnd), WM_KEYDOWN, WPARAM(8), LPARAM(0x000e0001)).unwrap();
++            PostMessageW(Some(hwnd), WM_CHAR, WPARAM(0x00ea), LPARAM(1)).unwrap();
++            let text = super::translate_key_text(&key, scratch);
++            assert_eq!(text.len(), 1);
++            assert_eq!(
++                (text[0].hwnd, text[0].message, text[0].wParam.0),
++                (hwnd, WM_CHAR, 32)
++            );
++            assert!(pop(&mut next));
++            assert_eq!((next.message, next.wParam.0), (WM_KEYDOWN, 8));
++            assert!(pop(&mut next));
++            assert_eq!((next.message, next.wParam.0), (WM_CHAR, 0x00ea));
++            assert!(!pop(&mut next));
++
++            // Without a separate scratch window, do not pull pre-existing text ahead.
 +            PostMessageW(Some(hwnd), WM_CHAR, WPARAM(65), key.lParam).unwrap();
-+            assert!(super::translate_key_text(&key).is_empty());
++            assert!(super::translate_key_text(&key, hwnd).is_empty());
 +            for c in [65, 32] {
 +                assert!(pop(&mut next));
 +                assert_eq!((next.message, next.wParam.0), (WM_CHAR, c));
 +            }
 +            assert!(!pop(&mut next));
++            DestroyWindow(scratch).unwrap();
 +            DestroyWindow(hwnd).unwrap();
 +        })
 +        .join()
@@ -12886,6 +12942,7 @@ index 4cf4b6b..3c92636 100644
 +                WM_SYSCHAR,
 +                WM_SYSDEADCHAR,
 +                WM_IME_COMPOSITION,
++                WM_IME_CHAR,
 +            ] {
 +                PostMessageW(None, kind, WPARAM(65), LPARAM(0)).unwrap();
 +                assert!(super::posted_key_waiting());

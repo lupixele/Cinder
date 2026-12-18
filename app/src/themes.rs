@@ -1601,6 +1601,55 @@ pub fn apply_store_catalog_response(bytes: Option<&[u8]>, err: Option<&str>) {
 }
 
 #[cfg(test)]
+pub(crate) struct TestQuickCssGuard {
+    _lock: std::sync::MutexGuard<'static, ()>,
+    prev_config: ThemesConfig,
+    prev_loaded: bool,
+    prev_local: Vec<LocalTheme>,
+}
+
+#[cfg(test)]
+impl TestQuickCssGuard {
+    /// Installs an in-memory QuickCSS stylesheet for the guard's lifetime without reading or writing storage.
+    pub(crate) fn install(css: &str) -> Self {
+        static TEST_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        let lock = TEST_LOCK
+            .get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut rt = lock_rt();
+        let prev_config = rt.config.clone();
+        let prev_loaded = rt.loaded_from_storage;
+        let prev_local = std::mem::take(&mut rt.local_themes);
+        rt.loaded_from_storage = true;
+        rt.config = ThemesConfig {
+            enabled: true,
+            quick_css_enabled: true,
+            quick_css: css.to_owned(),
+            ..Default::default()
+        };
+        bump_generation_locked(&mut rt);
+        Self {
+            _lock: lock,
+            prev_config,
+            prev_loaded,
+            prev_local,
+        }
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestQuickCssGuard {
+    fn drop(&mut self) {
+        let mut rt = lock_rt();
+        rt.config = std::mem::take(&mut self.prev_config);
+        rt.loaded_from_storage = self.prev_loaded;
+        rt.local_themes = std::mem::take(&mut self.prev_local);
+        bump_generation_locked(&mut rt);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
