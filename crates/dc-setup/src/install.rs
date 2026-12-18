@@ -298,7 +298,7 @@ pub fn install(
     // The exe goes first in the swap; the record is added last.
     let mut files: Vec<(PathBuf, &[u8])> = Vec::new();
     let mut ordered: Vec<&crate::payload::Entry> = archive.entries.iter().collect();
-    ordered.sort_by_key(|entry| entry.path != "gravecord.exe");
+    ordered.sort_by_key(|entry| entry.path != "cinder.exe");
     for entry in ordered {
         let target = plan
             .dir
@@ -370,7 +370,7 @@ pub fn install(
 
     if plan.register {
         progress(920, "Adding shortcuts");
-        let exe = plan.dir.join("gravecord.exe");
+        let exe = plan.dir.join("cinder.exe");
         for link in start_menu.iter().chain(desktop.iter()) {
             winsys::create_shortcut(link, &exe, &plan.dir)?;
         }
@@ -784,7 +784,7 @@ mod tests {
     fn a_failed_staging_leaves_the_old_install_untouched_and_no_staged_files() {
         let dir = scratch("stagefail").join("gravecord");
         let plan = plan_in(&dir);
-        let files = ["gravecord.exe", "app/assets/a.svg", "app/assets/b.svg"];
+        let files = ["cinder.exe", "app/assets/a.svg", "app/assets/b.svg"];
         install(&versioned("1", &files), b"stub1", &plan, &mut |_, _| {}).unwrap();
         // A non-empty folder where b.svg's staged file must go: the third write fails.
         let block = dir.join("app/assets/b.svg.gc-new");
@@ -795,13 +795,13 @@ mod tests {
             .to_string();
         assert!(error.contains("b.svg"), "{error}");
         assert_eq!(
-            std::fs::read(dir.join("gravecord.exe")).unwrap(),
-            b"1:gravecord.exe"
+            std::fs::read(dir.join("cinder.exe")).unwrap(),
+            b"1:cinder.exe"
         );
         assert_eq!(std::fs::read(dir.join(UNINSTALLER)).unwrap(), b"stub1");
         assert_eq!(read_manifest(&dir).unwrap().version, "1");
         assert!(!dir.join("app/assets/a.svg.gc-new").exists());
-        assert!(!dir.join("gravecord.exe.gc-new").exists());
+        assert!(!dir.join("cinder.exe.gc-new").exists());
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 
@@ -810,7 +810,7 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
         let dir = scratch("swapfail").join("gravecord");
         let plan = plan_in(&dir);
-        let files = ["gravecord.exe", "app/assets/a.svg"];
+        let files = ["cinder.exe", "app/assets/a.svg"];
         install(&versioned("1", &files), b"stub1", &plan, &mut |_, _| {}).unwrap();
         // The exe swaps first and succeeds; a.svg is held open with no sharing, so its swap fails.
         let held = std::fs::OpenOptions::new()
@@ -827,8 +827,8 @@ mod tests {
         );
         drop(held);
         assert_eq!(
-            std::fs::read(dir.join("gravecord.exe")).unwrap(),
-            b"1:gravecord.exe"
+            std::fs::read(dir.join("cinder.exe")).unwrap(),
+            b"1:cinder.exe"
         );
         assert_eq!(
             std::fs::read(dir.join("app/assets/a.svg")).unwrap(),
@@ -839,8 +839,8 @@ mod tests {
         // With the lock gone the same update goes through.
         install(&versioned("2", &files), b"stub2", &plan, &mut |_, _| {}).unwrap();
         assert_eq!(
-            std::fs::read(dir.join("gravecord.exe")).unwrap(),
-            b"2:gravecord.exe"
+            std::fs::read(dir.join("cinder.exe")).unwrap(),
+            b"2:cinder.exe"
         );
         assert_eq!(read_manifest(&dir).unwrap().version, "2");
         assert!(strays(&dir).is_empty());
@@ -851,7 +851,7 @@ mod tests {
     fn a_failure_injected_mid_swap_restores_every_earlier_step() {
         let dir = scratch("inject").join("gravecord");
         std::fs::create_dir_all(&dir).unwrap();
-        let names = ["gravecord.exe", "b", "c", "new-only"];
+        let names = ["cinder.exe", "b", "c", "new-only"];
         for name in &names[..3] {
             std::fs::write(dir.join(name), format!("old-{name}")).unwrap();
         }
@@ -888,11 +888,11 @@ mod tests {
     fn a_crash_between_swaps_is_completed_by_running_setup_again() {
         let dir = scratch("crash").join("gravecord");
         let plan = plan_in(&dir);
-        let files = ["gravecord.exe", "app/assets/a.svg"];
+        let files = ["cinder.exe", "app/assets/a.svg"];
         install(&versioned("1", &files), b"stub1", &plan, &mut |_, _| {}).unwrap();
         // The state a crash leaves: exe swapped (old one parked), assets still old, staged files lying around.
-        std::fs::rename(dir.join("gravecord.exe"), dir.join("gravecord.exe.gc-old")).unwrap();
-        std::fs::write(dir.join("gravecord.exe"), "2:gravecord.exe").unwrap();
+        std::fs::rename(dir.join("cinder.exe"), dir.join("cinder.exe.gc-old")).unwrap();
+        std::fs::write(dir.join("cinder.exe"), "2:cinder.exe").unwrap();
         std::fs::write(dir.join("app/assets/a.svg.gc-new"), "half").unwrap();
         install(&versioned("2", &files), b"stub2", &plan, &mut |_, _| {}).unwrap();
         assert_eq!(
@@ -907,10 +907,10 @@ mod tests {
     #[test]
     fn uninstall_skips_the_running_uninstaller_under_any_spelling() {
         let base = scratch("spelling");
-        let dir = base.join("Gravecord Ünï");
+        let dir = base.join("Cinder Ünï");
         let plan = plan_in(&dir);
         install(
-            &versioned("1", &["gravecord.exe", "app/assets/a.svg"]),
+            &versioned("1", &["cinder.exe", "app/assets/a.svg"]),
             b"stub",
             &plan,
             &mut |_, _| {},
@@ -923,14 +923,14 @@ mod tests {
         let upper = PathBuf::from(dir.join(UNINSTALLER).to_string_lossy().to_uppercase());
         uninstall_as(&dir, &removal(), Some(&upper)).unwrap();
         assert!(dir.join(UNINSTALLER).exists(), "upper-case spelling");
-        assert!(!dir.join("gravecord.exe").exists() && !dir.join(MANIFEST).exists());
+        assert!(!dir.join("cinder.exe").exists() && !dir.join(MANIFEST).exists());
         // Forward slashes and a dotted spelling, on a fresh install.
         for spelling in [
             PathBuf::from(dir.join(UNINSTALLER).to_string_lossy().replace('\\', "/")),
             dir.join("app").join("..").join(UNINSTALLER),
         ] {
             install(
-                &versioned("1", &["gravecord.exe"]),
+                &versioned("1", &["cinder.exe"]),
                 b"stub",
                 &plan,
                 &mut |_, _| {},

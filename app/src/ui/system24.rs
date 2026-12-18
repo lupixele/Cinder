@@ -11,14 +11,22 @@ pub(super) const FONT_WEIGHT: f32 = 400.;
 pub(super) const DIVIDER_THICKNESS: f32 = 4.;
 pub(super) const PANEL_LABEL_SIZE: f32 = 16.;
 
-/// The top bar matches System24's 36px chrome height (with 6px gap below for panel labels).
-pub(super) fn titlebar_height() -> f32 {
-    36.
+/// The height of the primary titlebar control row (buttons, window controls, and tabs row).
+pub(super) fn titlebar_row_height() -> f32 {
+    42.
 }
 
-/// Gap below the top bar so `-9px` panel labels sit cleanly without clipping.
+/// The top bar matches System24's 42px chrome height (with 8px gap below for panel labels).
+pub(super) fn titlebar_height() -> f32 {
+    if let Some(cfg) = super::plugin_hooks::channel_tabs::top_config() {
+        return super::plugin_hooks::channel_tabs::top_chrome_height(&cfg);
+    }
+    42.
+}
+
+/// Gap below the top bar so `-9px` panel labels sit cleanly without touching tabs.
 pub(super) fn titlebar_bottom_margin() -> f32 {
-    6.
+    8.
 }
 
 /// Keep trailing top-bar actions (friends, inbox, help, update) in the 40px top bar alongside window controls.
@@ -66,6 +74,7 @@ pub(super) fn panel_label_name(id: &str) -> Option<&'static str> {
         "panel-frame-friends" => "friends",
         "panel-frame-list" => "list",
         "panel-frame-activity" => "activity",
+        "panel-frame-account" => "user",
         _ => return None,
     })
 }
@@ -107,8 +116,9 @@ mod tests {
         assert!(layout.rail_full_height);
         assert!(layout.shell.border_hover.is_some());
         assert_eq!(layout.shell.border_transition.ms, 200.);
-        assert_eq!(super::titlebar_height(), 36.);
-        assert_eq!(super::titlebar_bottom_margin(), 6.);
+        assert_eq!(super::titlebar_row_height(), 42.);
+        assert_eq!(super::titlebar_height(), 42.);
+        assert_eq!(super::titlebar_bottom_margin(), 8.);
         assert!(!super::actions_in_channel_header());
     }
 }

@@ -10,19 +10,27 @@ fn timing(transition: ThemeTransition) -> motion::Css {
     motion::css(transition.ms.into(), motion::Ease::Bezier(x1, y1, x2, y2)).full_motion()
 }
 
-pub(super) fn border<T: InteractiveElement>(panel: T, shell: ThemeShell) -> T {
+pub(super) fn border<T: InteractiveElement>(
+    panel: T,
+    shell: ThemeShell,
+    group: Option<&'static str>,
+) -> T {
     let Some(hover) = shell.border_hover else {
         return panel;
     };
-    panel
-        .hover(|style| style.border_color(rgba(hover)))
-        .transition(
-            motion::Props {
-                border_color: true,
-                ..Default::default()
-            },
-            timing(shell.border_transition),
-        )
+    let panel = panel.hover(move |style| style.border_color(rgba(hover)));
+    let panel = if let Some(group) = group {
+        panel.group_hover(group, move |style| style.border_color(rgba(hover)))
+    } else {
+        panel
+    };
+    panel.transition(
+        motion::Props {
+            border_color: true,
+            ..Default::default()
+        },
+        timing(shell.border_transition),
+    )
 }
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]

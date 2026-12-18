@@ -115,6 +115,17 @@ pub enum Update {
     /// An event of the voice connection with this number (`Request::VoiceConnect`): a connection that was replaced
     /// still reports its end, and that must not reach the call that replaced it.
     Voice(u64, dc_voice::Event),
+    /// Event from an extra server voice session (`MultiServerVC`).
+    ExtraVoice {
+        guild: u64,
+        generation: u64,
+        event: dc_voice::Event,
+    },
+    /// An extra server voice session ended on the gateway or was taken over elsewhere.
+    ExtraVoiceLeft {
+        guild: u64,
+        generation: u64,
+    },
     /// The system-wide push to talk keybind went down or up (the held state is already set).
     PushToTalk(bool),
     /// A global raw mouse button transition observed for active keybind recording.
@@ -263,6 +274,29 @@ pub enum Request {
         /// ISO 8601 UTC with milliseconds, as `toISOString()` writes it.
         timestamp: String,
     },
+    /// Join or move an extra per-server voice session (`MultiServerVC`).
+    ExtraVoiceJoin {
+        guild: u64,
+        channel: u64,
+        stage: bool,
+        generation: u64,
+        self_mute: bool,
+        self_deaf: bool,
+        controls: Arc<dc_voice::Controls>,
+    },
+    /// Update self-mute / self-deaf on an open extra server voice session.
+    ExtraVoiceState {
+        guild: u64,
+        channel: u64,
+        self_mute: bool,
+        self_deaf: bool,
+    },
+    /// Leave a single extra server voice session cleanly.
+    ExtraVoiceLeave {
+        guild: u64,
+    },
+    /// Shut down every extra server voice session (logout / disconnect all).
+    ExtraVoiceClear,
     /// MessagePeek owns the per-account budget, deadline and rate-limit backoff.
     MessagePreview {
         key: String,
@@ -1616,6 +1650,10 @@ impl Request {
             Request::StreamOp { .. } => "StreamOp",
             Request::StreamConnect { .. } => "StreamConnect",
             Request::VoiceConnect { .. } => "VoiceConnect",
+            Request::ExtraVoiceJoin { .. } => "ExtraVoiceJoin",
+            Request::ExtraVoiceState { .. } => "ExtraVoiceState",
+            Request::ExtraVoiceLeave { .. } => "ExtraVoiceLeave",
+            Request::ExtraVoiceClear => "ExtraVoiceClear",
             #[cfg(feature = "capture")]
             Request::WebhookDemo { .. } => "WebhookDemo",
             Request::RestForm { .. } => "RestForm",
@@ -1769,6 +1807,10 @@ impl Request {
             | Request::StreamOp { .. }
             | Request::StreamConnect { .. }
             | Request::VoiceConnect { .. }
+            | Request::ExtraVoiceJoin { .. }
+            | Request::ExtraVoiceState { .. }
+            | Request::ExtraVoiceLeave { .. }
+            | Request::ExtraVoiceClear
             | Request::RestForm { .. }
             | Request::UploadLogs { .. }
             | Request::Schedule { .. }
@@ -3293,18 +3335,291 @@ fn emoji_cell(sprite: &[u8], tint: u32) -> image::ImageResult<Vec<u8>> {
 static EXIT_GATEWAY: std::sync::Mutex<Option<mpsc::UnboundedSender<Command>>> =
     std::sync::Mutex::new(None);
 static VOICE_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static EXTRA_EXIT_GATEWAYS: std::sync::Mutex<Vec<(u64, mpsc::UnboundedSender<Command>)>> =
+    std::sync::Mutex::new(Vec::new());
+static EXTRA_EXIT_NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+enum ExtraVoiceCmd {
+    Switch {
+        channel: u64,
+        stage: bool,
+        generation: u64,
+        self_mute: bool,
+        self_deaf: bool,
+        controls: Arc<dc_voice::Controls>,
+    },
+    State {
+        channel: u64,
+        self_mute: bool,
+        self_deaf: bool,
+    },
+    Leave,
+}
+
+fn send_extra_voice_state(
+    gw_commands: &mpsc::UnboundedSender<Command>,
+    guild: u64,
+    channel: Option<u64>,
+    self_mute: bool,
+    self_deaf: bool,
+) {
+    let data = json!({
+        "guild_id": guild.to_string(),
+        "channel_id": channel.map(|id| id.to_string()),
+        "self_mute": self_mute,
+        "self_deaf": self_deaf,
+        "self_video": false,
+        "flags": 0,
+    });
+    let _ = gw_commands.send(Command::Send {
+        op: Op::VoiceStateUpdate,
+        data,
+    });
+}
+
+async fn run_extra_voice_session(
+    guild: u64,
+    initial_channel: u64,
+    initial_stage: bool,
+    initial_generation: u64,
+    initial_mute: bool,
+    initial_deaf: bool,
+    initial_controls: Arc<dc_voice::Controls>,
+    token: Token,
+    identity: Identity,
+    installation_id: Option<String>,
+    updates: mpsc::UnboundedSender<Update>,
+    mut rx: mpsc::UnboundedReceiver<ExtraVoiceCmd>,
+) {
+    let (gw_commands, mut gw_events) = spawn(Config {
+        token,
+        identity,
+        state: IdentifyState {
+            installation_id,
+            ..IdentifyState::default()
+        },
+    });
+    let exit_id = EXTRA_EXIT_NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if let Ok(mut list) = EXTRA_EXIT_GATEWAYS.lock() {
+        list.push((exit_id, gw_commands.clone()));
+    }
+    struct ExitGuard(u64, mpsc::UnboundedSender<Command>);
+    impl Drop for ExitGuard {
+        fn drop(&mut self) {
+            if let Ok(mut list) = EXTRA_EXIT_GATEWAYS.lock() {
+                list.retain(|(id, _)| *id != self.0);
+            }
+            let _ = self.1.send(Command::Shutdown);
+        }
+    }
+    let _exit_guard = ExitGuard(exit_id, gw_commands.clone());
+
+    let mut channel = initial_channel;
+    let mut stage = initial_stage;
+    let mut generation = initial_generation;
+    let mut self_mute = initial_mute;
+    let mut self_deaf = initial_deaf;
+    let mut controls = initial_controls;
+    let mut session_id: Option<String> = None;
+    let mut user_id: Option<u64> = None;
+    let mut last_server: Option<(String, String)> = None;
+    let mut voice_task: Option<tokio::task::JoinHandle<()>> = None;
+
+    let spawn_voice = |endpoint: String,
+                       v_token: String,
+                       sid: String,
+                       uid: u64,
+                       channel: u64,
+                       stage: bool,
+                       generation: u64,
+                       controls: &Arc<dc_voice::Controls>,
+                       updates: &mpsc::UnboundedSender<Update>|
+     -> tokio::task::JoinHandle<()> {
+        let join = dc_voice::Join {
+            endpoint,
+            token: v_token,
+            session_id: sid,
+            server_id: guild,
+            channel_id: channel,
+            user_id: uid,
+            stage,
+            rtc_connection_id: dc_voice::rtc_connection_id(),
+            report_no_route: false,
+        };
+        let (task, mut voice_events) = dc_voice::connect(join, controls);
+        let voice_updates = updates.clone();
+        tokio::spawn(async move {
+            while let Some(event) = voice_events.recv().await {
+                if voice_updates
+                    .send(Update::ExtraVoice {
+                        guild,
+                        generation,
+                        event,
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            let _ = task.await;
+        })
+    };
+
+    loop {
+        tokio::select! {
+            cmd = rx.recv() => {
+                match cmd {
+                    Some(ExtraVoiceCmd::Switch {
+                        channel: new_channel,
+                        stage: new_stage,
+                        generation: new_gen,
+                        self_mute: new_mute,
+                        self_deaf: new_deaf,
+                        controls: new_controls,
+                    }) => {
+                        if let Some(task) = voice_task.take() {
+                            task.abort();
+                        }
+                        controls.disconnect();
+                        channel = new_channel;
+                        stage = new_stage;
+                        generation = new_gen;
+                        self_mute = new_mute;
+                        self_deaf = new_deaf;
+                        controls = new_controls;
+                        if let Some(sid) = session_id.clone() {
+                            send_extra_voice_state(&gw_commands, guild, Some(channel), self_mute, self_deaf);
+                            if let (Some((endpoint, v_token)), Some(uid)) =
+                                (last_server.clone(), user_id)
+                            {
+                                voice_task = Some(spawn_voice(
+                                    endpoint,
+                                    v_token,
+                                    sid,
+                                    uid,
+                                    channel,
+                                    stage,
+                                    generation,
+                                    &controls,
+                                    &updates,
+                                ));
+                            }
+                        }
+                    }
+                    Some(ExtraVoiceCmd::State {
+                        channel: next_channel,
+                        self_mute: next_mute,
+                        self_deaf: next_deaf,
+                    }) => {
+                        channel = next_channel;
+                        self_mute = next_mute;
+                        self_deaf = next_deaf;
+                        if session_id.is_some() {
+                            send_extra_voice_state(&gw_commands, guild, Some(channel), self_mute, self_deaf);
+                        }
+                    }
+                    Some(ExtraVoiceCmd::Leave) | None => break,
+                }
+            }
+            ev = gw_events.recv() => {
+                match ev {
+                    Some(Event::Dispatch { name, data }) => match name.as_str() {
+                        "READY" => {
+                            session_id = data["session_id"].as_str().map(str::to_owned);
+                            user_id = data["user"]["id"].as_str().and_then(|s| s.parse().ok());
+                            if session_id.is_some() {
+                                send_extra_voice_state(&gw_commands, guild, Some(channel), self_mute, self_deaf);
+                            }
+                        }
+                        "VOICE_STATE_UPDATE" => {
+                            let ev_guild = data["guild_id"].as_str().and_then(|s| s.parse::<u64>().ok());
+                            let ev_user = data["user_id"].as_str().and_then(|s| s.parse::<u64>().ok());
+                            let ev_session = data["session_id"].as_str();
+                            let ev_channel = data["channel_id"].as_str().and_then(|s| s.parse::<u64>().ok());
+                            if ev_guild == Some(guild)
+                                && user_id.is_some()
+                                && ev_user == user_id
+                                && let Some(our_sid) = session_id.as_deref()
+                            {
+                                let left_self = ev_session == Some(our_sid) && ev_channel.is_none();
+                                let taken_over = ev_session.is_some_and(|s| s != our_sid) && ev_channel.is_some();
+                                if left_self || taken_over {
+                                    let _ = updates.send(Update::ExtraVoiceLeft { guild, generation });
+                                    break;
+                                }
+                            }
+                        }
+                        "VOICE_SERVER_UPDATE" => {
+                            let ev_guild = data["guild_id"].as_str().and_then(|s| s.parse::<u64>().ok());
+                            if ev_guild == Some(guild) {
+                                if let Some(task) = voice_task.take() {
+                                    task.abort();
+                                }
+                                if let (Some(endpoint), Some(v_token)) = (
+                                    data["endpoint"].as_str().map(str::to_owned),
+                                    data["token"].as_str().map(str::to_owned),
+                                ) {
+                                    last_server = Some((endpoint.clone(), v_token.clone()));
+                                    if let (Some(sid), Some(uid)) = (session_id.clone(), user_id) {
+                                        voice_task = Some(spawn_voice(
+                                            endpoint,
+                                            v_token,
+                                            sid,
+                                            uid,
+                                            channel,
+                                            stage,
+                                            generation,
+                                            &controls,
+                                            &updates,
+                                        ));
+                                    }
+                                } else {
+                                    last_server = None;
+                                }
+                            }
+                        }
+                        _ => {}
+                    },
+                    Some(Event::AuthenticationFailed | Event::Reset) | None => {
+                        let _ = updates.send(Update::ExtraVoiceLeft { guild, generation });
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    if let Some(task) = voice_task.take() {
+        task.abort();
+    }
+    controls.disconnect();
+    if session_id.is_some() {
+        send_extra_voice_state(&gw_commands, guild, None, self_mute, self_deaf);
+    }
+}
 
 /// Called once when the window has closed, before the runtime is dropped: when a call is open, asks the gateway to
 /// leave it and close, and gives it a moment to send the frame.
 pub fn close_gateway_at_exit() {
-    if !VOICE_OPEN.load(std::sync::atomic::Ordering::Relaxed) {
+    let extra = EXTRA_EXIT_GATEWAYS
+        .lock()
+        .ok()
+        .map(|mut list| std::mem::take(&mut *list))
+        .unwrap_or_default();
+    let main_open = VOICE_OPEN.load(std::sync::atomic::Ordering::Relaxed);
+    if !main_open && extra.is_empty() {
         return;
     }
-    let sender = EXIT_GATEWAY.lock().ok().and_then(|mut slot| slot.take());
-    if let Some(sender) = sender {
+    if main_open
+        && let Some(sender) = EXIT_GATEWAY.lock().ok().and_then(|mut slot| slot.take())
+    {
         let _ = sender.send(Command::Shutdown);
-        std::thread::sleep(std::time::Duration::from_millis(600));
     }
+    for (_, sender) in extra {
+        let _ = sender.send(Command::Shutdown);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(600));
 }
 
 /// The page asked for at the start (`Request::PrefetchMessages`), from the request to its one use.
@@ -3840,6 +4155,11 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
         }
     };
     let installation_id = installation_id(&identity).await;
+    let extra_token = token.clone();
+    let extra_identity = identity.clone();
+    let extra_installation_id = installation_id.clone();
+    let mut extra_voice: std::collections::HashMap<u64, mpsc::UnboundedSender<ExtraVoiceCmd>> =
+        std::collections::HashMap::new();
     let (commands, mut events) = spawn(Config {
         token,
         identity,
@@ -5387,6 +5707,73 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                     }
                     let _ = task.await;
                 });
+            }
+            Request::ExtraVoiceJoin {
+                guild,
+                channel,
+                stage,
+                generation,
+                self_mute,
+                self_deaf,
+                controls,
+            } => {
+                let reused = extra_voice.get(&guild).is_some_and(|tx| {
+                    tx.send(ExtraVoiceCmd::Switch {
+                        channel,
+                        stage,
+                        generation,
+                        self_mute,
+                        self_deaf,
+                        controls: controls.clone(),
+                    })
+                    .is_ok()
+                });
+                if !reused {
+                    let (tx, rx) = mpsc::unbounded_channel();
+                    extra_voice.insert(guild, tx);
+                    tokio::spawn(run_extra_voice_session(
+                        guild,
+                        channel,
+                        stage,
+                        generation,
+                        self_mute,
+                        self_deaf,
+                        controls,
+                        extra_token.clone(),
+                        extra_identity.clone(),
+                        extra_installation_id.clone(),
+                        updates.clone(),
+                        rx,
+                    ));
+                }
+            }
+            Request::ExtraVoiceState {
+                guild,
+                channel,
+                self_mute,
+                self_deaf,
+            } => {
+                if let Some(tx) = extra_voice.get(&guild)
+                    && tx
+                        .send(ExtraVoiceCmd::State {
+                            channel,
+                            self_mute,
+                            self_deaf,
+                        })
+                        .is_err()
+                {
+                    extra_voice.remove(&guild);
+                }
+            }
+            Request::ExtraVoiceLeave { guild } => {
+                if let Some(tx) = extra_voice.remove(&guild) {
+                    let _ = tx.send(ExtraVoiceCmd::Leave);
+                }
+            }
+            Request::ExtraVoiceClear => {
+                for (_, tx) in extra_voice.drain() {
+                    let _ = tx.send(ExtraVoiceCmd::Leave);
+                }
             }
             Request::SoundboardSounds { guilds } => {
                 let ids: Vec<String> = guilds.iter().map(u64::to_string).collect();

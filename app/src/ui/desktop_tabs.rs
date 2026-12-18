@@ -623,7 +623,8 @@ impl Root {
     fn tab_label(&self, route: Route, compact: bool) -> (String, AnyElement) {
         let system24 = super::theme_layout().is_some();
         let art_radius = if system24 { 0. } else { 5. };
-        let pict = |name: &str| icon(name, 16., "--interactive-icon-default").into_any_element();
+        let art_size = if system24 { 18. } else { 16. };
+        let pict = |name: &str| icon(name, art_size, "--interactive-icon-default").into_any_element();
         if let Some(id) = route.guild
             && let Some(g) = self.stores.guild(id)
         {
@@ -830,13 +831,13 @@ impl Root {
         let system24 = layout.is_some();
         let tab_radius = if system24 { 0. } else { 6. };
         let btn_radius = if system24 { 0. } else { 5. };
-        let tab_h = if system24 { 28. } else { 26. };
+        let tab_h = if system24 { 34. } else { 26. };
         let search = self.with_tip(
             "desktop-tabs-search",
             Tip::shortcut(dc_intl::tr("Quick Switcher"), "ctrl+k", Side::Bottom),
             div()
                 .id("desktop-tabs-search-button")
-                .size(px(24.))
+                .size(px(if system24 { 28. } else { 24. }))
                 .rounded(px(tab_radius))
                 .flex()
                 .items_center()
@@ -844,7 +845,11 @@ impl Root {
                 .cursor_pointer()
                 .hover(|s| s.bg(color("--background-mod-normal")))
                 .on_click(cx.listener(|this, _, window, cx| this.open_quick_switcher(window, cx)))
-                .child(icon("search", 16., "--interactive-icon-default")),
+                .child(icon(
+                    "search",
+                    if system24 { 18. } else { 16. },
+                    "--interactive-icon-default",
+                )),
             cx,
         );
         let tabs = self
@@ -852,7 +857,15 @@ impl Root {
             .tabs
             .iter()
             .map(|tab| {
-                if let Some(channel) = tab.route.channel
+                if let Some(guild) = tab.route.guild
+                    && let Some(g) = self.stores.guild(guild)
+                    && let Some(hash) = g.icon.as_deref()
+                {
+                    let key = format!("guild:{guild}");
+                    if !self.images.contains_key(&key) {
+                        self.want_image(key, super::guild_icon_url(guild, hash), cx);
+                    }
+                } else if let Some(channel) = tab.route.channel
                     && tab.route.guild.is_none()
                     && let Some(dm) = self.stores.private_channels.iter().find(|d| d.id == channel)
                     && dm.kind != 3
@@ -925,8 +938,8 @@ impl Root {
                             .min_w(px(0.))
                             .flex_1()
                             .truncate()
-                            .text_size(px(13.))
-                            .line_height(px(18.))
+                            .text_size(px(if system24 { 14. } else { 13. }))
+                            .line_height(px(if system24 { 18. } else { 18. }))
                             .font_weight(FontWeight(500.))
                             .text_color(color(if active {
                                 "--text-default"
@@ -958,18 +971,23 @@ impl Root {
                     .items_center()
                     .gap(px(spacing))
                     .px(px(if compact { 4. } else { 8. }))
-                    .min_w(px(0.))
-                    .w(px(204.))
+                    .when(compact, |row| row.flex_none().w(px(40.)))
+                    .when(!compact, |row| {
+                        row.w(px(204.))
+                            .min_w(px(90.))
+                            .flex_shrink_1()
+                            .flex_grow_0()
+                    })
                     .h(px(tab_h))
                     .rounded(px(tab_radius))
                     .overflow_hidden()
                     .cursor_pointer()
-                    .when_some(layout, |row, l| {
-                        row.border(px(l.border_width))
+                    .when_some(layout, |row, _| {
+                        row.border_1()
                             .border_color(color(if active {
                                 "--border-hover"
                             } else {
-                                "--border-light"
+                                "--border-normal"
                             }))
                             .bg(color(if active {
                                 "--background-base-lower"
@@ -1042,7 +1060,7 @@ impl Root {
         let plus = div()
             .id("desktop-tab-add")
             .flex_none()
-            .size(px(24.))
+            .size(px(if system24 { 28. } else { 24. }))
             .rounded(px(btn_radius))
             .flex()
             .justify_center()
@@ -1050,21 +1068,28 @@ impl Root {
             .when(can_add, |b| {
                 b.cursor_pointer()
                     .hover(|s| s.bg(color("--background-mod-normal")))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.new_desktop_tab(Route::default(), false, cx)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.new_desktop_tab(Route::default(), false, cx);
+                        if this.quick_switcher.is_none() {
+                            this.open_quick_switcher(window, cx);
+                        }
                     }))
             })
             .when(!can_add, |b| b.opacity(0.36))
-            .child(icon("clips_plus", 16., "--interactive-icon-default"));
+            .child(icon(
+                "clips_plus",
+                if system24 { 18. } else { 16. },
+                "--interactive-icon-default",
+            ));
         div()
             .flex_1()
             .min_w(px(0.))
-            .pl(px(if system24 { 70. } else { 66. }))
-            .pr(px(28.))
+            .pl(px(if system24 { 72. } else { 66. }))
+            .pr(px(24.))
             .flex()
             .items_center()
             .gap(px(4.))
-            .child(search.occlude().flex_none().mr(px(4.)))
+            .child(search.occlude().flex_none().mr(px(2.)))
             .children(tabs)
             .child(
                 self.with_tip(

@@ -72,6 +72,12 @@ pub fn qr_logo() -> Arc<Image> {
         include_bytes!("../assets/branding/gravecord/app/gravecord_64.png").to_vec(),
     ))
 }
+pub fn cinder_qr_logo() -> Arc<Image> {
+    Arc::new(Image::from_bytes(
+        ImageFormat::Svg,
+        include_bytes!("../assets/icons/cinder.svg").to_vec(),
+    ))
+}
 
 fn premultiplied(image: image::RgbaImage) -> Vec<u8> {
     let mut bytes = image.into_raw();

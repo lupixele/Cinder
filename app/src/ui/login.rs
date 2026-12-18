@@ -2126,12 +2126,14 @@ impl LoginView {
                                     .child(draw_matrix(matrix)),
                             )
                             .children(
-                                (if crate::branding::selected()
-                                    == crate::branding::IconSet::Gravecord
-                                {
-                                    Some(crate::branding::qr_logo())
-                                } else {
-                                    self.art.qr_logo.clone()
+                                (match crate::branding::selected() {
+                                    crate::branding::IconSet::Gravecord => {
+                                        Some(crate::branding::qr_logo())
+                                    }
+                                    crate::branding::IconSet::Cinder => {
+                                        Some(crate::branding::cinder_qr_logo())
+                                    }
+                                    crate::branding::IconSet::Original => self.art.qr_logo.clone(),
                                 })
                                 .map(|logo| {
                                     img(logo)

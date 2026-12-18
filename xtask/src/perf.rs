@@ -676,7 +676,7 @@ fn exe_of(repo: &Path, release: bool) -> PathBuf {
     std::env::var_os("CARGO_TARGET_DIR")
         .map_or_else(|| repo.join("target"), PathBuf::from)
         .join(if release { "release" } else { "debug" })
-        .join("gravecord.exe")
+        .join("cinder.exe")
 }
 
 fn kill(pid: u32) {

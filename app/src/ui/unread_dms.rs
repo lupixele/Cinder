@@ -179,7 +179,9 @@ fn compute_upper_badge(
     } else {
         "voice_channel"
     };
-    let bg = if is_connected {
+    let bg = if screenshare {
+        "--background-brand"
+    } else if is_connected {
         "--status-positive"
     } else {
         "--icon-overlay-dark"
@@ -199,24 +201,27 @@ pub(super) struct GuildMediaState {
     pub is_current_user_connected: bool,
 }
 
-/// Priority order and tint matching module 771640 (`N` / `oi`).
+/// Priority order and tint matching module 771640 (`N` / `oi`), with Cinder/System24
+/// highlighting active screenshares in brand accent instead of dimming them.
 pub(super) fn guild_media_badge(state: GuildMediaState) -> Option<(&'static str, &'static str)> {
-    let glyph = if state.active_event {
-        "events"
+    let (glyph, highlight) = if state.active_event {
+        ("events", false)
     } else if state.live_stage {
-        "stage_channel"
+        ("stage_channel", false)
     } else if state.screenshare {
-        "rail_stream_badge"
+        ("rail_stream_badge", true)
     } else if state.video {
-        "rail_camera_badge"
+        ("rail_camera_badge", false)
     } else if state.audio {
-        "overlay_voice_normal"
+        ("overlay_voice_normal", false)
     } else if state.activity {
-        "cp_apps"
+        ("cp_apps", false)
     } else {
         return None;
     };
-    let bg = if state.is_current_user_connected {
+    let bg = if highlight {
+        "--background-brand"
+    } else if state.is_current_user_connected {
         "--status-positive"
     } else {
         "--icon-overlay-dark"
@@ -224,13 +229,21 @@ pub(super) fn guild_media_badge(state: GuildMediaState) -> Option<(&'static str,
     Some((glyph, bg))
 }
 
-/// Shared 20x20 outer cutout (`--background-base-lowest`) with 16x16 filled circle and 12x12 white glyph
-/// matching module 771640 + `BlobMask` (862328).
+/// Shared 20x20 outer cutout (`--background-base-lowest`) with 16x16 filled badge and 12x12 glyph.
+/// System24 renders square badges; `--icon-overlay-dark` uses light foreground (`--text-1`) because
+/// System24 remaps `--white` to `#141414`.
 pub(super) fn render_rail_upper_badge(
     glyph: &'static str,
     bg: &'static str,
     right_px: f32,
 ) -> AnyElement {
+    let square = super::theme_layout().is_some();
+    let radius = if square { px(0.) } else { px(99.) };
+    let fg = if bg == "--icon-overlay-dark" && square {
+        "--text-1"
+    } else {
+        "--white"
+    };
     div()
         .absolute()
         .right(px(if super::horizontal_rail().is_some() {
@@ -240,7 +253,7 @@ pub(super) fn render_rail_upper_badge(
         }))
         .top(px(-2.))
         .size(px(20.))
-        .rounded_full()
+        .rounded(radius)
         .bg(color("--background-base-lowest"))
         .flex()
         .items_center()
@@ -248,12 +261,12 @@ pub(super) fn render_rail_upper_badge(
         .child(
             div()
                 .size(px(16.))
-                .rounded_full()
+                .rounded(radius)
                 .bg(color(bg))
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(super::icon(glyph, 12., "--white")),
+                .child(super::icon(glyph, 12., fg)),
         )
         .into_any_element()
 }
@@ -1279,34 +1292,10 @@ impl Root {
                         false,
                         probe.then_some("dm-rail-badge"),
                     ))
-                    // Module 396655 (`tO`), 771640 (`oi`), 862328 (`BlobMask`): 20×20 outer cutout at
-                    // (left: 38px, top: -2px) with 16×16 inner circle at (left: 40px, top: 0px) and 12×12 white icon.
-                    .children(upper_badge.map(|(glyph, bg)| {
-                        div()
-                            .absolute()
-                            .left(px(if super::horizontal_rail().is_some() {
-                                22.
-                            } else {
-                                38.
-                            }))
-                            .top(px(-2.))
-                            .size(px(20.))
-                            .rounded_full()
-                            .bg(color("--background-base-lowest"))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                div()
-                                    .size(px(16.))
-                                    .rounded_full()
-                                    .bg(color(bg))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(super::icon(glyph, 12., "--white")),
-                            )
-                    }))
+                    // Module 396655 (`tO`), 771640 (`oi`), 862328 (`BlobMask`): 20×20 outer cutout with 16×16 inner badge.
+                    .children(
+                        upper_badge.map(|(glyph, bg)| render_rail_upper_badge(glyph, bg, 14.)),
+                    )
                     .into_any_element()
             })
             .collect()
@@ -1451,7 +1440,11 @@ mod tests {
         );
         assert_eq!(
             compute_upper_badge(&stores, ch, true, true, false),
-            Some(("rail_stream_badge", "--status-positive"))
+            Some(("rail_stream_badge", "--background-brand"))
+        );
+        assert_eq!(
+            compute_upper_badge(&stores, ch, false, false, false),
+            Some(("rail_stream_badge", "--background-brand"))
         );
     }
 
@@ -1553,8 +1546,14 @@ mod tests {
         s.live_stage = false;
         assert_eq!(
             guild_media_badge(s),
-            Some(("rail_stream_badge", "--status-positive"))
+            Some(("rail_stream_badge", "--background-brand"))
         );
+        s.is_current_user_connected = false;
+        assert_eq!(
+            guild_media_badge(s),
+            Some(("rail_stream_badge", "--background-brand"))
+        );
+        s.is_current_user_connected = true;
         s.screenshare = false;
         assert_eq!(
             guild_media_badge(s),

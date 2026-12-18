@@ -795,10 +795,12 @@ pub(crate) fn theme_panel(
     layout: dc_themes::ThemeLayout,
     content: impl IntoElement,
 ) -> gpui::Div {
+    let label = system24::panel_label_name(id);
     div()
         .relative()
         .group("themed-panel")
         .group(id)
+        .when_some(label, |panel, label| panel.group(label))
         .rounded(px(layout.radius))
         .bg(theme_panel_fill(layout))
         .child(content)
@@ -841,14 +843,13 @@ pub(crate) fn theme_panel_fill(layout: dc_themes::ThemeLayout) -> Rgba {
         .unwrap_or_else(|| color("--background-base-lower"))
 }
 
-/// The border of a floating-panel theme's panel, laid over the panel's edge as its last child.
+/// The border of a floating-panel theme's panel, laid over the panel's edge as its last child,
+/// with any System24 panel caption painted as a later sibling so its opaque backing cuts the border line.
 fn theme_panel_border(id: &'static str, layout: dc_themes::ThemeLayout) -> Option<AnyElement> {
     (layout.border_width > 0.).then(|| {
+        let label = system24::panel_label_name(id);
         let edge = div()
             .id(id)
-            .when_some(system24::panel_label_name(id), |edge, label| {
-                edge.group(label)
-            })
             .absolute()
             .inset_0()
             .rounded(px(layout.radius))
@@ -858,9 +859,18 @@ fn theme_panel_border(id: &'static str, layout: dc_themes::ThemeLayout) -> Optio
                     .border_color
                     .map(rgba)
                     .unwrap_or_else(|| color("--border-subtle")),
-            )
-            .children(system24::panel_label_for(id));
-        theme_interactions::border(edge, layout.shell).into_any_element()
+            );
+        let edge = theme_interactions::border(edge, layout.shell, label);
+        if let Some(caption) = system24::panel_label_for(id) {
+            div()
+                .absolute()
+                .inset_0()
+                .child(edge)
+                .child(caption)
+                .into_any_element()
+        } else {
+            edge.into_any_element()
+        }
     })
 }
 
@@ -1940,6 +1950,8 @@ pub struct Root {
     profile: Option<profile::Popout>,
     /// The voice call, from joining until leaving.
     call: Option<voice::Call>,
+    /// Extra per-server voice calls opened by MultiServerVC.
+    extra_calls: Vec<plugin_hooks::multi_server_vc::ExtraCall>,
     /// A DM creation belongs to a single account and recipient, even if another route opens first.
     pending_dms: Vec<friends::PendingDm>,
     dmc: dm_call_view::State,
@@ -2698,6 +2710,7 @@ impl Root {
             search_highlight_words: RefCell::new(Vec::new()),
             profile: None,
             call: None,
+            extra_calls: Vec::new(),
             pending_dms: Vec::new(),
             dmc: Default::default(),
             ring_audio: Default::default(),
@@ -3998,6 +4011,14 @@ impl Root {
                 cx.notify();
             }
             Update::Voice(generation, event) => self.on_voice_event(generation, event, cx),
+            Update::ExtraVoice {
+                guild,
+                generation,
+                event,
+            } => self.on_extra_voice_event(guild, generation, event, cx),
+            Update::ExtraVoiceLeft { guild, generation } => {
+                self.on_extra_voice_left(guild, generation, cx)
+            }
             Update::Stream {
                 generation,
                 key,
@@ -9616,18 +9637,44 @@ impl Root {
         let tabs = self.desktop_tabs_enabled
             && (self.channel_tabs.tabs.len() > 1
                 || (!hidden && !self.channel_tabs.tabs.is_empty()));
-        let left = layout.shell.title_position == TitlePosition::Left && !tabs;
-        div()
+        let top_plugin_tabs = (!tabs && self.desktop_tabs_enabled)
+            .then(|| self.channel_tabs_titlebar_parts(cx))
+            .flatten();
+        let left = layout.shell.title_position == TitlePosition::Left
+            && !tabs
+            && top_plugin_tabs.is_none();
+        let bar = div()
             .parity("titlebar")
             .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
             .relative()
             .flex_none()
             .h(px(system24::titlebar_height()))
             .w_full()
-            .flex()
+            .window_control_area(WindowControlArea::Drag);
+        if let Some((tabs_row, bookmark_row)) = top_plugin_tabs {
+            return bar
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .relative()
+                        .w_full()
+                        .h(px(system24::titlebar_row_height()))
+                        .flex()
+                        .justify_end()
+                        .items_center()
+                        .when(!left, |row| {
+                            row.child(self.history_button(true, cx))
+                                .child(self.history_button(false, cx))
+                        })
+                        .child(tabs_row)
+                        .child(self.titlebar_actions(false, cx)),
+                )
+                .children(bookmark_row);
+        }
+        bar.flex()
             .justify_end()
             .items_center()
-            .window_control_area(WindowControlArea::Drag)
             .when(!left, |bar| {
                 bar.child(self.history_button(true, cx))
                     .child(self.history_button(false, cx))
@@ -10232,11 +10279,7 @@ impl Root {
             && self.member_view.is_none()
             && !self.channel_browser_open;
         // The voice channel this client is in reads like a selected one, with a green speaker and a status line.
-        let in_call = channel.kind == ChannelKind::Voice
-            && self
-                .call
-                .as_ref()
-                .is_some_and(|call| call.channel == channel.id);
+        let in_call = channel.kind == ChannelKind::Voice && self.is_in_voice_channel(channel.id);
         // `modeUnreadImportant`: an unread channel reads in `--text-strong`, with a pill at the sidebar's edge.
         // `modeMuted`: a muted channel never reads unread, and dims to half in `--text-muted`.
         let muted = self.guild.is_some_and(|guild| {
@@ -10256,10 +10299,7 @@ impl Root {
         // (stage-ann/stage-live).
         let in_stage = channel.kind == ChannelKind::Other(13)
             && self.stores.stage_instances.is_live(channel.id)
-            && self
-                .call
-                .as_ref()
-                .is_some_and(|call| call.channel == channel.id);
+            && self.is_in_voice_channel(channel.id);
         let tint = if selected || in_call || unread || mentions > 0 {
             "--text-strong"
         } else if dim {
@@ -10436,10 +10476,7 @@ impl Root {
                             this.vv.row_focus = true;
                             // Not in the pinned client: VoiceChatDoubleClick joins on the second click
                             // (`plugin_hooks/voice_chat_double_click.rs`).
-                            let connected = this
-                                .call
-                                .as_ref()
-                                .is_some_and(|call| call.channel == target);
+                            let connected = this.is_in_voice_channel(target);
                             if !plugin_hooks::voice_chat_double_click(target, connected) {
                                 return;
                             }
@@ -11667,12 +11704,14 @@ impl Root {
         let clips_panels = self.clips_panels(cx);
         let listen_along_bar = self.spotify_listen_along_bar(cx);
         let music_panels = self.music_controls_panels(cx);
+        let extra_voice_panels = self.extra_voice_panels(cx);
         let voice_panel = self.voice_panel(cx);
         let has_upper_panel = quest_bar.is_some()
             || activity_panel.is_some()
             || clips_panels.is_some()
             || listen_along_bar.is_some()
             || !music_panels.is_empty()
+            || !extra_voice_panels.is_empty()
             || voice_panel.is_some();
         let top_rounded = !has_upper_panel;
         let light = theme() == Theme::Light;
@@ -12270,7 +12309,6 @@ impl Root {
         div()
             .parity_with_border("user-panel", 2.)
             .id("panel-frame-account")
-            .group("themed-panel")
             .group("user")
             .absolute()
             // The channel list runs behind this box: presses here must not reach its rows.
@@ -12281,10 +12319,11 @@ impl Root {
             .w(px(self.user_panel_width()))
             .rounded(px(0.))
             .bg(color("--background-base-low"))
-            .border_2()
-            .border_color(color("--border-normal"))
             .when(theme_layout().is_none(), |panel| {
-                panel.hover(|style| style.border_color(color("--border-hover")))
+                panel
+                    .border_2()
+                    .border_color(color("--border-normal"))
+                    .hover(|style| style.border_color(color("--border-hover")))
             })
             // A floating-panel theme: a gap from the window's edges, under the server list and the channel list (the
             // channel list only when the server list runs the full height), the theme's corners and border.
@@ -12302,15 +12341,11 @@ impl Root {
                 } else {
                     (layout.gap, (rail_w + side_w).max(180.))
                 };
-                theme_interactions::border(panel, layout.shell)
+                panel
                     .left(px(left))
                     .bottom(px(layout.gap + rail_inset(true)))
                     .w(px(width))
                     .rounded(px(layout.radius))
-                    .border(px(layout.border_width))
-                    .when_some(layout.border_color, |panel, border| {
-                        panel.border_color(rgba(border))
-                    })
             })
             .flex()
             .flex_col()
@@ -12321,9 +12356,15 @@ impl Root {
             .children(clips_panels)
             .children(listen_along_bar)
             .children(music_panels)
+            .children(extra_voice_panels)
             .children(voice_panel)
             .child(row)
-            .child(system24::panel_label("user"))
+            .when(theme_layout().is_none(), |panel| {
+                panel.child(system24::panel_label("user"))
+            })
+            .children(
+                theme_layout().and_then(|layout| theme_panel_border("panel-frame-account", layout)),
+            )
     }
 
     /// Modules 96787 / 885902 / 278296: `• Discoverable` header indicator with rich bottom tooltip.
@@ -18564,6 +18605,7 @@ impl Root {
                     });
                 plugin_hooks::dragify::attach_drop_handlers(composer_box, cx)
                     .id("panel-frame-input")
+                    .group("input")
                     .children(detached.and_then(|layout| theme_panel_border("panel-frame-input", layout)))
                     .when(detached.is_none(), |box_| {
                         box_.child(system24::panel_label("input"))
@@ -19111,7 +19153,7 @@ fn window_controls() -> AnyElement {
             "--interactive-text-hover"
         };
         let control_side = if theme_layout().is_some() {
-            system24::titlebar_height()
+            system24::titlebar_row_height()
         } else {
             32.
         };

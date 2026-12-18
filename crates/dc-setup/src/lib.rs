@@ -32,7 +32,7 @@ pub fn run() -> i32 {
     let options = match paths::parse_args(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(message) => {
-            dialog::error(None, "gravecord setup", &message);
+            dialog::error(None, "Cinder setup", &message);
             return 2;
         }
     };
@@ -66,7 +66,7 @@ pub fn run() -> i32 {
             if silent {
                 eprintln!("{message}");
             } else {
-                dialog::error(None, "gravecord setup", &message);
+                dialog::error(None, "Cinder setup", &message);
             }
             1
         }
@@ -75,7 +75,7 @@ pub fn run() -> i32 {
 
 #[cfg(windows)]
 pub(crate) fn log_failure(message: &str) {
-    let path = std::env::temp_dir().join("gravecord-setup.log");
+    let path = std::env::temp_dir().join("cinder-setup.log");
     let _ = std::fs::write(path, message);
 }
 
@@ -91,8 +91,7 @@ fn setup(options: Options, exe: &Path) -> anyhow::Result<i32> {
         )
     {
         let err = (page == paths::ShotPage::UpdateSplashError).then(|| {
-            "Could not replace gravecord.exe: Access is denied. Close gravecord and retry."
-                .to_owned()
+            "Could not replace cinder.exe: Access is denied. Close Cinder and retry.".to_owned()
         });
         let ok = update_ui::screenshot(
             path,
@@ -129,7 +128,7 @@ fn setup(options: Options, exe: &Path) -> anyhow::Result<i32> {
         let old = install::read_manifest(&dir);
         let desktop = winsys::desktop_dir().ok();
         let plan = install::Plan::silent(dir, old.as_ref(), desktop.as_deref(), &options);
-        close_running(&plan.dir.join("gravecord.exe"), true)?;
+        close_running(&plan.dir.join("cinder.exe"), true)?;
         install::install(&archive, &stub, &plan, &mut |_, _| {})?;
         return Ok(0);
     }
@@ -175,7 +174,7 @@ fn uninstall(options: &Options, exe: &Path) -> anyhow::Result<i32> {
         }
         purge = !dialog::ask_keep_data(None, &data_dir);
     }
-    close_running(&dir.join("gravecord.exe"), options.silent)?;
+    close_running(&dir.join("cinder.exe"), options.silent)?;
     install::uninstall(
         &dir,
         &install::Removal {
@@ -184,7 +183,7 @@ fn uninstall(options: &Options, exe: &Path) -> anyhow::Result<i32> {
         },
     )?;
     if !options.silent {
-        dialog::info(None, "Uninstall gravecord", "gravecord was removed.");
+        dialog::info(None, "Uninstall Cinder", "Cinder was removed.");
     }
     // This exe is the last file in the folder; it can only be deleted once it has exited. The helper is started
     // only now, after the dialog is gone, and waits for this process by id.
@@ -202,7 +201,7 @@ fn close_running(exe: &Path, silent: bool) -> anyhow::Result<()> {
     if silent {
         anyhow::ensure!(
             winsys::ask_to_close(exe, std::time::Duration::from_secs(8)),
-            "gravecord is still running; close it and run setup again."
+            "Cinder is still running; close it and run setup again."
         );
         Ok(())
     } else {
@@ -214,7 +213,7 @@ fn close_running(exe: &Path, silent: bool) -> anyhow::Result<()> {
 #[cfg(not(windows))]
 pub fn run() -> i32 {
     eprintln!(
-        "gravecord-setup installs gravecord on Windows; on this platform use the release archive."
+        "cinder-setup installs Cinder on Windows; on this platform use the release archive."
     );
     1
 }

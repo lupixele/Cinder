@@ -593,6 +593,8 @@ pub(super) enum Act {
     PluginVoiceTools,
     /// Not in the pinned client: WaitForSlot's "Join Queue" / "Leave Queue" (`plugin_hooks/wait_for_slot.rs`).
     PluginWaitForSlot,
+    /// Not in the pinned client: MultiServerVC's "Join Extra VC" / "Leave Extra VC" (`plugin_hooks/multi_server_vc.rs`).
+    PluginMultiServerVcJoin,
     /// Not in the pinned client: ExitSounds (`plugin_hooks/exit_sounds.rs`).
     PluginSetExitSound,
     /// Not in the pinned client: Ghosted (`plugin_hooks/ghosted.rs`).
@@ -654,7 +656,7 @@ impl Act {
     /// Every row kind once (`Correction` with its first index). `ordinal` is an exhaustive match, so adding a variant
     /// without listing it here fails the build or the `act_list_is_complete` test.
     #[cfg(test)]
-    pub(super) const ALL: [Act; 269] = [
+    pub(super) const ALL: [Act; 270] = [
         Act::InventoryAbout,
         Act::CopyApplicationId,
         Act::InventoryHide,
@@ -887,6 +889,7 @@ impl Act {
         Act::PluginInRole,
         Act::PluginVoiceTools,
         Act::PluginWaitForSlot,
+        Act::PluginMultiServerVcJoin,
         Act::PluginSetExitSound,
         Act::PluginUnghostDm,
         Act::PluginDumpGuildEmojis,
@@ -1198,6 +1201,7 @@ impl Act {
             Act::SortEmoji(_) => 266,
             Act::CloseOtherChannelTabs => 267,
             Act::CloseChannelTabsRight => 268,
+            Act::PluginMultiServerVcJoin => 269,
         }
     }
 }
@@ -1325,6 +1329,7 @@ pub(super) fn status(act: Act) -> Status {
         | Act::PluginInRole
         | Act::PluginVoiceTools
         | Act::PluginWaitForSlot
+        | Act::PluginMultiServerVcJoin
         | Act::PluginSetExitSound
         | Act::PluginUnghostDm
         | Act::PluginDumpGuildEmojis
@@ -6812,6 +6817,7 @@ impl Root {
         let items = self.with_last_active_rows(items, target);
         let items = self.with_voice_chat_utilities_row(items, target);
         let items = self.with_wait_for_slot_row(items, target);
+        let items = self.with_multi_server_vc_row(items, target);
         let items = self.with_target_plugin_rows(items, target);
         self.close_all_context_menus_keeping_hover(hover_owner.as_deref());
         let hover_owner = hover_owner.filter(|owner| self.hover_popout.shown(owner));
@@ -7271,6 +7277,9 @@ impl Root {
             (Act::PluginVoiceTools, _) => {}
             (Act::PluginWaitForSlot, Target::Channel(channel)) => {
                 self.wait_for_slot_toggle(channel, cx);
+            }
+            (Act::PluginMultiServerVcJoin, Target::Channel(channel)) => {
+                self.multi_server_vc_menu_toggle(channel, cx);
             }
             (Act::PluginUnghostDm, Target::Dm(channel)) => {
                 self.unghost_dm(channel, cx);

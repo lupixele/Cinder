@@ -883,6 +883,9 @@ impl Root {
     }
 
     fn switch_channel_asks(&self, guild: Id, channel: Id) -> bool {
+        if self.multi_server_vc_handles_join(guild, channel) {
+            return false;
+        }
         if self.voice.extra.switch_alert_disabled {
             return false;
         }

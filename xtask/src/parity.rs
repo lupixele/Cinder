@@ -287,7 +287,7 @@ fn render(repo: &Path, route: &Route, out: &Path, final_png: &Path, script: &str
         let _ = fs::remove_file(path.with_extension("layout.json"));
         let _ = fs::remove_file(path.with_extension("scene.json"));
     }
-    let built = target_dir(repo).join("debug").join("gravecord.exe");
+    let built = target_dir(repo).join("debug").join("cinder.exe");
     if !built.exists() {
         bail!(
             "{} is missing: build it with `cargo build -p gravecord --features capture`",

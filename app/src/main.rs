@@ -756,7 +756,7 @@ fn run() -> Result<()> {
     }
     notifications::configure_process();
     let assets_root = find_assets().context(
-        "The program files are incomplete: the app/assets folder was not found next to gravecord.exe. Reinstall Cinder.",
+        "The program files are incomplete: the app/assets folder was not found next to cinder.exe. Reinstall Cinder.",
     )?;
     let capture = capture_args();
 
@@ -770,7 +770,7 @@ fn run() -> Result<()> {
         // driver poll error but an interrupt (`runtime/io/driver.rs`); the one seen, OS error 1450 (no system
         // resources) under a machine-wide shortage, is outside this process: handles, threads and sockets stay flat
         // over a replayed soak and a half hour of the live client. In a release build that panic ends one worker.
-        .thread_name("gravecord-net")
+        .thread_name("cinder-net")
         .build()?;
     // With a stored login the network starts now, beside the fonts and the window: the gateway's connection, its
     // READY and the open channel's page do not wait for the first frame.
@@ -1320,9 +1320,9 @@ mod tests {
         let base = scratch("assets");
         // A stray folder far above the exe, and the real one beside it.
         std::fs::create_dir_all(base.join("app/assets")).unwrap();
-        let installed = base.join("Programs/gravecord");
+        let installed = base.join("Programs/cinder");
         std::fs::create_dir_all(&installed).unwrap();
-        let exe = installed.join("gravecord.exe");
+        let exe = installed.join("cinder.exe");
         assert_eq!(assets_in(Some(&exe), Some(&installed), false), None);
         assert_eq!(
             assets_in(Some(&exe), Some(&installed), true),
@@ -1338,7 +1338,7 @@ mod tests {
         std::fs::create_dir_all(&build).unwrap();
         assert_eq!(
             assets_in(
-                Some(&build.join("gravecord.exe")),
+                Some(&build.join("cinder.exe")),
                 Some(&base.join("target")),
                 false
             ),
@@ -1346,7 +1346,7 @@ mod tests {
         );
         assert_eq!(
             assets_in(
-                Some(&build.join("gravecord.exe")),
+                Some(&build.join("cinder.exe")),
                 Some(&base.join("target")),
                 true
             ),

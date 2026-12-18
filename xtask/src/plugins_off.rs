@@ -399,7 +399,7 @@ pub fn run(repo: &Path, args: &[&str]) -> Result<()> {
     }
     let args = names.as_slice();
     let target = target_dir(repo);
-    let exe = target.join("debug").join("gravecord.exe");
+    let exe = target.join("debug").join("cinder.exe");
     let status = Command::new("cargo")
         .args(["build", "-p", "gravecord", "--features", "capture"])
         .current_dir(repo)

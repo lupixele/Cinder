@@ -157,7 +157,7 @@ fn set_dword(key: &Key, name: &str, value: u32) -> Result<()> {
 
 /// The Apps & features entry (per user, no administrator rights).
 pub fn register_uninstall(key_name: &str, entry: &UninstallEntry) -> Result<()> {
-    let exe = entry.dir.join("gravecord.exe");
+    let exe = entry.dir.join("cinder.exe");
     let uninstaller = entry.dir.join(crate::paths::UNINSTALLER);
     let mut key = HKEY::default();
     unsafe {
@@ -457,7 +457,7 @@ pub struct Running {
 enum Match {
     Yes,
     No,
-    /// The image path could not be read. Only a process named `gravecord.exe` counts as possibly ours.
+    /// The image path could not be read. Only a process named `cinder.exe` or `gravecord.exe` counts as possibly ours.
     Unknown,
 }
 
@@ -466,7 +466,11 @@ fn classify(image: Option<&Path>, name: &str, wanted: &Path) -> Match {
     match image {
         Some(image) if crate::paths::same_path(image, wanted) => Match::Yes,
         Some(_) => Match::No,
-        None if name.eq_ignore_ascii_case("gravecord.exe") => Match::Unknown,
+        None if name.eq_ignore_ascii_case("cinder.exe")
+            || name.eq_ignore_ascii_case("gravecord.exe") =>
+        {
+            Match::Unknown
+        }
         None => Match::No,
     }
 }
@@ -1094,6 +1098,7 @@ mod tests {
             classify(Some(Path::new(r"C:\elsewhere\x.exe")), "x.exe", &me),
             Match::No
         );
+        assert_eq!(classify(None, "Cinder.EXE", &me), Match::Unknown);
         assert_eq!(classify(None, "GraveCord.EXE", &me), Match::Unknown);
         assert_eq!(classify(None, "other.exe", &me), Match::No);
         // This very process is found through the real process list, whatever the spelling asked for.

@@ -99,6 +99,7 @@ pub(in crate::ui) mod message_translate;
 pub(in crate::ui) mod mic_loopback_tester;
 pub(in crate::ui) mod more_stickers;
 pub(in crate::ui) mod moyai;
+pub(in crate::ui) mod multi_server_vc;
 pub(in crate::ui) mod music_controls;
 pub(crate) use music_controls::tidal_active as music_controls_tidal_active;
 pub(in crate::ui) mod music_rich_presence;

@@ -63,7 +63,7 @@ fn hex(hash: &[u8; 32]) -> String {
 /// computes on upload.
 fn release_json(version: &str, url: &str, size: &str, hash: &str) -> String {
     format!(
-        r#"{{"tag_name":"v{version}","name":"{version}","draft":false,"prerelease":false,"assets":[{{"name":"notes.txt","browser_download_url":"https://example.com/n","size":1,"digest":"sha256:{hash}"}},{{"name":"gravecord-setup.exe","browser_download_url":"{url}","size":{size},"digest":"sha256:{hash}"}}]}}"#
+        r#"{{"tag_name":"v{version}","name":"{version}","draft":false,"prerelease":false,"assets":[{{"name":"notes.txt","browser_download_url":"https://example.com/n","size":1,"digest":"sha256:{hash}"}},{{"name":"cinder-setup.exe","browser_download_url":"{url}","size":{size},"digest":"sha256:{hash}"}}]}}"#
     )
 }
 
@@ -175,7 +175,7 @@ fn redirects_stay_on_the_feed_host_and_github_may_use_its_download_host() {
     let github = Url::parse(DEFAULT_FEED).unwrap();
     assert!(go(
         &github,
-        "https://github.com/lupixele/cinder/releases/download/v1/gravecord-setup.exe"
+        "https://github.com/lupixele/cinder/releases/download/v1/cinder-setup.exe"
     ));
     assert!(go(
         &github,
@@ -212,10 +212,10 @@ fn a_nightly_with_an_arch_package_still_picks_the_windows_setup() {
     release["assets"]
         .as_array_mut()
         .unwrap()
-        .push(asset("gravecord-setup.exe", setup));
+        .push(asset("cinder-setup.exe", setup));
     for _ in 0..2 {
         let manifest = parse(&release, Asset::Setup).unwrap();
-        assert_eq!(manifest.name, "gravecord-setup.exe");
+        assert_eq!(manifest.name, "cinder-setup.exe");
         assert_eq!(manifest.sha256, digest(setup));
         assert_eq!(manifest.size, setup.len() as u64);
         assert!(parse(&release, Asset::AppImage).is_err());
@@ -226,12 +226,12 @@ fn a_nightly_with_an_arch_package_still_picks_the_windows_setup() {
 #[test]
 fn a_good_feed_parses_and_a_relative_setup_address_resolves_against_the_feed() {
     let data = b"setup bytes";
-    let json = feed_json("0.3.0", "gravecord-setup.exe", data);
+    let json = feed_json("0.3.0", "cinder-setup.exe", data);
     let manifest = Manifest::parse(json.as_bytes(), &feed(), Policy::STRICT).unwrap();
     assert_eq!(manifest.version, version("0.3.0"));
     assert_eq!(
         manifest.url.as_str(),
-        "https://example.com/releases/latest/download/gravecord-setup.exe"
+        "https://example.com/releases/latest/download/cinder-setup.exe"
     );
     assert_eq!(manifest.size, data.len() as u64);
     assert_eq!(manifest.sha256, digest(data));
@@ -250,7 +250,7 @@ fn bad_feeds_are_rejected() {
     assert!(parse("not json").is_err());
     assert!(parse("[]").is_err());
     let asset = |fields: &str| {
-        format!(r#"{{"tag_name":"v1.0.0","assets":[{{"name":"gravecord-setup.exe",{fields}}}]}}"#)
+        format!(r#"{{"tag_name":"v1.0.0","assets":[{{"name":"cinder-setup.exe",{fields}}}]}}"#)
     };
     assert!(parse(&asset(r#""browser_download_url":"setup.exe","size":10"#)).is_err());
     assert!(
@@ -275,7 +275,7 @@ fn bad_feeds_are_rejected() {
     assert!(
         parse(
             &with("1.0.0", "setup.exe", "10", &good_hash)
-                .replace("gravecord-setup.exe", "other.exe")
+                .replace("cinder-setup.exe", "other.exe")
         )
         .is_err()
     );
@@ -366,7 +366,7 @@ fn verification_accepts_the_right_file_and_refuses_a_wrong_size_or_hash() {
 // ---- applying ----
 
 fn ready_in(dir: &Path, data: &[u8]) -> Ready {
-    let path = dir.join("gravecord-setup-9.9.9.exe");
+    let path = dir.join("cinder-setup-9.9.9.exe");
     std::fs::write(&path, data).unwrap();
     Ready {
         manifest: Manifest {
@@ -656,7 +656,7 @@ async fn an_unreachable_feed_is_an_error_the_caller_only_logs() {
 #[tokio::test]
 async fn the_feed_offers_a_newer_version_and_ignores_an_older_one() {
     let data = b"fake setup file".to_vec();
-    let json = feed_json("0.5.0", "gravecord-setup.exe", &data);
+    let json = feed_json("0.5.0", "cinder-setup.exe", &data);
     let server = Server::start(HashMap::from([(
         "/update.json",
         Route::Body(json.into_bytes()),
@@ -699,10 +699,10 @@ async fn a_bad_feed_from_the_server_is_rejected() {
 #[tokio::test]
 async fn download_and_verification_end_to_end_without_running_anything() {
     let data: Vec<u8> = (0..200_000u32).map(|n| (n % 251) as u8).collect();
-    let json = feed_json("0.5.0", "gravecord-setup.exe", &data);
+    let json = feed_json("0.5.0", "cinder-setup.exe", &data);
     let server = Server::start(HashMap::from([
         ("/update.json", Route::Body(json.into_bytes())),
-        ("/gravecord-setup.exe", Route::Ranged(data.clone())),
+        ("/cinder-setup.exe", Route::Ranged(data.clone())),
     ]));
     let feed = server.url("/update.json");
     let client = client_for(&feed);
@@ -719,7 +719,7 @@ async fn download_and_verification_end_to_end_without_running_anything() {
         *last.lock().unwrap(),
         (data.len() as u64, data.len() as u64)
     );
-    assert!(path.ends_with("gravecord-setup-0.5.0.exe"));
+    assert!(path.ends_with("cinder-setup-0.5.0.exe"));
     assert!(!path.with_extension("exe.part").exists());
     verify_file(&path, manifest.size, &manifest.sha256).unwrap();
     // A second call finds the verified file and does not ask the server again.
@@ -742,17 +742,17 @@ async fn download_and_verification_end_to_end_without_running_anything() {
 #[tokio::test]
 async fn an_interrupted_download_resumes_with_a_range_request() {
     let data: Vec<u8> = (0..100_000u32).map(|n| (n % 241) as u8).collect();
-    let json = feed_json("0.5.0", "gravecord-setup.exe", &data);
+    let json = feed_json("0.5.0", "cinder-setup.exe", &data);
     let server = Server::start(HashMap::from([
         ("/update.json", Route::Body(json.into_bytes())),
-        ("/gravecord-setup.exe", Route::Ranged(data.clone())),
+        ("/cinder-setup.exe", Route::Ranged(data.clone())),
     ]));
     let feed = server.url("/update.json");
     let client = client_for(&feed);
     let manifest = offered(&client, &feed).await;
     let dir = Scratch::new("resume");
     std::fs::write(
-        dir.0.join("gravecord-setup-0.5.0.exe.part"),
+        dir.0.join("cinder-setup-0.5.0.exe.part"),
         &data[..40_000],
     )
     .unwrap();
@@ -763,24 +763,24 @@ async fn an_interrupted_download_resumes_with_a_range_request() {
     assert!(
         server
             .requests()
-            .contains(&"/gravecord-setup.exe range=40000".to_owned())
+            .contains(&"/cinder-setup.exe range=40000".to_owned())
     );
 }
 
 #[tokio::test]
 async fn a_server_that_ignores_the_range_restarts_the_file() {
     let data: Vec<u8> = (0..50_000u32).map(|n| (n % 239) as u8).collect();
-    let json = feed_json("0.5.0", "gravecord-setup.exe", &data);
+    let json = feed_json("0.5.0", "cinder-setup.exe", &data);
     let server = Server::start(HashMap::from([
         ("/update.json", Route::Body(json.into_bytes())),
-        ("/gravecord-setup.exe", Route::Body(data.clone())),
+        ("/cinder-setup.exe", Route::Body(data.clone())),
     ]));
     let feed = server.url("/update.json");
     let client = client_for(&feed);
     let manifest = offered(&client, &feed).await;
     let dir = Scratch::new("norange");
     std::fs::write(
-        dir.0.join("gravecord-setup-0.5.0.exe.part"),
+        dir.0.join("cinder-setup-0.5.0.exe.part"),
         &data[..10_000],
     )
     .unwrap();
@@ -795,10 +795,10 @@ async fn a_file_that_does_not_match_the_feed_is_discarded() {
     let announced: Vec<u8> = vec![7; 30_000];
     let mut served = announced.clone();
     served[15_000] = 8;
-    let json = feed_json("0.5.0", "gravecord-setup.exe", &announced);
+    let json = feed_json("0.5.0", "cinder-setup.exe", &announced);
     let server = Server::start(HashMap::from([
         ("/update.json", Route::Body(json.into_bytes())),
-        ("/gravecord-setup.exe", Route::Ranged(served)),
+        ("/cinder-setup.exe", Route::Ranged(served)),
     ]));
     let feed = server.url("/update.json");
     let client = client_for(&feed);
@@ -816,10 +816,10 @@ async fn a_file_that_does_not_match_the_feed_is_discarded() {
 #[tokio::test]
 async fn a_file_larger_than_announced_is_discarded() {
     let announced = vec![1u8; 10_000];
-    let json = feed_json("0.5.0", "gravecord-setup.exe", &announced);
+    let json = feed_json("0.5.0", "cinder-setup.exe", &announced);
     let server = Server::start(HashMap::from([
         ("/update.json", Route::Body(json.into_bytes())),
-        ("/gravecord-setup.exe", Route::Ranged(vec![1u8; 20_000])),
+        ("/cinder-setup.exe", Route::Ranged(vec![1u8; 20_000])),
     ]));
     let feed = server.url("/update.json");
     let client = client_for(&feed);
@@ -836,16 +836,16 @@ async fn a_file_larger_than_announced_is_discarded() {
 #[tokio::test]
 async fn a_redirect_to_another_host_is_refused() {
     let data = b"fake setup".to_vec();
-    let json = feed_json("0.5.0", "gravecord-setup.exe", &data);
+    let json = feed_json("0.5.0", "cinder-setup.exe", &data);
     let other = Server::start(HashMap::from([(
-        "/gravecord-setup.exe",
+        "/cinder-setup.exe",
         Route::Body(data.clone()),
     )]));
     // `localhost` is not the feed's host (`127.0.0.1`), even though both are this machine.
-    let target = format!("http://localhost:{}/gravecord-setup.exe", other.port);
+    let target = format!("http://localhost:{}/cinder-setup.exe", other.port);
     let server = Server::start(HashMap::from([
         ("/update.json", Route::Body(json.into_bytes())),
-        ("/gravecord-setup.exe", Route::Redirect(target)),
+        ("/cinder-setup.exe", Route::Redirect(target)),
     ]));
     let feed = server.url("/update.json");
     let client = client_for(&feed);
@@ -865,11 +865,11 @@ async fn a_redirect_to_another_host_is_refused() {
 #[tokio::test]
 async fn a_redirect_on_the_same_host_is_followed() {
     let data = b"fake setup".to_vec();
-    let json = feed_json("0.5.0", "gravecord-setup.exe", &data);
+    let json = feed_json("0.5.0", "cinder-setup.exe", &data);
     let server = Server::start(HashMap::from([
         ("/update.json", Route::Body(json.into_bytes())),
         (
-            "/gravecord-setup.exe",
+            "/cinder-setup.exe",
             Route::Redirect("/cdn/setup.bin".to_owned()),
         ),
         ("/cdn/setup.bin", Route::Body(data.clone())),
@@ -924,13 +924,13 @@ fn each_channel_has_a_feed_on_github_and_its_downloads_are_allowed() {
     let feed = Policy::STRICT.feed_url(&nightly).unwrap();
     let go = |to: &str| redirect_allowed(&feed, &Url::parse(to).unwrap(), Policy::STRICT);
     assert!(go(
-        "https://github.com/lupixele/cinder/releases/download/nightly/gravecord-setup.exe"
+        "https://github.com/lupixele/cinder/releases/download/nightly/cinder-setup.exe"
     ));
     assert!(go("https://release-assets.githubusercontent.com/x"));
     assert!(go("https://objects.githubusercontent.com/x"));
     assert!(!go("https://example.com/x"));
     // The API names the file on github.com, which the API's answer may point at; another host may not.
-    let at = "https://github.com/lupixele/cinder/releases/download/nightly/gravecord-setup.exe";
+    let at = "https://github.com/lupixele/cinder/releases/download/nightly/cinder-setup.exe";
     let json = feed_json("0.0.0-nightly.202611171830", at, b"x");
     let manifest = Manifest::parse(json.as_bytes(), &feed, Policy::STRICT).unwrap();
     assert_eq!(manifest.url.as_str(), at);
@@ -945,10 +945,10 @@ fn each_channel_has_a_feed_on_github_and_its_downloads_are_allowed() {
 #[tokio::test]
 async fn a_nightly_feed_is_offered_and_downloaded_end_to_end() {
     let data = b"nightly setup".to_vec();
-    let json = feed_json("0.0.0-nightly.202611172045", "gravecord-setup.exe", &data);
+    let json = feed_json("0.0.0-nightly.202611172045", "cinder-setup.exe", &data);
     let server = Server::start(HashMap::from([
         ("/update.json", Route::Body(json.into_bytes())),
-        ("/gravecord-setup.exe", Route::Body(data.clone())),
+        ("/cinder-setup.exe", Route::Body(data.clone())),
     ]));
     let feed = server.url("/update.json");
     let client = client_for(&feed);
@@ -996,7 +996,7 @@ fn signed_setup(body: &[u8], version: &str, key: &ed25519_dalek::SigningKey) -> 
         "format": 1,
         "version": version,
         "channel": "nightly",
-        "package": {"name": "gravecord-setup.exe", "size": body.len(), "sha256": hex(&digest(body))},
+        "package": {"name": "cinder-setup.exe", "size": body.len(), "sha256": hex(&digest(body))},
     }))
     .unwrap();
     let signature = key.sign(&manifest).to_bytes();
@@ -1071,11 +1071,11 @@ fn a_setup_signed_with_authenticode_after_packaging_still_passes() {
 #[tokio::test]
 async fn a_truncated_download_keeps_its_part_and_the_next_try_resumes_it() {
     let data: Vec<u8> = (0..120_000u32).map(|n| (n % 239) as u8).collect();
-    let json = feed_json("0.5.0", "gravecord-setup.exe", &data);
+    let json = feed_json("0.5.0", "cinder-setup.exe", &data);
     let cut = Server::start(HashMap::from([
         ("/update.json", Route::Body(json.clone().into_bytes())),
         (
-            "/gravecord-setup.exe",
+            "/cinder-setup.exe",
             Route::Truncated(data.clone(), 50_000),
         ),
     ]));
@@ -1088,13 +1088,13 @@ async fn a_truncated_download_keeps_its_part_and_the_next_try_resumes_it() {
             .await
             .is_err()
     );
-    let part = dir.0.join("gravecord-setup-0.5.0.exe.part");
+    let part = dir.0.join("cinder-setup-0.5.0.exe.part");
     assert_eq!(std::fs::read(&part).unwrap(), data[..50_000]);
-    assert!(!dir.0.join("gravecord-setup-0.5.0.exe").exists());
+    assert!(!dir.0.join("cinder-setup-0.5.0.exe").exists());
     // The app closed mid-download and started again: the same file, asked from where it stopped.
     let whole = Server::start(HashMap::from([
         ("/update.json", Route::Body(json.into_bytes())),
-        ("/gravecord-setup.exe", Route::Ranged(data.clone())),
+        ("/cinder-setup.exe", Route::Ranged(data.clone())),
     ]));
     let feed = whole.url("/update.json");
     let client = client_for(&feed);
@@ -1106,7 +1106,7 @@ async fn a_truncated_download_keeps_its_part_and_the_next_try_resumes_it() {
     assert!(
         whole
             .requests()
-            .contains(&"/gravecord-setup.exe range=50000".to_owned())
+            .contains(&"/cinder-setup.exe range=50000".to_owned())
     );
     assert!(!part.exists());
 }
@@ -1117,12 +1117,12 @@ async fn parallel_range_download_assembles_resumes_and_falls_back_on_200() {
     let data: Vec<u8> = (0..size)
         .map(|n| ((n.wrapping_mul(31) ^ (n >> 7)) & 0xff) as u8)
         .collect();
-    let json = feed_json("0.9.0", "gravecord-setup.exe", &data);
+    let json = feed_json("0.9.0", "cinder-setup.exe", &data);
 
     // 1. Fresh 5 MiB download over Range-capable server uses parallel 2 MiB ranges and verifies SHA-256.
     let server = Server::start(HashMap::from([
         ("/update.json", Route::Body(json.clone().into_bytes())),
-        ("/gravecord-setup.exe", Route::Ranged(data.clone())),
+        ("/cinder-setup.exe", Route::Ranged(data.clone())),
     ]));
     let feed = server.url("/update.json");
     let client = client_for(&feed);
@@ -1142,14 +1142,14 @@ async fn parallel_range_download_assembles_resumes_and_falls_back_on_200() {
         server
             .requests()
             .iter()
-            .filter(|r| r.starts_with("/gravecord-setup.exe range="))
+            .filter(|r| r.starts_with("/cinder-setup.exe range="))
             .count()
             >= 3
     );
 
     // 2. Resuming from an existing 512 KiB `.exe.part` fetches only the tail in parallel ranges.
     let dir_resume = Scratch::new("parallel-resume");
-    let part = dir_resume.0.join("gravecord-setup-0.9.0.exe.part");
+    let part = dir_resume.0.join("cinder-setup-0.9.0.exe.part");
     std::fs::write(&part, &data[..512 * 1024]).unwrap();
     let path = download(&client, &manifest, &dir_resume.0, &|_, _| {})
         .await
@@ -1160,7 +1160,7 @@ async fn parallel_range_download_assembles_resumes_and_falls_back_on_200() {
     // 3. Server ignoring Range (200 OK) streams cleanly from byte 0 with zero wasted requests.
     let plain_server = Server::start(HashMap::from([
         ("/update.json", Route::Body(json.into_bytes())),
-        ("/gravecord-setup.exe", Route::Body(data.clone())),
+        ("/cinder-setup.exe", Route::Body(data.clone())),
     ]));
     let plain_feed = plain_server.url("/update.json");
     let plain_client = client_for(&plain_feed);
@@ -1184,7 +1184,7 @@ async fn parallel_range_download_assembles_resumes_and_falls_back_on_200() {
         plain_server
             .requests()
             .iter()
-            .filter(|r| r.starts_with("/gravecord-setup.exe"))
+            .filter(|r| r.starts_with("/cinder-setup.exe"))
             .count(),
         1
     );
@@ -1208,10 +1208,10 @@ async fn a_setup_with_the_right_digest_but_a_bad_signature_is_deleted_and_never_
         ("unsigned", b"stub and payload".to_vec()),
     ] {
         // GitHub's digest is of the file as served, so it matches: only the signature can refuse it.
-        let json = feed_json("0.5.0", "gravecord-setup.exe", &setup);
+        let json = feed_json("0.5.0", "cinder-setup.exe", &setup);
         let server = Server::start(HashMap::from([
             ("/update.json", Route::Body(json.into_bytes())),
-            ("/gravecord-setup.exe", Route::Body(setup)),
+            ("/cinder-setup.exe", Route::Body(setup)),
         ]));
         let feed = server.url("/update.json");
         let client = client_for(&feed);
@@ -1227,10 +1227,10 @@ async fn a_setup_with_the_right_digest_but_a_bad_signature_is_deleted_and_never_
     }
     // The same flow with a good signature gives the file.
     let setup = signed_setup(b"stub and payload", "0.5.0", &key);
-    let json = feed_json("0.5.0", "gravecord-setup.exe", &setup);
+    let json = feed_json("0.5.0", "cinder-setup.exe", &setup);
     let server = Server::start(HashMap::from([
         ("/update.json", Route::Body(json.into_bytes())),
-        ("/gravecord-setup.exe", Route::Body(setup.clone())),
+        ("/cinder-setup.exe", Route::Body(setup.clone())),
     ]));
     let feed = server.url("/update.json");
     let client = client_for(&feed);
@@ -1275,10 +1275,10 @@ fn files_in(dir: &Path) -> Vec<String> {
 
 /// Serves `setup` as the feed's release `version`.
 fn serve_release(version: &str, setup: Vec<u8>) -> Server {
-    let json = feed_json(version, "gravecord-setup.exe", &setup);
+    let json = feed_json(version, "cinder-setup.exe", &setup);
     Server::start(HashMap::from([
         ("/update.json", Route::Body(json.into_bytes())),
-        ("/gravecord-setup.exe", Route::Body(setup)),
+        ("/cinder-setup.exe", Route::Body(setup)),
     ]))
 }
 
@@ -1321,7 +1321,7 @@ async fn a_staged_older_version_is_replaced_when_the_feed_has_a_newer_one() {
     let dir = Scratch::new("replace");
     let staged = staged_in(&dir.0, "0.5.0", &key);
     // A leftover partial file of some other version goes too.
-    std::fs::write(dir.0.join("gravecord-setup-0.4.9.exe.part"), b"half").unwrap();
+    std::fs::write(dir.0.join("cinder-setup-0.4.9.exe.part"), b"half").unwrap();
     let server = serve_release("0.6.0", signed_setup(b"setup 0.6.0", "0.6.0", &key));
     let begun = std::sync::atomic::AtomicUsize::new(0);
     let ready = refresh_against(&server, &dir.0, &key, Some(&staged), &begun)
@@ -1329,14 +1329,14 @@ async fn a_staged_older_version_is_replaced_when_the_feed_has_a_newer_one() {
         .unwrap()
         .expect("the newer version replaces the staged one");
     assert_eq!(ready.manifest.version, version("0.6.0"));
-    assert_eq!(ready.path, dir.0.join("gravecord-setup-0.6.0.exe"));
+    assert_eq!(ready.path, dir.0.join("cinder-setup-0.6.0.exe"));
     assert_eq!(begun.load(AtomicOrdering::SeqCst), 1);
     // The prior staged setup stays intact on disk until the ready slot swaps.
     assert_eq!(
         files_in(&dir.0),
         [
-            "gravecord-setup-0.5.0.exe",
-            "gravecord-setup-0.6.0.exe"
+            "cinder-setup-0.5.0.exe",
+            "cinder-setup-0.6.0.exe"
         ]
     );
     let slot = Mutex::new(Some(staged));
@@ -1346,7 +1346,7 @@ async fn a_staged_older_version_is_replaced_when_the_feed_has_a_newer_one() {
         slot.lock().unwrap().as_ref().unwrap().manifest.version,
         version("0.6.0")
     );
-    assert_eq!(files_in(&dir.0), ["gravecord-setup-0.6.0.exe"]);
+    assert_eq!(files_in(&dir.0), ["cinder-setup-0.6.0.exe"]);
     verify_file(&ready.path, ready.manifest.size, &ready.manifest.sha256).unwrap();
 }
 
@@ -1380,13 +1380,13 @@ async fn an_equal_or_older_feed_version_leaves_the_staged_one_alone() {
             .unwrap();
         assert!(found.is_none(), "{offered}");
         assert_eq!(begun.load(AtomicOrdering::SeqCst), 0, "{offered}");
-        assert_eq!(files_in(&dir.0), ["gravecord-setup-0.5.0.exe"], "{offered}");
+        assert_eq!(files_in(&dir.0), ["cinder-setup-0.5.0.exe"], "{offered}");
         assert_eq!(std::fs::read(&staged.path).unwrap(), before, "{offered}");
         assert!(
             !server
                 .requests()
                 .iter()
-                .any(|request| request.starts_with("/gravecord-setup.exe")),
+                .any(|request| request.starts_with("/cinder-setup.exe")),
             "{offered}: nothing is downloaded"
         );
     }
@@ -1405,7 +1405,7 @@ async fn a_newer_setup_that_fails_verification_costs_the_staged_one_nothing() {
             .await
             .is_err()
     );
-    assert_eq!(files_in(&dir.0), ["gravecord-setup-0.5.0.exe"]);
+    assert_eq!(files_in(&dir.0), ["cinder-setup-0.5.0.exe"]);
     verify_file(&staged.path, staged.manifest.size, &staged.manifest.sha256).unwrap();
 }
 
@@ -2189,7 +2189,7 @@ mod at_launch {
             .await;
         assert_eq!(kept, None);
         assert_eq!(launch.progress.phase(), Phase::Quit);
-        let path = launch.folder.0.join("gravecord-setup-0.5.0.exe");
+        let path = launch.folder.0.join("cinder-setup-0.5.0.exe");
         assert_eq!(std::fs::read(&path).unwrap(), setup);
         assert_eq!(
             launch.runs.lock().unwrap().clone(),
@@ -2344,7 +2344,7 @@ mod at_launch {
             manifest: Manifest {
                 version: version("0.5.3-nightly.202612081510"),
                 name: SETUP_ASSET.to_owned(),
-                url: Url::parse("https://github.com/LoreanXavier/gravecord/releases/download/nightly/gravecord-setup.exe").unwrap(),
+                url: Url::parse("https://github.com/LoreanXavier/gravecord/releases/download/nightly/cinder-setup.exe").unwrap(),
                 size: old_setup.len() as u64,
                 sha256: Sha256::digest(&old_setup).into(),
                 prerelease: true,

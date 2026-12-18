@@ -12,7 +12,7 @@ fn main() {
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     std::fs::copy(
         "../../app/assets/icons/cinder.ico",
-        out.join("gravecord.ico"),
+        out.join("cinder.ico"),
     )
     .unwrap();
     // The setup carries the version of the app it installs.
@@ -22,7 +22,7 @@ fn main() {
         out.join("version.rc"),
         version_info::rc(&version_info::Binary {
             description: "Cinder Setup",
-            internal_name: "gravecord-setup",
+            internal_name: "cinder-setup",
             version: &version,
         }),
     )

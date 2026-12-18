@@ -256,10 +256,10 @@ pub fn load(path: &Path) -> Result<Loaded> {
     }
 }
 
-/// Collects `gravecord.exe` and every file under `app/assets` for the payload.
+/// Collects `cinder.exe` and every file under `app/assets` for the payload.
 pub fn collect(exe: &Path, assets: &Path) -> Result<Vec<Entry>> {
     let mut entries = vec![Entry {
-        path: "gravecord.exe".into(),
+        path: "cinder.exe".into(),
         data: std::fs::read(exe)?,
     }];
     let mut files = Vec::new();

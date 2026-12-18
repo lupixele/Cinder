@@ -33,7 +33,7 @@ pub(crate) fn dist_dir(repo: &Path) -> PathBuf {
     }
     repo.parent()
         .expect("repo has a parent")
-        .join("gravecord-dist")
+        .join("cinder-dist")
 }
 
 pub(crate) fn app_version(repo: &Path) -> Result<String> {
@@ -413,7 +413,7 @@ fn update_manifest(version: &str, channel: &str, body: &[u8]) -> Vec<u8> {
         "version": version,
         "channel": channel,
         "package": {
-            "name": "gravecord-setup.exe",
+            "name": "cinder-setup.exe",
             "size": body.len(),
             "sha256": hex(&dc_release::authenticode::digest(body)),
         },
@@ -470,30 +470,30 @@ pub(crate) fn mirror(from: &Path, to: &Path) -> Result<()> {
 /// What happened to the portable folder.
 #[derive(Debug, PartialEq, Eq)]
 enum Portable {
-    /// `gravecord.exe` and `app\assets` in the dist folder now match the new build.
+    /// `cinder.exe` and `app\assets` in the dist folder now match the new build.
     Refreshed,
-    /// The exe was locked. The dist folder is untouched; the complete new build is in `gravecord-next\`.
+    /// The exe was locked. The dist folder is untouched; the complete new build is in `cinder-next\`.
     Beside(PathBuf),
 }
 
 /// Refreshes the portable build in `dist`. The exe is replaced first; only when that works are the assets mirrored, so
 /// an old exe is never left with new assets. When the exe is locked (it is running), the existing folder is
-/// left exactly as it was and the whole new build (exe plus assets) goes to `dist\gravecord-next\`.
+/// left exactly as it was and the whole new build (exe plus assets) goes to `dist\cinder-next\`.
 fn refresh_portable(dist: &Path, app_exe: &Path, assets: &Path) -> Result<Portable> {
     let exe_data = std::fs::read(app_exe)?;
-    let target = dist.join("gravecord.exe");
+    let target = dist.join("cinder.exe");
     match write_replacing(&target, &exe_data) {
         Ok(()) => {
             mirror(assets, &dist.join("app").join("assets"))?;
             Ok(Portable::Refreshed)
         }
         Err(error) => {
-            let next = dist.join("gravecord-next");
+            let next = dist.join("cinder-next");
             std::fs::create_dir_all(&next)?;
-            write_replacing(&next.join("gravecord.exe"), &exe_data)?;
+            write_replacing(&next.join("cinder.exe"), &exe_data)?;
             mirror(assets, &next.join("app").join("assets"))?;
             println!(
-                "portable gravecord.exe is locked ({error}); {} left untouched",
+                "portable cinder.exe is locked ({error}); {} left untouched",
                 dist.display()
             );
             Ok(Portable::Beside(next))
@@ -548,8 +548,8 @@ fn nightly_stamp(since_epoch: u64) -> String {
 }
 
 /// `cargo xtask package` (stable) or `cargo xtask package --channel nightly` (a tester build: version
-/// `<app version>-nightly.<UTC stamp>`, written to `gravecord-dist/nightly`). Publishing the nightly is copying its
-/// `gravecord-setup.exe` and `update.json` to the `nightly` release of the update repository.
+/// `<app version>-nightly.<UTC stamp>`, written to `cinder-dist/nightly`). Publishing the nightly is copying its
+/// `cinder-setup.exe` and `update.json` to the `nightly` release of the update repository.
 pub fn run(repo: &Path, nightly: bool, allow_dirty: bool, zip: bool) -> Result<()> {
     // Before anything writes into the tree (the key source below): the tree must be the commit it says it is.
     let source = read_source(repo)?;
@@ -584,8 +584,8 @@ pub fn run(repo: &Path, nightly: bool, allow_dirty: bool, zip: bool) -> Result<(
         )?;
     }
     let release = repo.join(TARGET_DIR).join("release");
-    let app_exe = release.join("gravecord.exe");
-    let stub_path = release.join("gravecord-setup.exe");
+    let app_exe = release.join("cinder.exe");
+    let stub_path = release.join("cinder-setup.exe");
     let assets = repo.join("app/assets");
     let dist = if nightly {
         dist_dir(repo).join("nightly")
@@ -610,7 +610,7 @@ pub fn run(repo: &Path, nightly: bool, allow_dirty: bool, zip: bool) -> Result<(
         if nightly { "nightly" } else { "stable" },
         &key,
     )?;
-    let setup = dist.join("gravecord-setup.exe");
+    let setup = dist.join("cinder-setup.exe");
     // Installed 0.3.0 copies must accept it as an update before it replaces anything.
     let candidate = setup.with_extension("exe.check");
     std::fs::write(&candidate, &image)
@@ -630,14 +630,14 @@ pub fn run(repo: &Path, nightly: bool, allow_dirty: bool, zip: bool) -> Result<(
     );
 
     if nightly {
-        println!("publish: gravecord-setup.exe on the `nightly` pre-release named `{version}`");
+        println!("publish: cinder-setup.exe on the `nightly` pre-release named `{version}`");
     } else {
-        println!("publish: gravecord-setup.exe on the release tagged v{version}");
+        println!("publish: cinder-setup.exe on the release tagged v{version}");
     }
 
     // The portable folder. The exe may be locked because it is running; the setup is written either way.
     match refresh_portable(&dist, &app_exe, &assets)? {
-        Portable::Refreshed => println!("portable: {}", dist.join("gravecord.exe").display()),
+        Portable::Refreshed => println!("portable: {}", dist.join("cinder.exe").display()),
         Portable::Beside(next) => println!(
             "portable NOT refreshed: complete new build (exe and app\\assets) written to {}",
             next.display()
@@ -657,34 +657,34 @@ pub fn run(repo: &Path, nightly: bool, allow_dirty: bool, zip: bool) -> Result<(
     Ok(())
 }
 
-pub(crate) const PORTABLE_ZIP: &str = "gravecord-portable.zip";
+pub(crate) const PORTABLE_ZIP: &str = "cinder-portable.zip";
 
 /// The text file at the top of the portable zip.
 fn portable_readme(version: &str) -> String {
     format!(
         "Cinder {version}, portable build\r\n\
          \r\n\
-         Extract the gravecord folder anywhere you can write to and run gravecord.exe. Nothing is installed: no\r\n\
+         Extract the cinder folder anywhere you can write to and run cinder.exe. Nothing is installed: no\r\n\
          Start Menu entry, no Apps & features entry, no uninstaller. Settings are kept in %LOCALAPPDATA%\\gravecord\r\n\
          and the sign-in in Windows Credential Manager, the same places the installed app uses.\r\n\
          \r\n\
-         Updates: the portable build does not update itself. To update, download the new gravecord-portable.zip\r\n\
-         and replace this folder with the new one; your settings stay where they are. gravecord-setup.exe installs\r\n\
+         Updates: the portable build does not update itself. To update, download the new cinder-portable.zip\r\n\
+         and replace this folder with the new one; your settings stay where they are. cinder-setup.exe installs\r\n\
          a copy that updates itself instead.\r\n\
          \r\n\
          Source and license (GPL-3.0-or-later): https://github.com/lupixele/cinder\r\n"
     )
 }
 
-/// `gravecord-portable.zip`: a `gravecord` folder holding `gravecord.exe`, `app/assets/**` and `README.txt`.
+/// `cinder-portable.zip`: a `cinder` folder holding `cinder.exe`, `app/assets/**` and `README.txt`.
 fn portable_zip(app_exe: &Path, assets: &Path, version: &str) -> Result<Vec<u8>> {
     let mut entries = vec![crate::zip::Entry {
-        name: "gravecord/README.txt".into(),
+        name: "cinder/README.txt".into(),
         data: portable_readme(version).into_bytes(),
     }];
     for entry in payload::collect(app_exe, assets)? {
         entries.push(crate::zip::Entry {
-            name: format!("gravecord/{}", entry.path),
+            name: format!("cinder/{}", entry.path),
             data: entry.data,
         });
     }
@@ -777,7 +777,7 @@ mod tests {
         let stub = dc_release::authenticode::test_image(4096 + 3);
         let image = payload::append(&stub, &archive).unwrap();
         let signed = sign(&image, "0.3.1", "stable", &key).unwrap();
-        let setup = base.join("gravecord-setup.exe");
+        let setup = base.join("cinder-setup.exe");
         std::fs::write(&setup, &signed).unwrap();
         let public = key.verifying_key().to_bytes();
         crate::legacy_v0_3_0::check(&setup, "0.3.1", &public).unwrap();
@@ -825,9 +825,9 @@ mod tests {
         let data = portable_zip(&exe, &assets, "0.3.1").unwrap();
         let text = String::from_utf8_lossy(&data);
         for name in [
-            "gravecord/README.txt",
-            "gravecord/gravecord.exe",
-            "gravecord/app/assets/icons/a.svg",
+            "cinder/README.txt",
+            "cinder/cinder.exe",
+            "cinder/app/assets/icons/a.svg",
         ] {
             assert!(text.contains(name), "{name}");
         }
@@ -932,7 +932,7 @@ mod tests {
         let base = scratch("ok");
         let dist = base.join("dist");
         std::fs::create_dir_all(dist.join("app/assets")).unwrap();
-        std::fs::write(dist.join("gravecord.exe"), "exe-old").unwrap();
+        std::fs::write(dist.join("cinder.exe"), "exe-old").unwrap();
         std::fs::write(dist.join("app/assets/stale.svg"), "x").unwrap();
         let (exe, assets) = source(&base, "new");
         assert_eq!(
@@ -940,7 +940,7 @@ mod tests {
             Portable::Refreshed
         );
         assert_eq!(
-            std::fs::read(dist.join("gravecord.exe")).unwrap(),
+            std::fs::read(dist.join("cinder.exe")).unwrap(),
             b"exe-new"
         );
         assert_eq!(
@@ -957,22 +957,22 @@ mod tests {
         let base = scratch("locked");
         let dist = base.join("dist");
         std::fs::create_dir_all(dist.join("app/assets/icons")).unwrap();
-        std::fs::write(dist.join("gravecord.exe"), "exe-old").unwrap();
+        std::fs::write(dist.join("cinder.exe"), "exe-old").unwrap();
         std::fs::write(dist.join("app/assets/icons/a.svg"), "asset-old").unwrap();
         let (exe, assets) = source(&base, "new");
         // Held open without sharing: replacing it fails, the way a running exe does.
         let held = std::fs::OpenOptions::new()
             .read(true)
             .share_mode(0)
-            .open(dist.join("gravecord.exe"))
+            .open(dist.join("cinder.exe"))
             .unwrap();
         let outcome = refresh_portable(&dist, &exe, &assets).unwrap();
         drop(held);
-        let next = dist.join("gravecord-next");
+        let next = dist.join("cinder-next");
         assert_eq!(outcome, Portable::Beside(next.clone()));
         // The old folder is exactly as it was: old exe, old assets.
         assert_eq!(
-            std::fs::read(dist.join("gravecord.exe")).unwrap(),
+            std::fs::read(dist.join("cinder.exe")).unwrap(),
             b"exe-old"
         );
         assert_eq!(
@@ -981,14 +981,14 @@ mod tests {
         );
         // The new folder is complete and consistent.
         assert_eq!(
-            std::fs::read(next.join("gravecord.exe")).unwrap(),
+            std::fs::read(next.join("cinder.exe")).unwrap(),
             b"exe-new"
         );
         assert_eq!(
             std::fs::read(next.join("app/assets/icons/a.svg")).unwrap(),
             b"asset-new"
         );
-        assert!(!dist.join("gravecord.exe.tmp").exists());
+        assert!(!dist.join("cinder.exe.tmp").exists());
         let _ = std::fs::remove_dir_all(&base);
     }
 }

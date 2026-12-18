@@ -184,7 +184,7 @@ fn capture(
     let runs = out.join("runs");
     fs::create_dir_all(&frames)?;
     fs::create_dir_all(&runs)?;
-    let built = parity::target_dir(repo).join("debug").join("gravecord.exe");
+    let built = parity::target_dir(repo).join("debug").join("cinder.exe");
     if !built.exists() {
         bail!(
             "{} is missing: build it first with `cargo build -p gravecord --features capture`",

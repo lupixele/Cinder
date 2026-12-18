@@ -3075,7 +3075,7 @@ pub(crate) const DEFS: &[Def] = &[
                 key: "showBookmarkBar",
                 label: "Show Bookmark Bar",
                 description: "Show the bookmark bar below or beside tabs.",
-                kind: Kind::Switch { default: true },
+                kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "bookmarkNotificationDot",
@@ -3368,7 +3368,7 @@ pub(crate) const DEFS: &[Def] = &[
                 key: "showResizeHandle",
                 label: "Show Tab Resize Controls",
                 description: "Show resize controls to adjust tab width.",
-                kind: Kind::Switch { default: true },
+                kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "openNewTabsInCompactMode",
@@ -8242,6 +8242,35 @@ pub(crate) const DEFS: &[Def] = &[
                 label: "Ignore Blocked",
                 description: "Ignore blocked users.",
                 kind: Kind::Switch { default: true },
+            },
+        ],
+    },
+    Def {
+        id: "MultiServerVC",
+        name: "MultiServerVC",
+        description: "Stay connected to voice channels in multiple servers at once by running lightweight extra VC sessions.",
+        origin: Origin::Equicord,
+        source: "Cinder multi-server VC",
+        authors: &["lupixele"],
+        default_on: false,
+        settings: &[
+            Setting {
+                key: "autoKeepOtherServers",
+                label: "Keep other servers' VCs open",
+                description: "Joining a voice channel in a different server opens an extra VC instead of disconnecting your current call.",
+                kind: Kind::Switch { default: true },
+            },
+            Setting {
+                key: "muteExtraByDefault",
+                label: "Mute extra VCs on join",
+                description: "Self-mute newly opened extra server VCs automatically.",
+                kind: Kind::Switch { default: false },
+            },
+            Setting {
+                key: "deafenExtraByDefault",
+                label: "Deafen extra VCs on join",
+                description: "Self-deafen newly opened extra server VCs automatically.",
+                kind: Kind::Switch { default: false },
             },
         ],
     },

@@ -8,7 +8,7 @@ publish.workspace = true
 # app/assets) is appended to the end of the built exe by `cargo xtask package`, so the stub never needs a rebuild.
 
 [[bin]]
-name = "gravecord-setup"
+name = "cinder-setup"
 path = "src/main.rs"
 
 [dependencies]

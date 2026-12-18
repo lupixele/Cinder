@@ -234,7 +234,7 @@ impl SplashApp {
     }
 
     fn can_launch_existing(&self) -> bool {
-        self.dir.join("gravecord.exe").is_file()
+        self.dir.join("cinder.exe").is_file()
     }
 
     fn buttons(&self) -> Vec<(Button, RECT)> {
@@ -344,7 +344,7 @@ impl SplashApp {
                 if let Ok(mut slot) = self.shared.lock.lock() {
                     *slot = None;
                 }
-                winsys::launch(&self.dir.join("gravecord.exe"), &self.dir);
+                winsys::launch(&self.dir.join("cinder.exe"), &self.dir);
                 unsafe {
                     let _ = DestroyWindow(self.hwnd);
                 }
@@ -619,7 +619,7 @@ fn run_install_steps(
     let old = install::read_manifest(dir);
     let desktop = winsys::desktop_dir().ok();
     let plan = install::Plan::silent(dir.to_path_buf(), old.as_ref(), desktop.as_deref(), options);
-    let app_exe = plan.dir.join("gravecord.exe");
+    let app_exe = plan.dir.join("cinder.exe");
 
     shared.set_stage(
         hwnd,
@@ -871,7 +871,7 @@ pub fn run_update(options: Options, exe: &Path, default_dir: PathBuf) -> anyhow:
         let Ok(module) = GetModuleHandleW(None) else {
             return Ok(1);
         };
-        let class = w!("GravecordUpdaterSplash");
+        let class = w!("CinderUpdaterSplash");
         let icon = LoadImageW(
             Some(module.into()),
             PCWSTR(std::ptr::without_provenance(1)),

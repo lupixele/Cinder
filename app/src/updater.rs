@@ -319,7 +319,7 @@ fn redirect_allowed(feed: &Url, target: &Url, policy: Policy) -> bool {
 // ---- the feed ----
 
 /// The release asset that is the setup file.
-pub const SETUP_ASSET: &str = "gravecord-setup.exe";
+pub const SETUP_ASSET: &str = "cinder-setup.exe";
 
 /// What a release must carry for this copy to update: the Windows setup, or the Linux AppImage with its zsync control
 /// file and signed update manifest.
@@ -339,9 +339,9 @@ pub struct AppImageAssets {
     pub manifest: Url,
 }
 
-/// Whether `name` is a release's AppImage for this machine (`gravecord-<version>-x86_64.AppImage`).
+/// Whether `name` is a release's AppImage for this machine (`cinder-<version>-x86_64.AppImage`).
 fn is_appimage_asset(name: &str) -> bool {
-    name.starts_with("gravecord-")
+    (name.starts_with("cinder-") || name.starts_with("gravecord-"))
         && name.ends_with(&format!("-{}.AppImage", std::env::consts::ARCH))
 }
 
@@ -639,7 +639,7 @@ pub fn verify_file(path: &Path, size: u64, sha256: &[u8; 32]) -> Result<()> {
 }
 
 fn final_name(version: &Version) -> String {
-    format!("gravecord-setup-{version}.exe")
+    format!("cinder-setup-{version}.exe")
 }
 
 /// Downloads the setup file into `dir`, verified. A file left by an earlier run is reused when it verifies. An

@@ -218,7 +218,7 @@ impl App {
                 self.repaint();
             }
             Button::Launch => {
-                winsys::launch(&self.dir.join("gravecord.exe"), &self.dir);
+                winsys::launch(&self.dir.join("cinder.exe"), &self.dir);
                 unsafe {
                     let _ = DestroyWindow(self.hwnd);
                 }
@@ -256,8 +256,7 @@ impl App {
     fn start_install(&mut self) {
         let Some(archive) = self.archive.clone() else {
             self.fail(
-                "This setup file has no program attached. Download gravecord-setup.exe again."
-                    .into(),
+                "This setup file has no program attached. Download cinder-setup.exe again.".into(),
             );
             return;
         };
@@ -632,7 +631,7 @@ fn run_install(
     shared: &Shared,
     hwnd: HWND,
 ) -> anyhow::Result<()> {
-    close_running(&plan.dir.join("gravecord.exe"), Some(hwnd))?;
+    close_running(&plan.dir.join("cinder.exe"), Some(hwnd))?;
     install::install(archive, stub, plan, &mut |permille, label| {
         shared.permille.store(permille, Ordering::Relaxed);
         *shared.status.lock().unwrap() = label.to_owned();
@@ -976,7 +975,7 @@ pub fn run(start: Start) -> i32 {
             ShotPage::Error => {
                 app.page = Page::Failed;
                 app.error =
-                    "Could not replace C:\\Users\\example\\AppData\\Local\\Programs\\gravecord\\gravecord.exe: Access is denied. (os error 5)"
+                    "Could not replace C:\\Users\\example\\AppData\\Local\\Programs\\Cinder\\cinder.exe: Access is denied. (os error 5)"
                         .into();
             }
             _ => {}
@@ -986,7 +985,7 @@ pub fn run(start: Start) -> i32 {
         let Ok(module) = GetModuleHandleW(None) else {
             return 1;
         };
-        let class = w!("GravecordSetup");
+        let class = w!("CinderSetup");
         let icon = LoadImageW(
             Some(module.into()),
             PCWSTR(std::ptr::without_provenance(1)),

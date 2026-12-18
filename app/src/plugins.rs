@@ -110,6 +110,7 @@ pub(crate) mod message_latency;
 pub(crate) mod message_links;
 pub(crate) mod more_stickers;
 pub(crate) mod moyai;
+pub(crate) mod multi_server_vc;
 pub(crate) mod music_controls;
 pub(crate) mod music_rich_presence;
 pub(crate) mod new_plugins_manager;

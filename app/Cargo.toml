@@ -6,6 +6,10 @@ license.workspace = true
 publish.workspace = true
 repository.workspace = true
 
+[[bin]]
+name = "cinder"
+path = "src/main.rs"
+
 [features]
 # Offscreen frame capture for the parity harness. Pulls in gpui's test support, so it stays out of normal builds.
 # The call simulator (`callsim` harness steps, app/src/ui/callsim.rs) comes with it.

@@ -274,6 +274,9 @@ impl Root {
     }
 
     fn join_voice_shown(&mut self, guild: Id, channel: Id, show: bool, cx: &mut Context<Self>) {
+        if self.multi_server_vc_try_join(guild, channel, show, false, cx) {
+            return;
+        }
         if let Some(call) = &self.call {
             if call.channel == channel {
                 if !show {
@@ -620,9 +623,14 @@ impl Root {
         }
     }
 
+    pub(super) fn next_voice_generation() -> u64 {
+        VOICE_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+    }
+
     /// The account session ends while in a call: `CONNECTION_CLOSED` after `LOGOUT` destroys the RTC connection
     /// (module 495867 `w()`). No voice state is sent from here; the gateway sends its leave as it shuts down.
     pub(super) fn end_voice_for_session_end(&mut self, cx: &mut Context<Self>) {
+        self.clear_extra_calls(cx);
         self.end_voice(false, cx);
     }
 
@@ -1101,6 +1109,7 @@ impl Root {
     /// `CONNECTION_CLOSED` (the gateway's `_reset`): module 495867 destroys the RTC connection and forgets the voice
     /// server. The channel stays selected; the next READY sends the voice state again, within the rejoin cutoff.
     pub(super) fn voice_gateway_reset(&mut self, cx: &mut Context<Self>) {
+        self.clear_extra_calls(cx);
         let Some(call) = self.call.as_mut() else {
             return;
         };

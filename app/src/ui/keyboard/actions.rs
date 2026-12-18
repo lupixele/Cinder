@@ -237,6 +237,9 @@ impl Root {
                 if self.native_tabs_enabled() {
                     if !held {
                         self.new_desktop_tab(Default::default(), false, cx);
+                        if self.quick_switcher.is_none() {
+                            self.open_quick_switcher(window, cx);
+                        }
                     }
                 } else {
                     self.open_quick_switcher(window, cx);

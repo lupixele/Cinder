@@ -381,7 +381,7 @@ struct Made {
 unsafe fn make(owner: Option<HWND>, spec: &Spec, dpi: Option<u32>) -> Option<Made> {
     unsafe {
         let module = GetModuleHandleW(None).ok()?;
-        let class = w!("GravecordSetupDialog");
+        let class = w!("CinderSetupDialog");
         let mut info = WNDCLASSW::default();
         if GetClassInfoW(Some(module.into()), class, &mut info).is_err() {
             let icon = LoadImageW(

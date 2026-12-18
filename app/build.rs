@@ -14,7 +14,7 @@ fn main() {
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     std::fs::copy(
         "assets/icons/cinder.ico",
-        out.join("gravecord.ico"),
+        out.join("cinder.ico"),
     )
     .unwrap();
     // A nightly package names its stamped version; any other build is the crate's.
@@ -26,7 +26,7 @@ fn main() {
         out.join("version.rc"),
         version_info::rc(&version_info::Binary {
             description: "Cinder",
-            internal_name: "gravecord",
+            internal_name: "cinder",
             version: version.trim(),
         }),
     )
