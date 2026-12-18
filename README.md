@@ -2,7 +2,7 @@
 
 # cinder
 
-<img src="app/assets/icons/cinder.svg" alt="cinder icon" width="128" height="128">
+<img src="assets/github.svg" alt="cinder icon" width="128" height="128">
 
 **A native Windows Discord client in Rust + GPUI, featuring a native System24 layout and Cinder ember theme.**<br>
 Forked from [gravecord](https://github.com/LoreanXavier/gravecord) — no Electron, no browser engine behind the UI, and 328 Vencord and Equicord plugins built in.
