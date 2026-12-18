@@ -446,7 +446,7 @@ impl Root {
                 .rounded(px(icon_radius))
                 .overflow_hidden()
                 .child(
-                    img(crate::branding::cinder_home_icon())
+                    img(crate::branding::preview(crate::branding::IconSet::Cinder))
                         .size(px(52.))
                         .rounded(px(icon_radius)),
                 )
