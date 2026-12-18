@@ -349,32 +349,21 @@ impl Root {
             shell.home_color
         }
         .map(|packed| super::with_saturation(gpui::rgba(packed)));
-        let app_icon = layout
-            .is_none()
-            .then(|| self.rail_app_icon())
-            .flatten();
-        let cinder_flame = crate::branding::selected() == crate::branding::IconSet::Cinder
-            && app_icon.is_none()
-            && shell.home_icon == dc_themes::layout::HomeIcon::Standard;
         let (background, tile_image) =
             match layout.and_then(|_| crate::themes::home_background(super::theme())) {
                 Some(crate::themes::HomeBackground::Solid(packed)) => {
                     (super::with_saturation(gpui::rgba(packed)), None)
                 }
                 Some(crate::themes::HomeBackground::Image(image)) => (gpui::rgba(0), Some(image)),
-                None if cinder_flame => (
-                    color(if active {
-                        "--background-mod-strong"
-                    } else {
-                        "--background-mod-subtle"
-                    }),
-                    None,
-                ),
                 None => (
                     motion::rail::tile_background(row_key, selected, "--background-mod-subtle"),
                     None,
                 ),
             };
+        let app_icon = layout
+            .is_none()
+            .then(|| self.rail_app_icon())
+            .flatten();
         let glyph: AnyElement = match app_icon {
             Some(picture) => {
                 let source = RailIconSource(picture);
@@ -403,18 +392,16 @@ impl Root {
                     .text_color(tint)
                     .into_any_element()
             }
-            None if crate::branding::selected() == crate::branding::IconSet::Cinder => {
-                img(crate::branding::cinder_home_icon())
-                    .size(px(26.))
-                    .flex_none()
-                    .into_any_element()
-            }
             None => svg()
-                .path(if super::theme_layout().is_some() {
-                    "icons/home.svg"
-                } else {
-                    crate::branding::home_path()
-                })
+                .path(
+                    if crate::branding::selected() == crate::branding::IconSet::Cinder {
+                        crate::branding::home_path()
+                    } else if super::theme_layout().is_some() {
+                        "icons/home.svg"
+                    } else {
+                        crate::branding::home_path()
+                    },
+                )
                 .size(px(24.))
                 .flex_none()
                 .text_color(

@@ -22,7 +22,7 @@
 
 use super::{
     Asset, CHECK_REQUESTS, Channel, Check, Manifest, Policy, READY, Ready, Source, State, Version,
-    build_client, check_offer, configured_feed, decode_hash, final_name, install_staged, is_offer,
+    build_client, configured_feed, decode_hash, final_name, install_staged, is_offer,
     is_update, refresh, set_state, verify_file, verify_signed,
 };
 use anyhow::{Context, Result};
@@ -321,7 +321,7 @@ pub(super) fn plan_staged(
     if record.channel != channel.key() {
         return StagedPlan::Discard("it belongs to the other channel");
     }
-    if channel == Channel::Stable && record.prerelease {
+    if channel == Channel::Stable && record.prerelease && !current.is_beta() {
         return StagedPlan::Discard("the stable channel takes releases only");
     }
     if !is_offer(current, &version, channel) {
@@ -619,15 +619,16 @@ pub(super) async fn staged_superseded_with(
     let accept = |offered: &Version| {
         is_update(&staged_version, offered) && !attempted(attempt.as_ref(), current, offered)
     };
+    let allow_pre = super::accepts_prerelease(current, channel);
     let Ok(Ok(Check::Available(manifest))) = tokio::time::timeout(
         deadline,
-        check_offer(client, feed, policy, Asset::Setup, &accept),
+        super::check_offer_for(client, feed, policy, Asset::Setup, allow_pre, &accept),
     )
     .await
     else {
         return false;
     };
-    if channel == Channel::Stable && manifest.prerelease {
+    if channel == Channel::Stable && manifest.prerelease && !current.is_beta() {
         return false;
     }
     tracing::info!(

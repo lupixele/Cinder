@@ -72,6 +72,8 @@ pub(super) fn panel_label_name(id: &str) -> Option<&'static str> {
         "panel-frame-list" => "list",
         "panel-frame-activity" => "activity",
         "panel-frame-account" => "user",
+        "panel-frame-vc" => "vc",
+        "panel-frame-thread" => "thread",
         _ => return None,
     })
 }
@@ -94,6 +96,7 @@ pub(super) fn panel_label(label: &'static str) -> gpui::Stateful<gpui::Div> {
         .line_height(px(PANEL_LABEL_SIZE))
         .font_weight(FontWeight(500.))
         .text_color(super::color("--label-color"))
+        .hover(|style| style.text_color(super::color("--label-hover-color")))
         .group_hover(label, |style| {
             style.text_color(super::color("--label-hover-color"))
         })

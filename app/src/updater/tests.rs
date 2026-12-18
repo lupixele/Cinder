@@ -2404,4 +2404,108 @@ mod at_launch {
             .await
         );
     }
+
+    #[test]
+    fn beta_builds_rewrite_github_latest_and_pick_newest_non_nightly_from_releases_array() {
+        let latest = Url::parse("https://api.github.com/repos/lupixele/cinder/releases/latest").unwrap();
+        assert_eq!(
+            effective_feed(&latest, true).as_str(),
+            "https://api.github.com/repos/lupixele/cinder/releases?per_page=10"
+        );
+        assert_eq!(effective_feed(&latest, false), latest);
+        let custom = Url::parse("https://example.com/releases/latest").unwrap();
+        assert_eq!(effective_feed(&custom, true), custom);
+
+        let list_feed = effective_feed(&latest, true);
+        let asset_url = "https://github.com/lupixele/cinder/releases/download/v0.6.2-beta.2/cinder-setup.exe";
+        let array = format!(
+            "[{}]",
+            [
+                feed_json("0.6.2-beta.3", asset_url, b"draft")
+                    .replace("\"draft\":false", "\"draft\":true")
+                    .replace("\"prerelease\":false", "\"prerelease\":true"),
+                feed_json("0.6.2-nightly.202612181200", asset_url, b"nightly")
+                    .replace("\"prerelease\":false", "\"prerelease\":true"),
+                feed_json("0.6.2-beta.2", asset_url, b"beta2")
+                    .replace("\"prerelease\":false", "\"prerelease\":true"),
+                feed_json("0.6.2-beta.1", asset_url, b"beta1")
+                    .replace("\"prerelease\":false", "\"prerelease\":true"),
+            ]
+            .join(",")
+        );
+        let picked = Manifest::parse_for_list(
+            array.as_bytes(),
+            &list_feed,
+            Policy::STRICT,
+            Asset::Setup,
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(picked.version, version("0.6.2-beta.2"));
+        assert!(picked.prerelease);
+        assert!(
+            Manifest::parse_for_list(
+                array.as_bytes(),
+                &list_feed,
+                Policy::STRICT,
+                Asset::Setup,
+                false,
+            )
+            .unwrap()
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn beta_builds_accept_staged_beta_prereleases_on_stable_channel() {
+        let beta = version("0.6.2-beta.1");
+        assert!(beta.is_beta());
+        assert!(accepts_prerelease(&beta, Channel::Stable));
+        assert!(!version("0.6.2").is_beta());
+        assert!(!accepts_prerelease(&version("0.6.2"), Channel::Stable));
+        assert_eq!(
+            plan_staged(&beta, Channel::Stable, &record("0.6.2-beta.2", "stable", true), None),
+            StagedPlan::Install
+        );
+    }
+
+    #[tokio::test]
+    async fn beta_build_on_stable_channel_downloads_verified_prerelease_update() {
+        let key = test_key();
+        let dir = Scratch::new("beta-stable-update");
+        let setup = signed_setup(b"beta2 setup", "0.6.2-beta.2", &key);
+        let json = feed_json("0.6.2-beta.2", "cinder-setup.exe", &setup)
+            .replace("\"prerelease\":false", "\"prerelease\":true");
+        let server = Server::start(HashMap::from([
+            ("/update.json", Route::Body(json.into_bytes())),
+            ("/cinder-setup.exe", Route::Body(setup.clone())),
+        ]));
+        let feed = server.url("/update.json");
+        let client = client_for(&feed);
+        let verifying = key.verifying_key();
+        let source = Source {
+            client: &client,
+            feed: &feed,
+            policy: Policy::loopback_for_tests(),
+            public_key: verifying.as_bytes(),
+            dir: &dir.0,
+            kind: Asset::Setup,
+            running: None,
+        };
+        let ready = refresh(
+            &source,
+            &version("0.6.2-beta.1"),
+            Channel::Stable,
+            None,
+            &|_| false,
+            &|_| {},
+            &|_, _| {},
+        )
+        .await
+        .unwrap()
+        .expect("beta update offered and verified");
+        assert_eq!(ready.manifest.version, version("0.6.2-beta.2"));
+        assert_eq!(std::fs::read(&ready.path).unwrap(), setup);
+    }
 }

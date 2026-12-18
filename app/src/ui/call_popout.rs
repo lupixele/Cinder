@@ -569,7 +569,7 @@ impl Root {
         let panel = if chat {
             self.popout_chat_body(guild, channel, chat_width, cx)
                 .map(|(rows, composer)| {
-                    self.voice_chat_shell(guild, channel, chat_width, rows, composer, false, cx)
+                    self.voice_chat_shell(guild, channel, chat_width, rows, composer, false, None, cx)
                 })
         } else {
             None

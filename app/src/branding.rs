@@ -44,22 +44,6 @@ pub fn home_path() -> &'static str {
         IconSet::Cinder => "branding/cinder/rail_home.svg",
     }
 }
-pub fn settings_icon_path() -> &'static str {
-    match selected() {
-        IconSet::Cinder => "branding/cinder/mark.svg",
-        _ => home_path(),
-    }
-}
-pub fn cinder_home_icon() -> Arc<Image> {
-    static ICON: std::sync::OnceLock<Arc<Image>> = std::sync::OnceLock::new();
-    ICON.get_or_init(|| {
-        Arc::new(Image::from_bytes(
-            ImageFormat::Svg,
-            include_bytes!("../assets/branding/cinder/rail_home.svg").to_vec(),
-        ))
-    })
-    .clone()
-}
 pub fn preview(set: IconSet) -> Arc<Image> {
     match set {
         IconSet::Gravecord => Arc::new(Image::from_bytes(

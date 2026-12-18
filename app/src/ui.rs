@@ -1136,8 +1136,10 @@ fn theme_panel_border(id: &'static str, layout: dc_themes::ThemeLayout) -> Optio
         let edge = theme_interactions::border(edge, layout.shell, label);
         if let Some(caption) = system24::panel_label_for(id) {
             div()
+                .id(SharedString::from(format!("{id}-overlay")))
                 .absolute()
                 .inset_0()
+                .when_some(label, |d, label| d.group(label))
                 .child(edge)
                 .child(caption)
                 .into_any_element()
@@ -20027,6 +20029,7 @@ impl Render for Root {
                 ),
                 (
                     crate::plugins::revision(),
+                    crate::branding::selected() as u8,
                     self.ui_density() as u8,
                     self.rail_width().to_bits(),
                     self.member_list_width().to_bits(),
@@ -21560,6 +21563,7 @@ impl Render for Root {
                     };
                     let mut chat_page = false;
                     let mut friends_page = false;
+                    let mut vc_page = false;
                     let content =
                         if self.discover_active() {
                             self.discover_page(window, cx)
@@ -21596,8 +21600,10 @@ impl Render for Root {
                             // Module 140354 in place of the channel, header included (`gk` of 596339).
                             self.onboarding_blocked_page(cx)
                         } else if self.voice_view_open() {
+                            vc_page = true;
                             self.voice_view(window, cx)
                         } else if self.stage_view_open() {
+                            vc_page = true;
                             self.stage_view(cx)
                         } else if self.guild_guide_open && self.guild.is_some() {
                             self.guild_guide_view(cx)
@@ -22097,7 +22103,7 @@ impl Render for Root {
                     // around the panels (a channel's header, messages and member list are panels of their own).
                     let row = match layout {
                         Some(layout) => {
-                            let content = if chat_page || friends_page {
+                            let content = if chat_page || friends_page || vc_page {
                                 content
                             } else {
                                 theme_panel("panel-frame-page", layout, content)

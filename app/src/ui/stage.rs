@@ -397,10 +397,12 @@ impl Root {
                 }
             }
         };
+        let layout = super::theme_layout();
         let chat = self.vv.chat_open.contains(&channel.id);
         let (chat_room, chat_width) =
             super::voice_view::voice_chat_layout(self.call_column_width(0.), chat);
-        let mut container = div()
+        let docked_layout = layout.filter(|_| chat && chat_room > 0.);
+        let stage_inner = div()
             .relative()
             .flex_1()
             .min_w(px(0.))
@@ -412,12 +414,36 @@ impl Root {
                     .top_0()
                     .left_0()
                     .bottom_0()
-                    .right(px(chat_room))
+                    .right(px(if docked_layout.is_some() { 0. } else { chat_room }))
                     .flex()
                     .child(stage_body),
             );
+        if let Some(layout) = layout {
+            let mut stage_panel = super::theme_panel("panel-frame-vc", layout, stage_inner)
+                .flex_1()
+                .min_w(px(0.))
+                .h_full()
+                .flex()
+                .flex_col();
+            if chat && chat_room == 0. && let Some(guild) = self.guild {
+                stage_panel = stage_panel.child(self.voice_chat_panel(guild, channel.id, chat_width, None, cx));
+            }
+            if let Some(docked) = docked_layout && let Some(guild) = self.guild {
+                return div()
+                    .flex()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .h_full()
+                    .child(stage_panel)
+                    .child(div().flex_none().w(px(docked.gap)).h_full())
+                    .child(self.voice_chat_panel(guild, channel.id, chat_width, Some(docked), cx))
+                    .into_any_element();
+            }
+            return stage_panel.into_any_element();
+        }
+        let mut container = stage_inner;
         if chat && let Some(guild) = self.guild {
-            container = container.child(self.voice_chat_panel(guild, channel.id, chat_width, cx));
+            container = container.child(self.voice_chat_panel(guild, channel.id, chat_width, None, cx));
         }
         container.into_any_element()
     }

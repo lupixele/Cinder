@@ -171,6 +171,11 @@ impl Version {
         self.pre.first().is_some_and(|part| part == "nightly")
     }
 
+    /// A non-nightly pre-release build (e.g. `0.6.2-beta.2`).
+    pub fn is_beta(&self) -> bool {
+        !self.pre.is_empty() && !self.is_nightly()
+    }
+
     /// The `major.minor.patch` core without any pre-release suffix.
     pub fn core_string(&self) -> String {
         format!("{}.{}.{}", self.core[0], self.core[1], self.core[2])
@@ -412,6 +417,45 @@ impl Manifest {
     pub fn parse_for(bytes: &[u8], feed: &Url, policy: Policy, kind: Asset) -> Result<Self> {
         let raw: serde_json::Value =
             serde_json::from_slice(bytes).context("the release answer is not valid")?;
+        Self::parse_value(&raw, feed, policy, kind)
+    }
+
+    fn parse_for_list(
+        bytes: &[u8],
+        feed: &Url,
+        policy: Policy,
+        kind: Asset,
+        accept_prerelease: bool,
+    ) -> Result<Option<Self>> {
+        let raw: serde_json::Value =
+            serde_json::from_slice(bytes).context("the release answer is not valid")?;
+        let Some(items) = raw.as_array() else {
+            return Self::parse_value(&raw, feed, policy, kind).map(Some);
+        };
+        let mut best: Option<Self> = None;
+        for item in items {
+            let Ok(manifest) = Self::parse_value(item, feed, policy, kind) else {
+                continue;
+            };
+            if manifest.version.is_nightly() || (manifest.prerelease && !accept_prerelease) {
+                continue;
+            }
+            if best
+                .as_ref()
+                .is_none_or(|prev| manifest.version > prev.version)
+            {
+                best = Some(manifest);
+            }
+        }
+        Ok(best)
+    }
+
+    fn parse_value(
+        raw: &serde_json::Value,
+        feed: &Url,
+        policy: Policy,
+        kind: Asset,
+    ) -> Result<Self> {
         if !raw.is_object() {
             bail!("the release answer is not an object");
         }
@@ -519,6 +563,26 @@ pub enum Check {
     Available(Box<Manifest>),
 }
 
+/// Whether `current` on `channel` accepts GitHub `prerelease` tags (nightly builds always do; beta builds on
+/// `Stable` follow beta and stable releases rather than skipping `prerelease` releases).
+pub(super) fn accepts_prerelease(current: &Version, channel: Channel) -> bool {
+    channel == Channel::Nightly || current.is_beta()
+}
+
+/// GitHub's `/releases/latest` skips pre-releases, so beta builds rewrite it to `/releases?per_page=10`.
+fn effective_feed(feed: &Url, accept_prerelease: bool) -> Url {
+    if accept_prerelease
+        && feed.host_str().is_some_and(|h| h.eq_ignore_ascii_case("api.github.com"))
+        && let Some(prefix) = feed.path().strip_suffix("/releases/latest")
+    {
+        let mut list = feed.clone();
+        list.set_path(&format!("{prefix}/releases"));
+        list.set_query(Some("per_page=10"));
+        return list;
+    }
+    feed.clone()
+}
+
 /// Whether the feed's version is an update for `current`. An equal or older one (a downgrade) is refused.
 pub fn is_update(current: &Version, offered: &Version) -> bool {
     offered > current
@@ -587,19 +651,21 @@ pub async fn check(
 }
 
 /// Fetches and parses the feed's release manifest. 404 and 410 return `Ok(None)`.
-async fn fetch_release(
+async fn fetch_release_for(
     client: &reqwest::Client,
     feed: &Url,
     policy: Policy,
     kind: Asset,
+    accept_prerelease: bool,
 ) -> Result<Option<Manifest>> {
+    let feed = effective_feed(feed, accept_prerelease);
     // GitHub answers an unchanged release with 304, which does not count against the 60 requests an hour an address
     // may make without signing in.
     let cached = LAST_FEED
         .lock()
         .ok()
         .and_then(|last| last.clone())
-        .filter(|(url, _, _)| url == feed);
+        .filter(|(url, _, _)| url == &feed);
     let mut request = client
         .get(feed.clone())
         .header("Accept", "application/vnd.github+json")
@@ -631,10 +697,11 @@ async fn fetch_release(
         }
         body
     };
-    Ok(Some(Manifest::parse_for(&body, feed, policy, kind)?))
+    Manifest::parse_for_list(&body, &feed, policy, kind, accept_prerelease)
 }
 
 /// [`check`] with the channel's own rule for what counts as an offer ([`is_offer`]).
+#[cfg_attr(not(test), allow(dead_code))]
 pub async fn check_offer(
     client: &reqwest::Client,
     feed: &Url,
@@ -642,7 +709,19 @@ pub async fn check_offer(
     kind: Asset,
     accept: &(dyn Fn(&Version) -> bool + Sync),
 ) -> Result<Check> {
-    let Some(manifest) = fetch_release(client, feed, policy, kind).await? else {
+    check_offer_for(client, feed, policy, kind, false, accept).await
+}
+
+pub(super) async fn check_offer_for(
+    client: &reqwest::Client,
+    feed: &Url,
+    policy: Policy,
+    kind: Asset,
+    accept_prerelease: bool,
+    accept: &(dyn Fn(&Version) -> bool + Sync),
+) -> Result<Check> {
+    let Some(manifest) = fetch_release_for(client, feed, policy, kind, accept_prerelease).await?
+    else {
         return Ok(Check::NoUpdate);
     };
     Ok(if accept(&manifest.version) {
@@ -1759,9 +1838,10 @@ async fn refresh_with_notes(
     let accept = |offered: &Version| {
         offer_rule(current, channel, staged_version, offered) && !(hooks.refuse)(offered)
     };
-    let manifest = fetch_release(source.client, source.feed, source.policy, source.kind).await?;
-    // The stable channel takes releases only, whatever the address answers.
-    let manifest = manifest.filter(|m| !(channel == Channel::Stable && m.prerelease));
+    let allow_pre = accepts_prerelease(current, channel);
+    let manifest = fetch_release_for(source.client, source.feed, source.policy, source.kind, allow_pre).await?;
+    // Full stable builds take non-prereleases only; beta builds also accept non-nightly beta pre-releases.
+    let manifest = manifest.filter(|m| allow_pre || !(channel == Channel::Stable && m.prerelease));
     if let Some(manifest) = &manifest {
         (hooks.on_release)(manifest);
     }
