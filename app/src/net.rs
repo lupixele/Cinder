@@ -6992,50 +6992,75 @@ async fn translate_plus(
             .push((url, value.clone()));
         Some(value)
     };
-    // `google`: an empty text stays empty, a failure is the original's notice.
+    // `google`: an empty text stays empty; fall back to `dict-chrome-ex` if `gtx` fails (e.g. 429).
     let google = |text: String| async move {
         if text.is_empty() {
             return (String::new(), String::new());
         }
-        match client.fetch_public(&tp::google_url(target, &text)).await {
-            Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-                Ok(body) => tp::google_answer(&body),
-                Err(_) => ("en".to_owned(), tp::FAILED.to_owned()),
-            },
-            Err(_) => ("en".to_owned(), tp::FAILED.to_owned()),
+        if let Ok(bytes) = client.fetch_public(&tp::google_url(target, &text)).await
+            && let Ok(body) = serde_json::from_slice::<Value>(&bytes)
+        {
+            let (src, out) = tp::google_answer(&body);
+            if !out.is_empty() {
+                return (src, out);
+            }
         }
+        let fallback_url = crate::plugins::translate_ext::google_chrome_ex_url("auto", target, &text);
+        if let Ok(bytes) = client.fetch_public(&fallback_url).await
+            && let Ok(body) = serde_json::from_slice::<Value>(&bytes)
+            && let Some((src, out)) =
+                crate::plugins::translate_ext::parse_google_chrome_ex_answer(&body, "en")
+        {
+            return (src, out);
+        }
+        ("en".to_owned(), tp::FAILED.to_owned())
     };
     let (src, out) = match tp::route(&text, toki, sitelen, shavian) {
         Route::Toki { sitelen } => {
-            let text = if sitelen {
-                tp::translate_sitelen(&text, &dictionary(tp::SITELEN_URL).await?)
+            let sitelen_text = if sitelen {
+                match dictionary(tp::SITELEN_URL).await {
+                    Some(dict) => tp::translate_sitelen(&text, &dict),
+                    None => text.clone(),
+                }
             } else {
-                text
+                text.clone()
             };
-            let bytes = client
+            let english = match client
                 .post_public_json(
                     tp::TOKI_URL,
-                    &json!({"text": text, "src": "tl", "target": "en"}),
+                    &json!({"text": sitelen_text, "src": "tl", "target": "en"}),
                 )
                 .await
-                .ok()?;
-            let answer: Value = serde_json::from_slice(&bytes).ok()?;
-            let english = answer["translation"][0].as_str()?.to_owned();
-            let out = if target == "en" {
-                english
-            } else {
-                google(english).await.1
+            {
+                Ok(bytes) => serde_json::from_slice::<Value>(&bytes)
+                    .ok()
+                    .and_then(|answer| answer["translation"][0].as_str().map(str::to_owned)),
+                Err(_) => None,
             };
-            ("tp".to_owned(), out)
+            match english {
+                Some(english) => {
+                    let out = if target == "en" {
+                        english
+                    } else {
+                        google(english).await.1
+                    };
+                    ("tp".to_owned(), out)
+                }
+                None => google(text).await,
+            }
         }
         Route::Shavian => {
-            let english = tp::translate_shavian(&text, &dictionary(tp::SHAVIAN_URL).await?);
-            let out = if target == "en" {
-                english
+            if let Some(dict) = dictionary(tp::SHAVIAN_URL).await {
+                let english = tp::translate_shavian(&text, &dict);
+                let out = if target == "en" {
+                    english
+                } else {
+                    google(english).await.1
+                };
+                ("sh".to_owned(), out)
             } else {
-                google(english).await.1
-            };
-            ("sh".to_owned(), out)
+                google(text).await
+            }
         }
         Route::Google => google(text).await,
     };
@@ -7171,17 +7196,28 @@ async fn translate_ext(
     text: &str,
 ) -> Option<Value> {
     use crate::plugins::translate_ext::{
-        self as te, TranslateService, deepl_request, google_translate_url, kagi_request,
-        parse_deepl_answer, parse_google_gtx_answer, parse_kagi_answer,
+        self as te, TranslateService, deepl_request, google_chrome_ex_url, google_translate_url,
+        kagi_request, parse_deepl_answer, parse_google_chrome_ex_answer, parse_google_gtx_answer,
+        parse_kagi_answer,
     };
     let google = |src: String, tgt: String, msg: String| async move {
-        let bytes = client
+        if let Ok(bytes) = client
             .fetch_public(&google_translate_url(&src, &tgt, &msg))
             .await
-            .ok()?;
-        let body: Value = serde_json::from_slice(&bytes).ok()?;
-        let (detected, out, confidence) = parse_google_gtx_answer(&body)?;
-        Some(json!({"ok": true, "src": detected, "text": out, "confidence": confidence}))
+            && let Ok(body) = serde_json::from_slice::<Value>(&bytes)
+            && let Some((detected, out, confidence)) = parse_google_gtx_answer(&body)
+        {
+            return Some(json!({"ok": true, "src": detected, "text": out, "confidence": confidence}));
+        }
+        if let Ok(bytes) = client
+            .fetch_public(&google_chrome_ex_url(&src, &tgt, &msg))
+            .await
+            && let Ok(body) = serde_json::from_slice::<Value>(&bytes)
+            && let Some((detected, out)) = parse_google_chrome_ex_answer(&body, &src)
+        {
+            return Some(json!({"ok": true, "src": detected, "text": out, "confidence": 1.0}));
+        }
+        Some(json!({"ok": false, "status": 0, "error": "Google Translate request failed"}))
     };
     match service {
         TranslateService::Google => {

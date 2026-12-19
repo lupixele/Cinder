@@ -1,5 +1,6 @@
-<svg width="343" height="343" viewBox="-11 0 343 343" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g id="Flame">
+<svg width="320" height="320" viewBox="0 0 320 320" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path id="Black tile" d="M250 0H70C31.3401 0 0 31.3401 0 70V250C0 288.66 31.3401 320 70 320H250C288.66 320 320 288.66 320 250V70C320 31.3401 288.66 0 250 0Z" fill="black"/>
+<g id="Flame" transform="translate(49.57 42) scale(0.688047)">
 <path id="Silhouette" d="M229 0L200 91L207 138L223 173L253 141L269 98L304 162L321 224L309 273L275 308L166 343L65 315L21 285L0 237L6 186L45 111L51 168L75 196L89 125L134 61L229 0Z" fill="#FF611A"/>
 <path id="Lit ember facet" d="M229 0L162 100L129 184L75 249V196L89 125L134 61L229 0Z" fill="#FF994C"/>
 <path id="Left shadow" d="M45 111L25 202L48 254L93 296L166 343L65 315L21 285L0 237L6 186L45 111Z" fill="#CC3F12"/>

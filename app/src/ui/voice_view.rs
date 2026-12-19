@@ -253,6 +253,24 @@ pub(super) fn voice_chat_layout(container_width: f32, chat_open: bool) -> (f32, 
     }
 }
 
+/// Inner stage dimensions `(stage_w, stage_h, chat_room, chat_width)` and whether chat docks beside the
+/// stage for fullscreen calls, accounting for outer and inter-panel gaps under a floating-panel layout.
+pub(super) fn fullscreen_panel_metrics(
+    width: f32,
+    height: f32,
+    chat: bool,
+    layout: Option<dc_themes::ThemeLayout>,
+) -> (f32, f32, f32, f32, bool) {
+    let pad = layout.map_or(0., |l| l.gap);
+    let inner_w = (width - 2. * pad).max(1.);
+    let inner_h = (height - 2. * pad).max(1.);
+    let (chat_room, chat_width) = voice_chat_layout(inner_w, chat);
+    let docked = layout.is_some() && chat && chat_room > 0.;
+    let gap_x = if docked { pad } else { 0. };
+    let stage_w = (inner_w - chat_room - gap_x).max(1.);
+    (stage_w, inner_h, chat_room, chat_width, docked)
+}
+
 /// The four checkboxes of the More Options menu; all on until the person changes them.
 pub(super) fn call_setting(key: &str) -> bool {
     storage::get(key)
@@ -1934,8 +1952,10 @@ impl Root {
     /// Where the call view's top left corner is in the window: beside the sidebar under the title bar, or the
     /// window's own corner in Full Screen. The menus are placed against it.
     pub(super) fn call_origin(&self) -> (f32, f32) {
-        if self.vv.fullscreen || self.vv.popout_render {
+        if self.vv.popout_render {
             (0., 0.)
+        } else if self.vv.fullscreen {
+            super::theme_layout().map_or((0., 0.), |l| (l.gap, l.gap))
         } else if let Some(layout) = super::theme_layout() {
             let title_h = if super::plugin_hooks::collapsible_ui::title_bar_collapsed() {
                 0.
@@ -2022,12 +2042,14 @@ impl Root {
             return None;
         }
         self.watch_call_idle(cx);
+        let layout = super::theme_layout();
         let chat = guild != 0 && self.vv.chat_open.contains(&channel);
-        let (chat_room, chat_width) = voice_chat_layout(width, chat);
-        let stage_width = (width - chat_room).max(1.);
+        let (stage_width, stage_height, chat_room, chat_width, docked) =
+            fullscreen_panel_metrics(width, height, chat, layout);
+        let docked_layout = layout.filter(|_| docked);
         let body = self
             .stage_fullscreen_body(guild, channel, stage_width, cx)
-            .unwrap_or_else(|| self.call_view(guild, channel, stage_width, height, cx));
+            .unwrap_or_else(|| self.call_view(guild, channel, stage_width, stage_height, cx));
         let mut layer = div()
             .id("call-fullscreen")
             .occlude()
@@ -2042,11 +2064,44 @@ impl Root {
                     this.voice_view_left(cx);
                 }
             }))
-            .bg(mid("--background-base-lowest"))
+            .bg(layout.map_or_else(
+                || mid("--background-base-lowest"),
+                |_| super::color("--background-base-low"),
+            ))
             .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| {
                 this.voice_view_moved(cx);
-            }))
-            .child(
+            }));
+        if let Some(layout) = layout {
+            let stage = div()
+                .relative()
+                .flex_1()
+                .min_w(px(0.))
+                .h_full()
+                .overflow_hidden()
+                .bg(mid("--background-base-lowest"))
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .bottom_0()
+                        .right(px(if docked_layout.is_some() { 0. } else { chat_room }))
+                        .child(body),
+                );
+            let panels = self.themed_voice_panels(
+                guild,
+                channel,
+                chat,
+                chat_room,
+                chat_width,
+                docked_layout,
+                layout,
+                stage,
+                cx,
+            );
+            layer = layer.flex().flex_col().p(px(layout.gap)).child(panels);
+        } else {
+            layer = layer.child(
                 div()
                     .absolute()
                     .top_0()
@@ -2055,12 +2110,50 @@ impl Root {
                     .right(px(chat_room))
                     .child(body),
             );
-        if chat {
-            layer = layer.child(self.voice_chat_panel(guild, channel, chat_width, None, cx));
+            if chat {
+                layer = layer.child(self.voice_chat_panel(guild, channel, chat_width, None, cx));
+            }
         }
         // Under every dialog and popout (priority 1 and up): they open over the call in Full Screen too. Deferred at all
         // only to paint over the window's own content.
         Some(gpui::deferred(layer).with_priority(0).into_any_element())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn themed_voice_panels(
+        &self,
+        guild: Id,
+        channel: Id,
+        chat: bool,
+        chat_room: f32,
+        chat_width: f32,
+        docked_layout: Option<dc_themes::ThemeLayout>,
+        layout: dc_themes::ThemeLayout,
+        stage: impl gpui::IntoElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut vc_panel = super::theme_panel("panel-frame-vc", layout, stage)
+            .flex_1()
+            .min_w(px(0.))
+            .h_full()
+            .flex()
+            .flex_col();
+        if chat && chat_room == 0. {
+            vc_panel = vc_panel.child(self.voice_chat_panel(guild, channel, chat_width, None, cx));
+        }
+        if let Some(docked) = docked_layout {
+            return div()
+                .flex()
+                .flex_1()
+                .min_w(px(0.))
+                .w_full()
+                .h_full()
+                .child(vc_panel)
+                .child(div().flex_none().w(px(docked.gap)).h_full())
+                .child(self.voice_chat_panel(guild, channel, chat_width, Some(docked), cx))
+                .into_any_element();
+        }
+        vc_panel.into_any_element()
     }
 
     /// The main area for a voice channel: the call while in it, else the disconnected state.
@@ -2126,27 +2219,17 @@ impl Root {
                     .child(body),
             );
         if let Some(layout) = layout {
-            let mut vc_panel = super::theme_panel("panel-frame-vc", layout, stage)
-                .flex_1()
-                .min_w(px(0.))
-                .h_full()
-                .flex()
-                .flex_col();
-            if chat && chat_room == 0. {
-                vc_panel = vc_panel.child(self.voice_chat_panel(guild, channel, chat_width, None, cx));
-            }
-            if let Some(docked) = docked_layout {
-                return div()
-                    .flex()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .h_full()
-                    .child(vc_panel)
-                    .child(div().flex_none().w(px(docked.gap)).h_full())
-                    .child(self.voice_chat_panel(guild, channel, chat_width, Some(docked), cx))
-                    .into_any_element();
-            }
-            return vc_panel.into_any_element();
+            return self.themed_voice_panels(
+                guild,
+                channel,
+                chat,
+                chat_room,
+                chat_width,
+                docked_layout,
+                layout,
+                stage,
+                cx,
+            );
         }
         let mut view = stage;
         if chat {
@@ -5930,6 +6013,11 @@ impl Root {
                 .child(composer)
                 .into_any_element();
         }
+        let themed_floating = if docked_layout.is_none() && !self.vv.popout_render {
+            super::theme_layout()
+        } else {
+            None
+        };
         div()
             .absolute()
             .top_0()
@@ -5939,26 +6027,42 @@ impl Root {
             .flex()
             .flex_col()
             .occlude()
-            .rounded_tl(px(12.))
-            .border_l_1()
-            .border_t_1()
-            .border_color(color("--background-mod-subtle"))
-            .bg(color("--background-base-lower"))
+            .when_some(themed_floating, |this, layout| {
+                this.rounded(px(layout.radius))
+                    .border(px(layout.border_width))
+                    .border_color(
+                        layout
+                            .border_color
+                            .map(gpui::rgba)
+                            .unwrap_or_else(|| color("--border-subtle")),
+                    )
+                    .bg(super::theme_panel_fill(layout))
+            })
+            .when(themed_floating.is_none(), |this| {
+                this.rounded_tl(px(12.))
+                    .border_l_1()
+                    .border_t_1()
+                    .border_color(color("--background-mod-subtle"))
+                    .bg(color("--background-base-lower"))
+            })
             .child(header)
             .child(div().flex_1().min_h(px(0.)).relative().child(rows))
             .child(composer)
             .into_any_element()
     }
 
+    fn active_voice_chat_container_width(&self) -> f32 {
+        if self.vv.fullscreen && self.call.is_some() {
+            self.viewport.0 - super::theme_layout().map_or(0., |l| 2. * l.gap)
+        } else {
+            self.call_column_width(0.)
+        }
+    }
+
     /// The first row of a voice channel's chat: "Welcome to General!".
     /// Width of the docked voice/stage chat panel for the current layout (fullscreen or windowed).
     pub(super) fn active_voice_chat_width(&self) -> f32 {
-        let container_width = if self.vv.fullscreen && self.call.is_some() {
-            self.viewport.0
-        } else {
-            self.call_column_width(0.)
-        };
-        voice_chat_layout(container_width, true).1
+        voice_chat_layout(self.active_voice_chat_container_width(), true).1
     }
 
     /// Whether the call view or Stage view currently shows the docked chat (including fullscreen).
@@ -5980,6 +6084,12 @@ impl Root {
                 .channel
                 .is_some_and(|ch| self.vv.chat_open.contains(&ch));
         in_voice || in_stage
+    }
+
+    /// Whether the active voice/Stage chat sits docked beside the stage (rather than floating over it).
+    pub(super) fn voice_chat_panel_docked(&self) -> bool {
+        self.voice_chat_docked()
+            && voice_chat_layout(self.active_voice_chat_container_width(), true).0 > 0.
     }
 
     pub(super) fn voice_welcome(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -6898,5 +7008,26 @@ mod tests {
         let layout = super::grid_layout(2, 738. - room, 640.);
         assert!(layout.tile_width >= 300.);
         assert_eq!(super::voice_chat_layout(380., true), (0., 380.));
+    }
+
+    #[test]
+    fn fullscreen_panel_metrics_account_for_theme_gaps() {
+        let layout = Some(crate::ui::system24::layout());
+        assert_eq!(
+            super::fullscreen_panel_metrics(1920., 1080., false, layout),
+            (1896., 1056., 0., 0., false)
+        );
+        assert_eq!(
+            super::fullscreen_panel_metrics(1920., 1080., true, layout),
+            (1434., 1056., 450., 450., true)
+        );
+        assert_eq!(
+            super::fullscreen_panel_metrics(900., 800., true, layout),
+            (876., 776., 0., 450., false)
+        );
+        assert_eq!(
+            super::fullscreen_panel_metrics(1920., 1080., true, None),
+            (1470., 1080., 450., 450., false)
+        );
     }
 }

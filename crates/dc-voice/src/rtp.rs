@@ -827,6 +827,69 @@ pub(crate) fn is_keepalive(packet: &[u8]) -> bool {
     packet.len() == 8 && packet[..4] == [0x13, 0x37, 0xca, 0xfe]
 }
 
+/// Sequence counter carried in an echoed [`keepalive`], if `packet` matches its framing.
+pub(crate) fn keepalive_sequence(packet: &[u8]) -> Option<u32> {
+    is_keepalive(packet).then(|| u32::from_le_bytes([packet[4], packet[5], packet[6], packet[7]]))
+}
+
+/// Tracks UDP keepalive probes, RTCP RTT fallback, and spike-resistant RTT smoothing so voice ping
+/// reflects steady UDP path latency rather than isolated TCP/WebSocket or OS-scheduling spikes.
+#[derive(Default)]
+pub(crate) struct PingTracker {
+    probes: std::collections::VecDeque<(u32, tokio::time::Instant)>,
+    recent_ms: std::collections::VecDeque<f64>,
+    smoothed_ms: Option<f64>,
+    last_udp_rtt_at: Option<tokio::time::Instant>,
+}
+
+impl PingTracker {
+    pub(crate) fn record_probe(&mut self, seq: u32, now: tokio::time::Instant) {
+        self.probes.push_back((seq, now));
+        while self.probes.len() > 8 {
+            self.probes.pop_front();
+        }
+    }
+
+    pub(crate) fn acknowledge_probe(&mut self, seq: u32, now: tokio::time::Instant) -> Option<f64> {
+        let pos = self.probes.iter().position(|(s, _)| *s == seq)?;
+        let (_, sent_at) = self.probes.remove(pos)?;
+        let ms = now.saturating_duration_since(sent_at).as_secs_f64() * 1000.0;
+        Some(self.record_udp_sample(ms, now))
+    }
+
+    pub(crate) fn record_udp_sample(&mut self, ms: f64, now: tokio::time::Instant) -> f64 {
+        self.last_udp_rtt_at = Some(now);
+        self.smooth(ms)
+    }
+
+    pub(crate) fn has_fresh_udp(
+        &self,
+        now: tokio::time::Instant,
+        max_age: std::time::Duration,
+    ) -> bool {
+        self.last_udp_rtt_at
+            .is_some_and(|at| now.saturating_duration_since(at) <= max_age)
+    }
+
+    pub(crate) fn smooth(&mut self, raw_ms: f64) -> f64 {
+        let sample = raw_ms.clamp(0.0, 60_000.0);
+        self.recent_ms.push_back(sample);
+        while self.recent_ms.len() > 5 {
+            self.recent_ms.pop_front();
+        }
+        let mut sorted: Vec<f64> = self.recent_ms.iter().copied().collect();
+        sorted.sort_by(f64::total_cmp);
+        let median = sorted[sorted.len() / 2];
+        let alpha = if self.recent_ms.len() < 3 { 0.5 } else { 0.3 };
+        let next = match self.smoothed_ms {
+            Some(prev) => prev * (1.0 - alpha) + median * alpha,
+            None => sample,
+        };
+        self.smoothed_ms = Some(next);
+        next
+    }
+}
+
 /// Voice servers advertise public addresses; anything else would point media at the LAN.
 pub(crate) fn public_ip(ip: IpAddr) -> bool {
     // The call simulator listens on loopback, and only there.
@@ -918,8 +981,27 @@ mod tests {
     fn keepalive_counter_is_little_endian() {
         assert_eq!(keepalive(0x0102_0304), [0x13, 0x37, 0xca, 0xfe, 4, 3, 2, 1]);
         assert!(is_keepalive(&keepalive(7)));
+        assert_eq!(keepalive_sequence(&keepalive(0x0102_0304)), Some(0x0102_0304));
+        assert_eq!(keepalive_sequence(&keepalive(7)[..7]), None);
         assert!(!is_keepalive(&keepalive(7)[..7]));
         assert!(!is_keepalive(&[0x80, 0xc8, 0, 1, 0, 0, 0, 0]));
+    }
+
+    #[test]
+    fn ping_tracker_damps_isolated_spikes_and_measures_udp_probes() {
+        let mut tracker = PingTracker::default();
+        let t0 = tokio::time::Instant::now();
+        tracker.record_probe(1, t0);
+        let s1 = tracker
+            .acknowledge_probe(1, t0 + std::time::Duration::from_millis(40))
+            .unwrap();
+        assert!((s1 - 40.0).abs() < 0.1);
+        assert!(tracker.has_fresh_udp(t0 + std::time::Duration::from_secs(1), std::time::Duration::from_secs(5)));
+
+        let s2 = tracker.record_udp_sample(42.0, t0 + std::time::Duration::from_secs(5));
+        let s3 = tracker.record_udp_sample(240.0, t0 + std::time::Duration::from_secs(10));
+        // An isolated 240 ms spike must not swing the smoothed ping anywhere near 240 ms.
+        assert!(s3 < 55.0 && s2 < 45.0, "s2={s2}, s3={s3}");
     }
 
     #[test]

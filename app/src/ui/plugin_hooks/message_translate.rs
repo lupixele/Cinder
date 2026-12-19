@@ -136,7 +136,7 @@ impl Root {
         let cfg = plugins::with(read_in);
         let original = CACHE.with(|c| c.borrow_mut().in_flight.remove(&id));
         if let (Some(cfg), Some(orig), Some(true), Some(text)) =
-            (cfg, original, body["ok"].as_bool(), body["text"].as_str())
+            (cfg, original.clone(), body["ok"].as_bool(), body["text"].as_str())
         {
             let src = body["src"].as_str().unwrap_or("en").to_owned();
             let conf = body["confidence"].as_f64().unwrap_or(1.0);
@@ -160,6 +160,11 @@ impl Root {
                     c.borrow_mut().failed.insert(id, orig);
                 });
             }
+            cx.notify();
+        } else if let Some(orig) = original {
+            CACHE.with(|c| {
+                c.borrow_mut().failed.insert(id, orig);
+            });
             cx.notify();
         }
         true

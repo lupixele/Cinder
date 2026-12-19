@@ -1093,6 +1093,7 @@ pub(crate) async fn run(
     let mut ssrc = 0u32;
     let mut media_session_id: Option<String> = None;
     let mut ping_ms: Option<u64> = None;
+    let mut ping_tracker = rtp::PingTracker::default();
     let mut loss_tracker = crate::outbound_loss::OutboundLossTracker::default();
     let mut inbound_loss_at = Instant::now() + Duration::from_secs(1);
     let mut inbound_loss = None;
@@ -1428,7 +1429,9 @@ pub(crate) async fn run(
                 }
                 if !discovering && now >= next_udp_ping && let Some(socket) = &udp {
                     udp_ping_sequence = udp_ping_sequence.wrapping_add(1);
-                    udp_failures.send_best_effort(socket, &rtp::keepalive(udp_ping_sequence));
+                    if udp_failures.send_best_effort(socket, &rtp::keepalive(udp_ping_sequence)) {
+                        ping_tracker.record_probe(udp_ping_sequence, Instant::now());
+                    }
                     next_udp_ping = now + UDP_KEEPALIVE;
                 }
                 if transport.is_some() && !discovering && udp.is_some() && now.duration_since(last_inbound_at) >= UDP_RECONNECT_INTERVAL {
@@ -2276,6 +2279,13 @@ pub(crate) async fn run(
                 if tally[0] <= 2 {
                     debug!(length, first = packet[0], second = packet[1], "voice packet received");
                 }
+                if let Some(seq) = rtp::keepalive_sequence(&packet[..length]) {
+                    if let Some(ms) = ping_tracker.acknowledge_probe(seq, Instant::now()) {
+                        ping_ms = Some(ms.round() as u64);
+                        emit(&events, Event::Ping { ms });
+                    }
+                    continue;
+                }
                 let Some(crypto) = &transport else { continue };
                 if rtp::is_rtcp(&packet[..length]) {
                     let now = Instant::now();
@@ -2320,8 +2330,21 @@ pub(crate) async fn run(
                                 }
                             }
                         }
-                        if saw_rr && let Some(update) = loss_tracker.poll_emit(now, true) {
-                            emit(&events, Event::OutboundLoss { percent: update.percent });
+                        if saw_rr {
+                            if !ping_tracker.has_fresh_udp(now, UDP_KEEPALIVE + Duration::from_secs(2))
+                                && let Some(rtt) = loss_tracker.receiver_rtt(ssrc, now).or_else(|| {
+                                    (video_ssrc != 0)
+                                        .then(|| loss_tracker.receiver_rtt(video_ssrc, now))
+                                        .flatten()
+                                })
+                            {
+                                let ms = ping_tracker.record_udp_sample(rtt.as_secs_f64() * 1000.0, now);
+                                ping_ms = Some(ms.round() as u64);
+                                emit(&events, Event::Ping { ms });
+                            }
+                            if let Some(update) = loss_tracker.poll_emit(now, true) {
+                                emit(&events, Event::OutboundLoss { percent: update.percent });
+                            }
                         }
                         // A viewer of our camera: keyframe requests, repairs and rate hints; and the transport-wide
                         // feedback of everything this connection sent.
@@ -2495,14 +2518,18 @@ pub(crate) async fn run(
                             }
                             Some(VoiceOp::HeartbeatAck) => {
                                 if signal::acknowledges(awaiting_ack, 0, data["t"].as_u64()) {
-                                    let ms = heartbeat_sent.elapsed().as_secs_f64() * 1000.;
-                                    ping_ms = Some(ms.round() as u64);
-                                    emit(&events, Event::Ping { ms });
+                                    let ack_now = Instant::now();
+                                    let raw_ms = heartbeat_sent.elapsed().as_secs_f64() * 1000.;
+                                    if !ping_tracker.has_fresh_udp(ack_now, UDP_KEEPALIVE * 3) {
+                                        let ms = ping_tracker.smooth(raw_ms);
+                                        ping_ms = Some(ms.round() as u64);
+                                        emit(&events, Event::Ping { ms });
+                                    }
                                     if expedited.take().is_some() {
                                         debug!("expedited voice heartbeat succeeded");
                                     }
                                     awaiting_ack = None;
-                                    last_healthy_at = Instant::now();
+                                    last_healthy_at = ack_now;
                                     // A healthy resumed socket renews the consecutive resume budget.
                                     if !resuming {
                                         resume_attempts = 0;

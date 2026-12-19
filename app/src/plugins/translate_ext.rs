@@ -80,7 +80,7 @@ pub(crate) fn parse_csv_set(raw: &str) -> HashSet<String> {
         .collect()
 }
 
-pub(crate) fn google_translate_url(source: &str, target: &str, text: &str) -> String {
+fn encode_lang_pair(source: &str, target: &str) -> (String, String) {
     let sl = if source.trim().is_empty() {
         "auto"
     } else {
@@ -91,12 +91,60 @@ pub(crate) fn google_translate_url(source: &str, target: &str, text: &str) -> St
     } else {
         target.trim()
     };
-    format!(
-        "https://translate.googleapis.com/translate_a/single?client=gtx&sl={}&tl={}&dt=t&q={}",
+    (
         crate::plugins::encode_query_component(sl),
         crate::plugins::encode_query_component(tl),
+    )
+}
+
+pub(crate) fn google_translate_url(source: &str, target: &str, text: &str) -> String {
+    let (sl, tl) = encode_lang_pair(source, target);
+    format!(
+        "https://translate.googleapis.com/translate_a/single?client=gtx&sl={sl}&tl={tl}&dt=t&q={}",
         crate::plugins::encode_query_component(text)
     )
+}
+
+/// Alternate Google Translate endpoint (`dict-chrome-ex`), used when `translate.googleapis.com` rate-limits (`429`).
+pub(crate) fn google_chrome_ex_url(source: &str, target: &str, text: &str) -> String {
+    let (sl, tl) = encode_lang_pair(source, target);
+    format!(
+        "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl={sl}&tl={tl}&q={}",
+        crate::plugins::encode_query_component(text)
+    )
+}
+
+pub(crate) fn parse_google_chrome_ex_answer(
+    body: &Value,
+    fallback_source: &str,
+) -> Option<(String, String)> {
+    let items = body.as_array()?;
+    let mut out = String::new();
+    let mut detected: Option<String> = None;
+    for item in items {
+        if let Some(pair) = item.as_array() {
+            if let Some(text) = pair.first().and_then(Value::as_str) {
+                out.push_str(text);
+            }
+            if detected.is_none()
+                && let Some(src) = pair.get(1).and_then(Value::as_str)
+                && !src.is_empty()
+            {
+                detected = Some(src.to_owned());
+            }
+        } else if let Some(text) = item.as_str() {
+            out.push_str(text);
+        }
+    }
+    if out.is_empty() {
+        return None;
+    }
+    let fallback = if fallback_source.trim().is_empty() || fallback_source.eq_ignore_ascii_case("auto") {
+        "en"
+    } else {
+        fallback_source.trim()
+    };
+    Some((detected.unwrap_or_else(|| fallback.to_owned()), out))
 }
 
 pub(crate) fn parse_google_gtx_answer(body: &Value) -> Option<(String, String, f64)> {
@@ -212,5 +260,16 @@ mod tests {
         .unwrap();
         assert_eq!(parsed, ("en".to_owned(), "Hallo".to_owned()));
         assert_eq!(normalize_lang("en-US"), "en");
+
+        let cx_url = google_chrome_ex_url("auto", "en", "hola");
+        assert!(cx_url.starts_with("https://clients5.google.com/translate_a/t?client=dict-chrome-ex"));
+        assert_eq!(
+            parse_google_chrome_ex_answer(&json!([["hello\ngoodbye", "es"]]), "auto"),
+            Some(("es".to_owned(), "hello\ngoodbye".to_owned()))
+        );
+        assert_eq!(
+            parse_google_chrome_ex_answer(&json!(["hello"]), "fr"),
+            Some(("fr".to_owned(), "hello".to_owned()))
+        );
     }
 }

@@ -18116,9 +18116,13 @@ impl Root {
     // Verification, timeout and blocked-channel banners replace the form.
     // They keep the normal panel instead of reserving an empty input below it.
     fn detached_input(&self, layout: Option<dc_themes::ThemeLayout>) -> Option<dc_themes::ThemeLayout> {
+        let vc_docked_chat = self.voice_chat_panel_docked()
+            && !self.onboarding_blocked()
+            && self.video_hub.borrow().fullscreen.is_none();
         layout.filter(|layout| {
             layout.shell.separate_input
-                && self.composer_reachable()
+                && !self.vv.popout_render
+                && (self.composer_reachable() || vc_docked_chat)
                 && self.chat_blocker().is_none()
                 && self.verification_gate().is_none()
                 && self.timeout_banner_until().is_none()
@@ -19089,9 +19093,6 @@ impl Root {
                     .id("panel-frame-input")
                     .group("input")
                     .children(detached.and_then(|layout| theme_panel_border("panel-frame-input", layout)))
-                    .when(detached.is_none(), |box_| {
-                        box_.child(system24::panel_label("input"))
-                    })
             })
     }
 }
