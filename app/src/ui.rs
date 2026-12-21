@@ -3216,17 +3216,34 @@ impl Root {
         theme_layout().map_or(1., |layout| layout.gap)
     }
 
+    /// Whether the page has enough width to keep the member list docked beside readable chat.
+    pub(in crate::ui) fn members_auto_fit(&self) -> bool {
+        let member_col = self.member_list_width() + Self::member_list_separation();
+        members_fit_page(self.page_width_for(self.viewport.0), member_col, self.viewport.0)
+    }
+
+    /// Responsive width of the Search side panel so narrow windows keep chat readable.
+    pub(in crate::ui) fn search_panel_width(&self) -> f32 {
+        responsive_side_panel_width(self.page_width_for(self.viewport.0), 419.)
+    }
+
     fn chat_column_width(&self, include_dm_profile: bool, extra_right: f32) -> f32 {
         let left_w = self.combined_sidebar_width();
         let members_collapsed = plugin_hooks::collapsible_ui::members_list_collapsed();
+        let members_fit = self.members_auto_fit();
         let search_open = self.search.as_ref().is_some_and(|s| s.shown.is_some());
-        let search_w = if search_open { side_panel_width(419.) } else { 0. };
+        let search_w = if search_open {
+            side_panel_width(self.search_panel_width())
+        } else {
+            0.
+        };
         let sidebar_chat_w = if plugin_hooks::sidebar_chat::active_sidebar_channel().is_some() {
             crate::plugins::sidebar_chat::current_width()
         } else {
             0.
         };
         let members_w = if !members_collapsed
+            && members_fit
             && self.guild.is_some()
             && self.show_members
             && self.new_thread.is_none()
@@ -3241,7 +3258,7 @@ impl Root {
             } else {
                 0.
             };
-            let group_members = if self.group_members_shown() {
+            let group_members = if members_fit && self.group_members_shown() {
                 self.member_list_width() + Self::member_list_separation()
             } else {
                 0.
@@ -20109,6 +20126,7 @@ impl Render for Root {
         } else {
             0.
         };
+        let members_fit = self.members_auto_fit();
         let members = if self.mod_view.is_some() {
             // The Mod View panel (480) opens beside the member list on wide windows; hide members below 1200px so
             // chat never collapses to zero.
@@ -20131,13 +20149,13 @@ impl Render for Root {
             }) + 8.
                 + 1.
         } else if search_open {
-            side_panel_width(419.)
-        } else if !members_collapsed && self.group_members_shown() {
+            side_panel_width(self.search_panel_width())
+        } else if !members_collapsed && members_fit && self.group_members_shown() {
             // Must be checked before `current_dm()`, which also matches group DMs (`kind == 3`).
             self.member_list_width() + Self::member_list_separation()
         } else if !members_collapsed && self.current_dm().is_some() {
             side_panel_width(self.dm_profile_width(self.viewport.0))
-        } else if !members_collapsed && self.show_members && self.guild.is_some() {
+        } else if !members_collapsed && members_fit && self.show_members && self.guild.is_some() {
             self.member_list_width() + Self::member_list_separation()
         } else {
             0.
@@ -21872,6 +21890,7 @@ impl Render for Root {
                                                             None
                                                         } else {
                                                             let shown = self.show_members
+                                                                && self.members_auto_fit()
                                                                 && self.new_thread.is_none()
                                                                 && self.thread_side.is_none()
                                                                 && self
@@ -21937,7 +21956,7 @@ impl Render for Root {
                                                         let frame = motion::side_panel::step(
                                                             motion::side_panel::Slot::Search,
                                                             search_open,
-                                                            side_panel_width(419.),
+                                                            side_panel_width(self.search_panel_width()),
                                                         );
                                                         frame.and_then(|frame| {
                                                             self.search_panel(cx)
@@ -23489,6 +23508,21 @@ fn resolve_inline_emoji(
     fallback
 }
 
+fn members_fit_page(page_width: f32, member_col: f32, viewport_w: f32) -> bool {
+    viewport_w <= 0. || page_width >= member_col + 380.
+}
+
+fn responsive_side_panel_width(page_width: f32, desired: f32) -> f32 {
+    if page_width <= 0. {
+        desired
+    } else {
+        desired
+            .min((page_width * 0.55).max(260.))
+            .min((page_width - 120.).max(220.))
+            .max(0.)
+    }
+}
+
 fn status_popout_anchor_in(
     layout: Option<dc_themes::ThemeLayout>,
     panel_left: f32,
@@ -24234,5 +24268,18 @@ mod tests {
             super::status_popout_anchor_in(None, 8., 0., 0., 0., 58., 1280., 720.),
             (8., 8., 72.)
         );
+    }
+
+    #[test]
+    fn responsive_layout_scales_panels_and_hides_members_on_narrow_windows() {
+        assert!(super::members_fit_page(932., 276., 1280.));
+        assert!(super::members_fit_page(676., 276., 1024.));
+        assert!(!super::members_fit_page(552., 276., 900.));
+        assert!(super::members_fit_page(0., 276., 0.));
+
+        assert_eq!(super::responsive_side_panel_width(0., 419.), 419.);
+        assert_eq!(super::responsive_side_panel_width(932., 419.), 419.);
+        assert_eq!(super::responsive_side_panel_width(676., 419.), 676. * 0.55);
+        assert_eq!(super::responsive_side_panel_width(452., 419.), 260.);
     }
 }

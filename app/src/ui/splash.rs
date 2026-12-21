@@ -7,7 +7,9 @@
 use super::{Root, SANS, color};
 use crate::parity::Parity;
 use crate::spinner::{self, Clip};
-use gpui::{AnyElement, FontWeight, IntoElement, RenderImage, Window, div, prelude::*, px, svg};
+use gpui::{
+    AnyElement, FontWeight, IntoElement, RenderImage, Window, div, img, prelude::*, px, svg,
+};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -22,13 +24,6 @@ const PROBLEMS_SLIDE: Duration = Duration::from_millis(200);
 /// `H.qF7.STATUS` and `H.qF7.TWITTER_SUPPORT` (CONSTANTS.md).
 const STATUS_URL: &str = "https://discordstatus.com";
 const TWITTER_SUPPORT_URL: &str = "https://twitter.com/discord_support";
-
-const SYSTEM24_LOGO: &str = r#"                    __                ___  __ __
-    _______  _______/ /____  ____ ___ |__ \/ // / /
-   / ___/ / / / ___/ __/ _ \/ __ `__ \__/ / // /_
-  (__  ) /_/ (__  ) /_/  __/ / / / / / __/__  __/
-/____/\__, /____/\__/\___/_/ /_/ /_/____/ /_/
-      /____/"#;
 
 /// One piece of a tip: the intl message's text, its `$b` and `$del` rich parts, and its keybind hooks (`NO.e`).
 #[derive(Clone, Copy)]
@@ -632,6 +627,29 @@ impl Root {
         self.splash.clip = Some(clip);
     }
 
+    /// The picture of the spinner frame to draw at `elapsed`, made when the frame changes; the one before it is
+    /// released from the atlas.
+    fn splash_frame(
+        &mut self,
+        elapsed: std::time::Duration,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> Option<Arc<RenderImage>> {
+        let clip = self.splash.clip.clone()?;
+        let at = (elapsed.as_secs_f32() * spinner::FPS) as usize % clip.len().max(1);
+        if let Some((shown, image)) = &self.splash.shown
+            && *shown == at
+        {
+            return Some(image.clone());
+        }
+        let buffer = clip.bgra(at)?;
+        let image = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
+        if let Some((_, old)) = self.splash.shown.replace((at, image.clone())) {
+            cx.drop_image(old, Some(window));
+        }
+        Some(image)
+    }
+
     /// Whether the first content is in: READY is applied, and the channel it opened has its first messages (or none
     /// was opened).
     pub(super) fn content_ready(&self) -> bool {
@@ -748,6 +766,7 @@ impl Root {
             }
         }
         let space = *self.splash.space.get_or_insert_with(|| space_width(window));
+        let frame = self.splash_frame(elapsed, window, cx);
         let tip = TIPS[self.splash.tip];
         let offline_label = self.vv.notices.reconnect_at.map(|at| {
             super::notice_bar::offline_status_text(at, Instant::now(), self.vv.notices.retrying_now)
@@ -757,16 +776,25 @@ impl Root {
         } else {
             look.problems
         };
-        let spinner_visual = super::role_gradient::name(
-            SYSTEM24_LOGO,
-            dc_state::RoleColors {
-                primary: 0xb589d6,
-                secondary: Some(0x262626),
-                tertiary: Some(0x262626),
-            },
-        )
-        .animate(true)
-        .into_any_element();
+        let spinner_visual: AnyElement = match frame {
+            Some(frame) => img(frame)
+                .size(px(200. * look.spinner_scale))
+                .into_any_element(),
+            None => div()
+                .size(px(96. * look.spinner_scale))
+                .rounded_full()
+                .bg(color("--background-mod-subtle"))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    svg()
+                        .path("icons/home.svg")
+                        .size(px(52. * look.spinner_scale))
+                        .text_color(color("--text-default")),
+                )
+                .into_any_element(),
+        };
         // The content is 292px tall, centred in the window less the 22px the official bar keeps. The tip block rides
         // 20px up (`top: -20px`) from where the inline video's line box leaves it, 3px below the spinner.
         let content = div()
@@ -785,10 +813,6 @@ impl Root {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .font_family(super::MONO)
-                    .font_weight(FontWeight(400.))
-                    .text_size(px(18.))
-                    .line_height(px(21.6))
                     .opacity(look.spinner_opacity)
                     .child(spinner_visual),
             )

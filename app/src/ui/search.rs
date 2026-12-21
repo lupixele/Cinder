@@ -1385,7 +1385,7 @@ impl Root {
         Some(
             div()
                 .flex_none()
-                .w(px(419.))
+                .w(px(self.search_panel_width()))
                 .h_full()
                 .border_l_1()
                 .border_color(color("--border-subtle"))

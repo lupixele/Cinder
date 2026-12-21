@@ -154,6 +154,17 @@ fn resolved_pair(input: &str, output: &str) -> (String, String) {
     )
 }
 
+enum Outgoing {
+    PassThrough(Option<SideSend>),
+    Queued,
+}
+
+fn should_intercept_outgoing(cfg: Option<&Cfg>, bypassed: bool, content: &str) -> bool {
+    !bypassed
+        && !content.trim().is_empty()
+        && cfg.is_some_and(|c| c.auto_translate)
+}
+
 impl Root {
     pub(in crate::ui) fn translate_start_message(&mut self, message: Id, content: String) {
         if plugins::bypassed() {
@@ -181,7 +192,7 @@ impl Root {
         content: &str,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.queue_outgoing_translation(content, None, cx).is_none()
+        matches!(self.queue_outgoing_translation(content, None, cx), Outgoing::Queued)
     }
 
     pub(in crate::ui) fn translate_intercept_side_outgoing(
@@ -191,25 +202,26 @@ impl Root {
         send: SideSend,
         cx: &mut Context<Self>,
     ) -> Option<SideSend> {
-        self.queue_outgoing_translation(content, Some((channel, send)), cx)
+        match self.queue_outgoing_translation(content, Some((channel, send)), cx) {
+            Outgoing::PassThrough(send) => send,
+            Outgoing::Queued => None,
+        }
     }
 
-    /// Returns `None` when outgoing translation was queued, or `Some(send)` unchanged to fall back.
+    /// Returns `Outgoing::Queued` when outgoing translation was queued, or `Outgoing::PassThrough`
+    /// with the original `SideSend` (if any) so the caller sends the message immediately.
     fn queue_outgoing_translation(
         &mut self,
         content: &str,
         side: Option<(Id, SideSend)>,
         cx: &mut Context<Self>,
-    ) -> Option<SideSend> {
-        if plugins::bypassed() || content.trim().is_empty() {
-            return side.map(|(_, send)| send);
+    ) -> Outgoing {
+        let bypassed = plugins::bypassed();
+        let cfg = (!bypassed).then(|| plugins::with(read_in)).flatten();
+        if !should_intercept_outgoing(cfg.as_ref(), bypassed, content) {
+            return Outgoing::PassThrough(side.map(|(_, send)| send));
         }
-        let Some(cfg) = plugins::with(read_in) else {
-            return side.map(|(_, send)| send);
-        };
-        if !cfg.auto_translate {
-            return side.map(|(_, send)| send);
-        }
+        let cfg = cfg.expect("checked by should_intercept_outgoing");
         let seq = STATE.with(|c| {
             let mut st = c.borrow_mut();
             st.next_tx += 1;
@@ -238,7 +250,7 @@ impl Root {
             });
         }
         cx.notify();
-        None
+        Outgoing::Queued
     }
 
     pub(in crate::ui) fn translate_fetched(
@@ -703,5 +715,21 @@ mod tests {
         assert!(cfg.kagi_session.is_empty());
         assert!(!cfg.auto_translate);
         assert!(cfg.show_tooltip);
+    }
+
+    #[test]
+    fn outgoing_intercepts_only_when_auto_translate_is_on() {
+        let mut state = State::default();
+        state.set_enabled(ID, true);
+        let off = read_in(&state).expect("enabled");
+        assert!(!should_intercept_outgoing(None, false, "hello"));
+        assert!(!should_intercept_outgoing(Some(&off), false, "hello"));
+        assert!(!should_intercept_outgoing(Some(&off), true, "hello"));
+        assert!(!should_intercept_outgoing(Some(&off), false, "   "));
+        let mut on = off;
+        on.auto_translate = true;
+        assert!(should_intercept_outgoing(Some(&on), false, "hello"));
+        assert!(!should_intercept_outgoing(Some(&on), true, "hello"));
+        assert!(!should_intercept_outgoing(Some(&on), false, ""));
     }
 }

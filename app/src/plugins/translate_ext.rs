@@ -129,6 +129,32 @@ fn encode_lang_pair(source: &str, target: &str) -> (String, String) {
     )
 }
 
+/// Official Vencord Google Translate endpoint (`translate-pa.googleapis.com/v1/translate`).
+/// Uses the same public browser client key as `Vendicated/Vencord/src/plugins/translate/utils.ts`.
+pub(crate) fn google_pa_url(source: &str, target: &str, text: &str) -> String {
+    let (sl, tl) = encode_lang_pair(source, target);
+    format!(
+        "https://translate-pa.googleapis.com/v1/translate?params.client=gtx&dataTypes=TRANSLATION&key=AIzaSyDLEeFI5OtFBwYBIoK_jj5m32rZK5CkCXA&query.sourceLanguage={sl}&query.targetLanguage={tl}&query.text={}",
+        crate::plugins::encode_query_component(text)
+    )
+}
+
+pub(crate) fn parse_google_pa_answer(body: &Value) -> Option<(String, String, f64)> {
+    let translated = body["translation"].as_str()?;
+    if translated.is_empty() {
+        return None;
+    }
+    let src = body["sourceLanguage"]
+        .as_str()
+        .or_else(|| body["detectedLanguages"]["srclangs"][0].as_str())
+        .unwrap_or("en")
+        .to_owned();
+    let confidence = body["detectedLanguages"]["srclangsConfidences"][0]
+        .as_f64()
+        .unwrap_or(1.0);
+    Some((src, translated.to_owned(), confidence))
+}
+
 pub(crate) fn google_translate_url(source: &str, target: &str, text: &str) -> String {
     let (sl, tl) = encode_lang_pair(source, target);
     format!(
@@ -312,6 +338,22 @@ mod tests {
         assert_eq!(
             parse_google_chrome_ex_answer(&json!(["hello"]), "fr"),
             Some(("fr".to_owned(), "hello".to_owned()))
+        );
+
+        let pa_url = google_pa_url("auto", "en", "hola mundo");
+        assert!(pa_url.starts_with("https://translate-pa.googleapis.com/v1/translate?"));
+        assert!(pa_url.contains("query.sourceLanguage=auto"));
+        assert!(pa_url.contains("query.targetLanguage=en"));
+        assert_eq!(
+            parse_google_pa_answer(&json!({
+                "translation": "hello world",
+                "sourceLanguage": "es",
+                "detectedLanguages": {
+                    "srclangs": ["es"],
+                    "srclangsConfidences": [0.98]
+                }
+            })),
+            Some(("es".to_owned(), "hello world".to_owned(), 0.98))
         );
     }
 

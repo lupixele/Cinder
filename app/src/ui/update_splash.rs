@@ -365,7 +365,7 @@ impl Render for UpdateSplash {
                         .justify_center()
                         .child(
                             svg()
-                                .path("icons/gravecord_mark.svg")
+                                .path("icons/home.svg")
                                 .size(px(52.))
                                 .text_color(rgb(WHITE)),
                         ),

@@ -6992,10 +6992,18 @@ async fn translate_plus(
             .push((url, value.clone()));
         Some(value)
     };
-    // `google`: an empty text stays empty; fall back to `dict-chrome-ex` if `gtx` fails (e.g. 429).
+    // `google`: an empty text stays empty; try Vencord's `translate-pa` first, then `gtx` and `dict-chrome-ex`.
     let google = |text: String| async move {
         if text.is_empty() {
             return (String::new(), String::new());
+        }
+        let pa_url = crate::plugins::translate_ext::google_pa_url("auto", target, &text);
+        if let Ok(bytes) = client.fetch_public(&pa_url).await
+            && let Ok(body) = serde_json::from_slice::<Value>(&bytes)
+            && let Some((src, out, _)) =
+                crate::plugins::translate_ext::parse_google_pa_answer(&body)
+        {
+            return (src, out);
         }
         if let Ok(bytes) = client.fetch_public(&tp::google_url(target, &text)).await
             && let Ok(body) = serde_json::from_slice::<Value>(&bytes)
@@ -7196,11 +7204,19 @@ async fn translate_ext(
     text: &str,
 ) -> Option<Value> {
     use crate::plugins::translate_ext::{
-        self as te, TranslateService, deepl_request, google_chrome_ex_url, google_translate_url,
-        kagi_request, parse_deepl_answer, parse_google_chrome_ex_answer, parse_google_gtx_answer,
-        parse_kagi_answer,
+        self as te, TranslateService, deepl_request, google_chrome_ex_url, google_pa_url,
+        google_translate_url, kagi_request, parse_deepl_answer, parse_google_chrome_ex_answer,
+        parse_google_gtx_answer, parse_google_pa_answer, parse_kagi_answer,
     };
     let google = |src: String, tgt: String, msg: String| async move {
+        if let Ok(bytes) = client
+            .fetch_public(&google_pa_url(&src, &tgt, &msg))
+            .await
+            && let Ok(body) = serde_json::from_slice::<Value>(&bytes)
+            && let Some((detected, out, confidence)) = parse_google_pa_answer(&body)
+        {
+            return Some(json!({"ok": true, "src": detected, "text": out, "confidence": confidence}));
+        }
         if let Ok(bytes) = client
             .fetch_public(&google_translate_url(&src, &tgt, &msg))
             .await

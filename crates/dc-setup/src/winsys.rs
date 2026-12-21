@@ -25,8 +25,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Shell::{
     FOLDERID_Desktop, FOLDERID_Programs, FileOpenDialog, IFileOpenDialog, IShellItem, IShellLinkW,
-    KF_FLAG_DEFAULT, SHCreateItemFromParsingName, SHGetKnownFolderPath, SIGDN_FILESYSPATH,
-    ShellExecuteW, ShellLink,
+    KF_FLAG_DEFAULT, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SHCreateItemFromParsingName,
+    SHGetKnownFolderPath, SIGDN_FILESYSPATH, ShellExecuteW, ShellLink,
 };
 use windows::Win32::UI::Shell::{FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -105,6 +105,8 @@ pub fn create_shortcut(link: &Path, target: &Path, work_dir: &Path) -> Result<()
         }
         file.Save(PCWSTR(wide(link).as_ptr()), true)
             .with_context(|| format!("Could not create the shortcut {}", link.display()))?;
+        // Ask Explorer to drop cached shortcut/executable icons after an update replaces the binary.
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
     }
     Ok(())
 }

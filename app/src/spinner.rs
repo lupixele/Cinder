@@ -1,17 +1,20 @@
-//! The connecting and updater screen's spinner: an embedded 60 fps animated WebP loop of the
-//! Gravecord gravestone emerging from a sculpted graveyard soil mound, snapping its eyes open,
-//! blinking, and sinking back underground.
+//! The connecting and updater screen's spinner: the official Discord `AppSpinner` loop
+//! (64 frames @ 60 fps, 400 x 400 white mark with alpha recovered from luma matte).
 //!
 //! Also keeps the lightweight MP4/H.264 box readers shared by `mp4_info`, `video_container`, and `gif_maker`.
 
 use crate::stored_frame::StoredFrame;
-use image::{AnimationDecoder, codecs::webp::WebPDecoder};
 #[cfg(test)]
+use image::{AnimationDecoder, codecs::webp::WebPDecoder};
 use openh264::formats::YUVSource;
+#[cfg(test)]
 use std::io::Cursor;
 use std::sync::Arc;
 
-/// Embedded 200 x 200 @ 60 fps transparent animated WebP for the Gravecord splash spinner.
+/// Bundled official Discord dark-theme `AppSpinner` H.264 source (`7c5b005481eed9fc.mp4`).
+const DISCORD_SPINNER_MP4: &[u8] = include_bytes!("../assets/branding/original/spinner.mp4");
+/// Embedded 200 x 200 @ 60 fps transparent animated WebP kept for legacy spinner tests.
+#[cfg(test)]
 const SPINNER_WEBP: &[u8] = include_bytes!("../assets/branding/gravecord/spinner.webp");
 #[cfg(test)]
 /// Canvas edge in pixels for the bundled loop (200 x 200).
@@ -19,10 +22,8 @@ const SPINNER_SIZE: u32 = 200;
 #[cfg(test)]
 /// Number of frames in one full cycle at [`FPS`] (2.40 s).
 const SPINNER_FRAMES: usize = 144;
-#[cfg(test)]
 /// White in limited range video, the top of the luma scale.
 const LUMA_WHITE: f32 = 235.0;
-#[cfg(test)]
 /// Alpha below this is compression noise on the matte.
 const ALPHA_FLOOR: f32 = 0.03;
 /// The clip's frame rate (60 fps).
@@ -45,6 +46,22 @@ impl Clip {
     }
 }
 
+fn discord_clip() -> Option<Clip> {
+    let matte = decode(DISCORD_SPINNER_MP4).ok()?;
+    let mut compressor = zstd::bulk::Compressor::new(1).ok();
+    let mut frames = Vec::with_capacity(matte.frames.len());
+    for alpha_frame in matte.frames {
+        let mut rgba = Vec::with_capacity(alpha_frame.len() * 4);
+        for alpha in alpha_frame {
+            rgba.extend_from_slice(&[255, 255, 255, alpha]);
+        }
+        let buffer = image::RgbaImage::from_raw(matte.width, matte.height, rgba)?;
+        frames.push(Arc::new(StoredFrame::pack(buffer, &mut compressor)));
+    }
+    (!frames.is_empty()).then_some(Clip { frames })
+}
+
+#[cfg(test)]
 fn gravecord_clip() -> Option<Clip> {
     let decoder = WebPDecoder::new(Cursor::new(SPINNER_WEBP)).ok()?;
     let mut compressor = zstd::bulk::Compressor::new(1).ok();
@@ -73,7 +90,6 @@ fn gravecord_clip() -> Option<Clip> {
     (!frames.is_empty()).then_some(Clip { frames })
 }
 
-#[cfg(test)]
 struct MatteClip {
     width: u32,
     height: u32,
@@ -117,9 +133,9 @@ fn settle_cache(path: &std::path::Path, decoded: bool, cached: bool, bytes: &[u8
     }
 }
 
-/// Synchronously decodes the bundled Gravecord splash spinner clip (no network or CDN cache required).
+/// Synchronously decodes the bundled official Discord splash spinner clip (no network required).
 pub fn load_cached() -> Option<Clip> {
-    gravecord_clip()
+    discord_clip()
 }
 
 // ---- MP4 ----
@@ -460,7 +476,6 @@ fn timing(
         .collect()
 }
 
-#[cfg(test)]
 /// A pixel's alpha from its luma and the matte's.
 fn alpha(luma: u8, matte: u8) -> u8 {
     let matte = f32::from(matte);
@@ -473,7 +488,6 @@ fn alpha(luma: u8, matte: u8) -> u8 {
     }
 }
 
-#[cfg(test)]
 /// The alpha of a white mark from one luma plane.
 fn frame(plane: &[u8], stride: usize, width: usize, height: usize) -> Vec<u8> {
     let matte = plane.first().copied().unwrap_or(0);
@@ -486,7 +500,6 @@ fn frame(plane: &[u8], stride: usize, width: usize, height: usize) -> Vec<u8> {
     out
 }
 
-#[cfg(test)]
 /// The loop of an H.264 MP4 with one video track, as frames of a white mark.
 fn decode(mp4: &[u8]) -> Result<MatteClip, String> {
     let track = H264Track::read(mp4)?;
@@ -787,5 +800,15 @@ mod cache_tests {
         let raw = n * (SPINNER_SIZE as usize).pow(2) * 4;
         println!("splash frames={n} raw={raw} kept={encoded} load={load:?} unpack_loop={decode:?}");
         assert!(encoded < raw / 2);
+    }
+
+    #[test]
+    fn discord_spinner_decodes_all_frames() {
+        let clip = discord_clip().expect("official Discord spinner decodes");
+        assert_eq!(clip.len(), 64);
+        let first = clip.bgra(0).expect("first frame");
+        assert_eq!(first.dimensions(), (400, 400));
+        assert!(first.as_raw().as_chunks::<4>().0.iter().any(|p| p[3] > 128));
+        assert_ne!(clip.bgra(0), clip.bgra(16), "Discord spinner should animate");
     }
 }

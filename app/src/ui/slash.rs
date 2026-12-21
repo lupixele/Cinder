@@ -675,6 +675,8 @@ pub(super) struct Filled {
 pub(super) struct Pending {
     pub cmd: Cmd,
     pub filled: Vec<Filled>,
+    /// Option explicitly focused via the clickable option pills bar (overrides sequential order).
+    pub focused_option: Option<String>,
     pub selected: usize,
     /// The arrows moved the highlight in the current option's list: Enter picks it rather than skipping the option.
     pub navigated: bool,
@@ -701,8 +703,8 @@ fn leaf_filled(filled: &[Filled]) -> &[Filled] {
         .map_or(filled, |index| &filled[index + 1..])
 }
 
-/// The option to ask next: a sub-command to choose, or the first option not filled yet.
-pub(super) fn current_option(cmd: &Cmd, filled: &[Filled]) -> Option<Opt> {
+/// The option to ask next: a sub-command to choose, an explicitly focused leaf option, or the first unfilled option.
+pub(super) fn current_option_for(cmd: &Cmd, filled: &[Filled], focused: Option<&str>) -> Option<Opt> {
     let options = active_options(cmd, filled);
     if options
         .iter()
@@ -723,11 +725,21 @@ pub(super) fn current_option(cmd: &Cmd, filled: &[Filled]) -> Option<Opt> {
             options: Vec::new(),
         });
     }
+    if let Some(name) = focused
+        && let Some(opt) = options.iter().find(|option| option.name == name)
+    {
+        return Some(opt.clone());
+    }
     let filled = leaf_filled(filled);
     options
         .iter()
         .find(|option| !filled.iter().any(|step| step.opt.name == option.name))
         .cloned()
+}
+
+/// The option to ask next: a sub-command to choose, or the first option not filled yet.
+pub(super) fn current_option(cmd: &Cmd, filled: &[Filled]) -> Option<Opt> {
+    current_option_for(cmd, filled, None)
 }
 
 fn missing_required(cmd: &Cmd, filled: &[Filled]) -> Option<Opt> {
@@ -1148,6 +1160,7 @@ impl Root {
         self.slash.pending = Some(Pending {
             cmd,
             filled: Vec::new(),
+            focused_option: None,
             selected: 0,
             navigated: false,
             option_scroll: ScrollHandle::new(),
@@ -1177,7 +1190,11 @@ impl Root {
             self.clear_slash_autocomplete();
             return;
         }
-        let Some(opt) = current_option(&pending.cmd, &pending.filled) else {
+        let Some(opt) = current_option_for(
+            &pending.cmd,
+            &pending.filled,
+            pending.focused_option.as_deref(),
+        ) else {
             self.clear_slash_autocomplete();
             return;
         };
@@ -1226,7 +1243,9 @@ impl Root {
             .slash
             .pending
             .as_ref()
-            .and_then(|p| current_option(&p.cmd, &p.filled))
+            .and_then(|p| {
+                current_option_for(&p.cmd, &p.filled, p.focused_option.as_deref())
+            })
             .map_or(STRING, |opt| opt.kind);
         let choices = data["choices"]
             .as_array()
@@ -1339,10 +1358,50 @@ impl Root {
         let Some(pending) = &self.slash.pending else {
             return Vec::new();
         };
-        let Some(opt) = current_option(&pending.cmd, &pending.filled) else {
+        let Some(opt) = current_option_for(
+            &pending.cmd,
+            &pending.filled,
+            pending.focused_option.as_deref(),
+        ) else {
             return Vec::new();
         };
         self.option_choices(&opt, self.composer.read(cx).text())
+    }
+
+    /// Moves input focus to any leaf option of the active command/subcommand so optional or skipped
+    /// options can be accessed in any order, and filled options can be edited.
+    pub(super) fn focus_option(&mut self, name: String, cx: &mut Context<Self>) {
+        let Some(pending) = self.slash.pending.as_mut() else {
+            return;
+        };
+        let active = active_options(&pending.cmd, &pending.filled);
+        if active
+            .iter()
+            .any(|option| matches!(option.kind, SUB_COMMAND | SUB_COMMAND_GROUP))
+            || !active.iter().any(|option| option.name == name)
+        {
+            return;
+        }
+        let existing_text = pending
+            .filled
+            .iter()
+            .rposition(|step| {
+                step.opt.name == name && !matches!(step.opt.kind, SUB_COMMAND | SUB_COMMAND_GROUP)
+            })
+            .and_then(|pos| {
+                let step = &pending.filled[pos];
+                (!step.value.is_null()).then(|| step.shown.clone())
+            })
+            .unwrap_or_default();
+        pending.focused_option = Some(name);
+        pending.selected = 0;
+        pending.navigated = false;
+        self.slash.notice = None;
+        self.composer
+            .update(cx, |composer, _| composer.set_text(&existing_text));
+        self.clear_slash_autocomplete();
+        self.request_slash_autocomplete(cx);
+        cx.notify();
     }
 
     /// Fills the current option with `value` and asks the next one, or runs the command when nothing required is left
@@ -1351,7 +1410,11 @@ impl Root {
         let Some(pending) = self.slash.pending.as_mut() else {
             return;
         };
-        let Some(opt) = current_option(&pending.cmd, &pending.filled) else {
+        let Some(opt) = current_option_for(
+            &pending.cmd,
+            &pending.filled,
+            pending.focused_option.as_deref(),
+        ) else {
             return;
         };
         // A chosen sub-command (or group) is recorded as the option it names.
@@ -1365,7 +1428,17 @@ impl Root {
         } else {
             opt
         };
-        pending.filled.push(Filled { opt, value, shown });
+        if !matches!(opt.kind, SUB_COMMAND | SUB_COMMAND_GROUP)
+            && let Some(pos) = pending.filled.iter().rposition(|step| {
+                step.opt.name == opt.name
+                    && !matches!(step.opt.kind, SUB_COMMAND | SUB_COMMAND_GROUP)
+            })
+        {
+            pending.filled[pos] = Filled { opt, value, shown };
+        } else {
+            pending.filled.push(Filled { opt, value, shown });
+        }
+        pending.focused_option = None;
         pending.selected = 0;
         pending.navigated = false;
         self.slash.notice = None;
@@ -1388,7 +1461,11 @@ impl Root {
             return;
         };
         let text = self.composer.read(cx).text().to_owned();
-        let current = current_option(&pending.cmd, &pending.filled);
+        let current = current_option_for(
+            &pending.cmd,
+            &pending.filled,
+            pending.focused_option.as_deref(),
+        );
         let Some(opt) = current else {
             if run {
                 self.run_pending(cx);
@@ -1404,11 +1481,24 @@ impl Root {
         if skips_option(&opt, &text, has_choices, !run, pending.navigated) {
             // An optional option left empty is skipped before auto-selecting fixed/entity choices.
             if let Some(pending) = self.slash.pending.as_mut() {
-                pending.filled.push(Filled {
-                    opt,
-                    value: Value::Null,
-                    shown: String::new(),
-                });
+                let opt_name = opt.name.clone();
+                if let Some(pos) = pending.filled.iter().rposition(|step| {
+                    step.opt.name == opt_name
+                        && !matches!(step.opt.kind, SUB_COMMAND | SUB_COMMAND_GROUP)
+                }) {
+                    pending.filled[pos] = Filled {
+                        opt,
+                        value: Value::Null,
+                        shown: String::new(),
+                    };
+                } else {
+                    pending.filled.push(Filled {
+                        opt,
+                        value: Value::Null,
+                        shown: String::new(),
+                    });
+                }
+                pending.focused_option = None;
                 pending.selected = 0;
                 pending.navigated = false;
             }
@@ -1479,6 +1569,7 @@ impl Root {
         match pending.filled.pop() {
             Some(step) => {
                 let text = step.shown;
+                pending.focused_option = None;
                 self.composer
                     .update(cx, |composer, _| composer.set_text(&text));
             }
@@ -2056,17 +2147,56 @@ impl Root {
     /// The `/` list: the rail of applications on the left, the commands by application on the right.
     pub(super) fn slash_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let list = self.slash.list.as_ref()?;
+        let selected_app = list.commands.get(list.selected).map(group_key);
         let mut rail: Vec<AnyElement> = Vec::new();
         let mut rows: Vec<AnyElement> = Vec::new();
         let mut last: Option<&str> = None;
+        let mut group_idx = 0usize;
         for (index, command) in list.commands.iter().enumerate() {
             if last != Some(group_key(command)) {
-                last = Some(group_key(command));
+                let app_key = group_key(command);
+                last = Some(app_key);
+                let header_row_idx = rows.len();
+                let is_active = selected_app == Some(app_key);
+                let this_group = group_idx;
+                group_idx += 1;
                 rail.push(
                     div()
+                        .id(("slash-app", this_group))
+                        .debug_selector(move || format!("slash-app-{this_group}"))
+                        .relative()
                         .size(px(32.))
+                        .flex_none()
                         .mb(px(8.))
+                        .rounded(px(8.))
+                        .cursor_pointer()
+                        .hover(|item| item.bg(color("--background-mod-subtle")))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, window, cx| {
+                                window.prevent_default();
+                                if let Some(list) = this.slash.list.as_mut()
+                                    && index < list.commands.len()
+                                {
+                                    list.selected = index;
+                                    list.scroll.scroll_to_item(header_row_idx);
+                                }
+                                window.focus(&this.composer.read(cx).focus_handle(cx), cx);
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        )
                         .child(self.command_icon(command, 32.))
+                        .when(is_active, |item| {
+                            item.child(
+                                div()
+                                    .absolute()
+                                    .inset(px(-2.))
+                                    .rounded(px(10.))
+                                    .border_2()
+                                    .border_color(color("--brand-500")),
+                            )
+                        })
                         .into_any_element(),
                 );
                 rows.push(
@@ -2164,8 +2294,10 @@ impl Root {
                 .flex()
                 .child(
                     div()
+                        .id("slash-rail")
                         .w(px(48.))
                         .flex_none()
+                        .overflow_y_scroll()
                         .bg(color("--background-base-lowest"))
                         .p(px(8.))
                         .pt(px(16.))
@@ -2212,12 +2344,20 @@ impl Root {
         };
         let mut chips =
             vec![chip(format!("/{}", pending.cmd.display_name()), true).into_any_element()];
+        let active_opt = current_option_for(
+            &pending.cmd,
+            &pending.filled,
+            pending.focused_option.as_deref(),
+        );
         for step in &pending.filled {
             if matches!(step.opt.kind, SUB_COMMAND | SUB_COMMAND_GROUP) {
                 chips.push(chip(step.opt.name.clone(), true).into_any_element());
                 continue;
             }
             if step.value.is_null() {
+                continue;
+            }
+            if pending.focused_option.as_deref() == Some(step.opt.name.as_str()) {
                 continue;
             }
             chips.push(
@@ -2235,7 +2375,7 @@ impl Root {
                     .into_any_element(),
             );
         }
-        if let Some(opt) = current_option(&pending.cmd, &pending.filled)
+        if let Some(opt) = active_opt
             && !matches!(opt.kind, SUB_COMMAND)
         {
             chips.push(
@@ -2258,21 +2398,96 @@ impl Root {
         )
     }
 
-    /// The list under the chips while an option takes a pick, with the option's description and any notice.
+    /// The list under the chips while an option takes a pick, with clickable option pills, description, and notice.
     pub(super) fn option_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pending = self.slash.pending.as_ref()?;
-        let opt = current_option(&pending.cmd, &pending.filled)?;
-        let choices = self.option_choices(&opt, self.composer.read(cx).text());
-        let hint = if self.slash.notice.is_some() {
-            self.slash.notice.clone()
-        } else if opt.description.is_empty() {
-            None
-        } else {
-            Some(opt.description.clone())
-        };
-        if choices.is_empty() && hint.is_none() {
+        let active = active_options(&pending.cmd, &pending.filled);
+        let has_subcommands = active
+            .iter()
+            .any(|option| matches!(option.kind, SUB_COMMAND | SUB_COMMAND_GROUP));
+        let opt = current_option_for(
+            &pending.cmd,
+            &pending.filled,
+            pending.focused_option.as_deref(),
+        );
+        let show_pills = !has_subcommands && active.len() > 1;
+        if opt.is_none() && !show_pills {
             return None;
         }
+        let choices = opt
+            .as_ref()
+            .map(|o| self.option_choices(o, self.composer.read(cx).text()))
+            .unwrap_or_default();
+        let hint = if self.slash.notice.is_some() {
+            self.slash.notice.clone()
+        } else if let Some(o) = opt.as_ref().filter(|o| !o.description.is_empty()) {
+            Some(o.description.clone())
+        } else {
+            None
+        };
+        if choices.is_empty() && hint.is_none() && !show_pills {
+            return None;
+        }
+        let filled_leaves = leaf_filled(&pending.filled);
+        let option_pills = show_pills.then(|| {
+            div()
+                .flex_none()
+                .flex()
+                .flex_wrap()
+                .gap(px(6.))
+                .px(px(8.))
+                .pb(px(8.))
+                .children(active.iter().enumerate().map(|(pill_idx, leaf_opt)| {
+                    let is_focused = opt.as_ref().is_some_and(|o| o.name == leaf_opt.name);
+                    let is_filled = filled_leaves
+                        .iter()
+                        .any(|step| step.opt.name == leaf_opt.name && !step.value.is_null());
+                    let label = if leaf_opt.required {
+                        format!("{}*", leaf_opt.name)
+                    } else {
+                        leaf_opt.name.clone()
+                    };
+                    let target_name = leaf_opt.name.clone();
+                    div()
+                        .id(("slash-opt-pill", pill_idx))
+                        .debug_selector(move || format!("slash-opt-pill-{pill_idx}"))
+                        .px(px(8.))
+                        .py(px(3.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .font_weight(FontWeight(if is_focused { 600. } else { 500. }))
+                        .when(is_focused, |pill| {
+                            pill.bg(color("--brand-500")).text_color(gpui::white())
+                        })
+                        .when(!is_focused && is_filled, |pill| {
+                            pill.bg(color("--background-mod-strong"))
+                                .text_color(color("--text-strong"))
+                        })
+                        .when(!is_focused && !is_filled, |pill| {
+                            pill.bg(color("--background-mod-subtle"))
+                                .text_color(color("--text-muted"))
+                        })
+                        .hover(|pill| {
+                            if is_focused {
+                                pill
+                            } else {
+                                pill.bg(color("--background-mod-strong"))
+                            }
+                        })
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, window, cx| {
+                                window.prevent_default();
+                                this.focus_option(target_name.clone(), cx);
+                                window.focus(&this.composer.read(cx).focus_handle(cx), cx);
+                                cx.stop_propagation();
+                            }),
+                        )
+                        .child(label)
+                }))
+        });
         let rows: Vec<AnyElement> = choices
             .into_iter()
             .enumerate()
@@ -2327,7 +2542,8 @@ impl Root {
                     window.prevent_default();
                     cx.stop_propagation();
                 })
-                .child(
+                .children(option_pills)
+                .children(opt.map(|o| {
                     div()
                         .flex_none()
                         .h(px(32.))
@@ -2337,8 +2553,8 @@ impl Root {
                         .text_size(px(14.))
                         .font_weight(FontWeight(600.))
                         .text_color(color("--text-default"))
-                        .child(opt.name.clone()),
-                )
+                        .child(o.name)
+                }))
                 .children(hint.map(|hint| {
                     div()
                         .flex_none()
@@ -3267,6 +3483,58 @@ mod tests {
         assert!(ac_dm.get("guild_id").is_none());
         assert!(ac_dm["data"].get("guild_id").is_none());
         assert_eq!(ac_dm["data"]["application_command"]["integration_types"], json!([1]));
+    }
+
+    #[test]
+    fn current_option_for_allows_focusing_optional_and_skipped_options() {
+        let opt_a = Opt {
+            name: "alpha".to_owned(),
+            description: String::new(),
+            kind: STRING,
+            required: false,
+            choices: Vec::new(),
+            channel_types: Vec::new(),
+            autocomplete: false,
+            max_length: None,
+            options: Vec::new(),
+        };
+        let opt_b = Opt {
+            name: "beta".to_owned(),
+            ..opt_a.clone()
+        };
+        let cmd = Cmd {
+            id: "1".to_owned(),
+            name: "test".to_owned(),
+            description: String::new(),
+            app_id: "2".to_owned(),
+            app_name: "Bot".to_owned(),
+            icon: None,
+            options: vec![opt_a.clone(), opt_b.clone()],
+            raw: json!({}),
+            built_in: None,
+        };
+        assert_eq!(current_option_for(&cmd, &[], None).unwrap().name, "alpha");
+        assert_eq!(
+            current_option_for(&cmd, &[], Some("beta")).unwrap().name,
+            "beta"
+        );
+        let skipped_a = Filled {
+            opt: opt_a,
+            value: Value::Null,
+            shown: String::new(),
+        };
+        assert_eq!(
+            current_option_for(&cmd, &[skipped_a.clone()], None)
+                .unwrap()
+                .name,
+            "beta"
+        );
+        assert_eq!(
+            current_option_for(&cmd, &[skipped_a], Some("alpha"))
+                .unwrap()
+                .name,
+            "alpha"
+        );
     }
 }
 
