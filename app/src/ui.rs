@@ -3155,6 +3155,51 @@ impl Root {
         (self.combined_sidebar_width() - self.ui_density().panels_spacing() * 2.).max(180.)
     }
 
+    /// Horizontal `(left, width)` of the bottom-left account user panel.
+    pub(in crate::ui) fn user_panel_box_x(&self) -> (f32, f32) {
+        let Some(layout) = theme_layout() else {
+            return (self.ui_density().panels_spacing(), self.user_panel_width());
+        };
+        let rail_w = Self::side_rail_width();
+        let side_w = if plugin_hooks::collapsible_ui::channel_list_collapsed() {
+            0.
+        } else {
+            self.sidebar_width()
+        };
+        if layout.rail_full_height && rail_w > 0. && side_w > 0. {
+            (layout.gap + rail_w + layout.gap, side_w)
+        } else if rail_w > 0. && side_w > 0. {
+            (layout.gap, rail_w + layout.gap + side_w)
+        } else {
+            (layout.gap, (rail_w + side_w).max(180.))
+        }
+    }
+
+    /// `(left, top, bottom)` offsets anchoring `#status-popout` cleanly above the user panel,
+    /// beside any full-height server rail, and below the top chrome.
+    pub(in crate::ui) fn status_popout_anchor(
+        &self,
+        viewport_w: f32,
+        viewport_h: f32,
+    ) -> (f32, f32, f32) {
+        let (panel_left, _) = self.user_panel_box_x();
+        let top_h = if plugin_hooks::collapsible_ui::title_bar_collapsed() {
+            0.
+        } else {
+            system24::titlebar_height() + system24::titlebar_bottom_margin()
+        };
+        status_popout_anchor_in(
+            theme_layout(),
+            panel_left,
+            top_h,
+            rail_inset(false),
+            rail_inset(true),
+            self.user_panel_height.map_or(58., f32::from),
+            viewport_w,
+            viewport_h,
+        )
+    }
+
     /// Width the gaps of a floating-panel theme take from the page: before the server list, after it and after the
     /// channel list, and after the page.
     pub(in crate::ui) fn theme_layout_inset(&self) -> f32 {
@@ -3936,6 +3981,7 @@ impl Root {
                 self.relationship_notifier_dispatch(&name, &data, cx);
                 // Not in the pinned client: BypassStatus' MESSAGE_CREATE (`plugin_hooks/bypass_status.rs`).
                 self.bypass_status_dispatch(&name, &data, cx);
+                self.last_activity_dispatch(&name, &data);
                 self.hop_on_dispatch(&name, &data, cx);
                 self.message_notifier_dispatch(&name, &data, cx);
                 plugin_hooks::reaction_timestamps::observe_dispatch(&name, &data);
@@ -12772,19 +12818,7 @@ impl Root {
             // A floating-panel theme: a gap from the window's edges, under the server list and the channel list (the
             // channel list only when the server list runs the full height), the theme's corners and border.
             .when_some(theme_layout(), |panel, layout| {
-                let rail_w = Self::side_rail_width();
-                let side_w = if plugin_hooks::collapsible_ui::channel_list_collapsed() {
-                    0.
-                } else {
-                    self.sidebar_width()
-                };
-                let (left, width) = if layout.rail_full_height && rail_w > 0. && side_w > 0. {
-                    (layout.gap + rail_w + layout.gap, side_w)
-                } else if rail_w > 0. && side_w > 0. {
-                    (layout.gap, rail_w + layout.gap + side_w)
-                } else {
-                    (layout.gap, (rail_w + side_w).max(180.))
-                };
+                let (left, width) = self.user_panel_box_x();
                 panel
                     .left(px(left))
                     .bottom(px(layout.gap + rail_inset(true)))
@@ -16650,6 +16684,8 @@ impl Root {
                         .child(self.edit_box(EditBox::Chat(message, editor), cx))
                         .children(self.accessories(message, cx))
                         .children((!is_starter).then(|| self.reactions(message, cx)).flatten())
+                        .children(self.translate_plus_accessory(message, cx))
+                        .children(self.translate_accessory(message, cx))
                         .into_any_element(),
                     (None, _) if missing_starter => self.starter_missing_line(message),
                     (None, Some(upload)) => upload,
@@ -23453,6 +23489,34 @@ fn resolve_inline_emoji(
     fallback
 }
 
+fn status_popout_anchor_in(
+    layout: Option<dc_themes::ThemeLayout>,
+    panel_left: f32,
+    top_h: f32,
+    top_rail: f32,
+    bottom_rail: f32,
+    panel_height: f32,
+    viewport_w: f32,
+    viewport_h: f32,
+) -> (f32, f32, f32) {
+    let Some(layout) = layout else {
+        return (8., 8., 72.);
+    };
+    let top = (top_h + top_rail).max(layout.gap);
+    let bottom_base = layout.gap + bottom_rail + panel_height + layout.gap;
+    let left = if viewport_w > 0. {
+        panel_left.min((viewport_w - 304. - layout.gap).max(layout.gap))
+    } else {
+        panel_left
+    };
+    let bottom = if viewport_h > 0. {
+        bottom_base.min((viewport_h - top - 164.).max(72.))
+    } else {
+        bottom_base
+    };
+    (left, top, bottom)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{block_gaps, relative_time};
@@ -24145,6 +24209,30 @@ mod tests {
         assert_eq!(
             all.map(Density::nameplate_preview_large_height),
             [48., 52., 58.]
+        );
+    }
+
+    #[test]
+    fn status_popout_anchor_clears_rail_titlebar_and_user_panel() {
+        let layout = super::system24::layout();
+        let top_h = super::system24::titlebar_height() + super::system24::titlebar_bottom_margin();
+        let panel_left = layout.gap + 72. + layout.gap;
+        let (left, top, bottom) = super::status_popout_anchor_in(
+            Some(layout),
+            panel_left,
+            top_h,
+            0.,
+            0.,
+            58.,
+            1280.,
+            720.,
+        );
+        assert_eq!(left, panel_left);
+        assert_eq!(top, 50.);
+        assert_eq!(bottom, 12. + 58. + 12.);
+        assert_eq!(
+            super::status_popout_anchor_in(None, 8., 0., 0., 0., 58., 1280., 720.),
+            (8., 8., 72.)
         );
     }
 }

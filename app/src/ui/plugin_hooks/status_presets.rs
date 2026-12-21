@@ -80,6 +80,7 @@ impl Root {
     pub(in crate::ui) fn status_presets_submenu(
         &self,
         menu_bg: gpui::Rgba,
+        viewport: gpui::Size<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let saved = presets();
@@ -168,7 +169,7 @@ impl Root {
             .on_mouse_down(gpui::MouseButton::Middle, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(gpui::MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .absolute()
-            .left(px(591.))
+            .left(px(self.status_menu_left(viewport) + 295.))
             .top(px(top))
             .w(px(240.))
             .max_h(px(300.))

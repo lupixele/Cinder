@@ -367,6 +367,7 @@ impl Root {
             self.autocomplete.hidden = None;
         }
         let trigger = match (caret, &self.autocomplete.hidden) {
+            (Some(_), None) if owner.is_composer() && self.slash.pending.is_some() => None,
             (Some(caret), None) if owner.is_composer() => {
                 ac::detect(&text, caret, guild_id.is_none())
                     // Not in the pinned client: BetterPlusReacts (`plugin_hooks/better_plus_reacts.rs`).

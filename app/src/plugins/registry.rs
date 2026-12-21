@@ -6987,6 +6987,47 @@ pub(crate) const DEFS: &[Def] = &[
         settings: &[],
     },
     Def {
+        id: "LastActivity",
+        name: "LastActivity",
+        description: "Tracks users' last seen online time and most recent message, shown right inside their profile.",
+        origin: Origin::Equicord,
+        source: "src/equicordplugins/lastActivity/index.tsx",
+        authors: &["Cinder"],
+        default_on: false,
+        settings: &[
+            Setting {
+                key: "showLastOnline",
+                label: "Show Last Seen Online",
+                description: "Show when the user was last seen online or their active status.",
+                kind: Kind::Switch { default: true },
+            },
+            Setting {
+                key: "showLastMessage",
+                label: "Show Last Message",
+                description: "Show when and where the user sent their last seen message.",
+                kind: Kind::Switch { default: true },
+            },
+            Setting {
+                key: "showInPopout",
+                label: "Show in Profile Popouts",
+                description: "Display the Last Activity card in user profile popouts.",
+                kind: Kind::Switch { default: true },
+            },
+            Setting {
+                key: "showInModal",
+                label: "Show in Full Profile & DM Sidebar",
+                description: "Display Last Activity in the full profile modal and DM profile sidebar.",
+                kind: Kind::Switch { default: true },
+            },
+            Setting {
+                key: "relativeTime",
+                label: "Show Relative Times",
+                description: "Include relative timestamps (such as 5m ago) next to the exact time.",
+                kind: Kind::Switch { default: true },
+            },
+        ],
+    },
+    Def {
         id: "LimitlessScreenshare",
         name: "LimitlessScreenshare",
         description: "Adds a slider for screenshare resolution and fps.",

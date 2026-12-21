@@ -1632,6 +1632,23 @@ impl Root {
         }
     }
 
+    /// Updates a live plugin text setting box when changed externally (e.g. from a quick modal).
+    pub(in crate::ui) fn sync_plugin_text_field(
+        &self,
+        id: &'static str,
+        key: &'static str,
+        value: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(editor) = self.settings_extra.mods.fields.get(&(id, key)).cloned() {
+            editor.update(cx, |editor, _| {
+                if editor.text() != value {
+                    editor.set_text(value);
+                }
+            });
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn list_setting_editor(
         &self,

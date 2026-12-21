@@ -3,11 +3,12 @@
 //! and composer auto-translate before sending.
 
 use super::super::Root;
+use super::super::thread_side::SideSend;
 use super::super::tooltip::{Body, Side, Tip};
 use super::super::{color, icon};
 use super::{action_chip, plugin_modal};
 use crate::net::Request;
-use crate::plugins::translate_ext::{LANGUAGES, TranslateService};
+use crate::plugins::translate_ext::{LANGUAGES, TranslateService, resolve_lang_code};
 use crate::plugins::{self, State};
 use dc_state::{Id, Message};
 use gpui::{
@@ -21,6 +22,12 @@ use std::collections::HashMap;
 const ID: &str = "Translate";
 const RX_PREFIX: &str = "plugin-vctrans-rx:";
 const TX_PREFIX: &str = "plugin-vctrans-tx:";
+const MAX_SHOWN_RX: usize = 256;
+
+struct PendingTx {
+    content: String,
+    side: Option<(Id, SideSend)>,
+}
 
 #[derive(Clone, Debug)]
 struct Cfg {
@@ -38,9 +45,8 @@ struct Cfg {
 #[derive(Default)]
 struct TransState {
     next_tx: u64,
-    pending_tx: HashMap<u64, String>,
+    pending_tx: HashMap<u64, PendingTx>,
     shown_rx: HashMap<Id, (String, String)>,
-    channel: Option<Id>,
     modal_open: bool,
     picking_field: Option<&'static str>,
     auto_notice: Option<String>,
@@ -139,6 +145,15 @@ fn lang_name(code: &str) -> &str {
         .map_or(code, |(_, name)| *name)
 }
 
+fn resolved_pair(input: &str, output: &str) -> (String, String) {
+    let src = resolve_lang_code(input);
+    let tgt = resolve_lang_code(output);
+    (
+        if src.is_empty() { "auto".to_owned() } else { src },
+        if tgt.is_empty() { "en".to_owned() } else { tgt },
+    )
+}
+
 impl Root {
     pub(in crate::ui) fn translate_start_message(&mut self, message: Id, content: String) {
         if plugins::bypassed() {
@@ -150,12 +165,13 @@ impl Root {
         if content.trim().is_empty() {
             return;
         }
+        let (source, target) = resolved_pair(&cfg.received_input, &cfg.received_output);
         let _ = self.requests.send(Request::PluginTranslateExt {
             key: format!("{RX_PREFIX}{message}"),
             service: cfg.service,
             secret: secret_for(&cfg),
-            source: cfg.received_input,
-            target: cfg.received_output,
+            source,
+            target,
             text: content,
         });
     }
@@ -165,28 +181,55 @@ impl Root {
         content: &str,
         cx: &mut Context<Self>,
     ) -> bool {
-        if plugins::bypassed() {
-            return false;
+        self.queue_outgoing_translation(content, None, cx).is_none()
+    }
+
+    pub(in crate::ui) fn translate_intercept_side_outgoing(
+        &mut self,
+        channel: Id,
+        content: &str,
+        send: SideSend,
+        cx: &mut Context<Self>,
+    ) -> Option<SideSend> {
+        self.queue_outgoing_translation(content, Some((channel, send)), cx)
+    }
+
+    /// Returns `None` when outgoing translation was queued, or `Some(send)` unchanged to fall back.
+    fn queue_outgoing_translation(
+        &mut self,
+        content: &str,
+        side: Option<(Id, SideSend)>,
+        cx: &mut Context<Self>,
+    ) -> Option<SideSend> {
+        if plugins::bypassed() || content.trim().is_empty() {
+            return side.map(|(_, send)| send);
         }
         let Some(cfg) = plugins::with(read_in) else {
-            return false;
+            return side.map(|(_, send)| send);
         };
-        if !cfg.auto_translate || content.trim().is_empty() {
-            return false;
+        if !cfg.auto_translate {
+            return side.map(|(_, send)| send);
         }
         let seq = STATE.with(|c| {
             let mut st = c.borrow_mut();
             st.next_tx += 1;
             let seq = st.next_tx;
-            st.pending_tx.insert(seq, content.to_owned());
+            st.pending_tx.insert(
+                seq,
+                PendingTx {
+                    content: content.to_owned(),
+                    side,
+                },
+            );
             seq
         });
+        let (source, target) = resolved_pair(&cfg.sent_input, &cfg.sent_output);
         let _ = self.requests.send(Request::PluginTranslateExt {
             key: format!("{TX_PREFIX}{seq}"),
             service: cfg.service,
             secret: secret_for(&cfg),
-            source: cfg.sent_input,
-            target: cfg.sent_output,
+            source,
+            target,
             text: content.to_owned(),
         });
         if cfg.show_tooltip {
@@ -195,7 +238,7 @@ impl Root {
             });
         }
         cx.notify();
-        true
+        None
     }
 
     pub(in crate::ui) fn translate_fetched(
@@ -212,7 +255,14 @@ impl Root {
             ) {
                 let src = body["src"].as_str().unwrap_or("auto").to_owned();
                 STATE.with(|c| {
-                    c.borrow_mut().shown_rx.insert(id, (src, text.to_owned()));
+                    let mut st = c.borrow_mut();
+                    if st.shown_rx.len() >= MAX_SHOWN_RX
+                        && !st.shown_rx.contains_key(&id)
+                        && let Some(evict) = st.shown_rx.keys().next().copied()
+                    {
+                        st.shown_rx.remove(&evict);
+                    }
+                    st.shown_rx.insert(id, (src, text.to_owned()));
                 });
             } else if let Some(err) = body["error"].as_str() {
                 self.put_app_toast(err.to_owned(), true, cx);
@@ -222,18 +272,24 @@ impl Root {
         }
         if let Some(seq_str) = key.strip_prefix(TX_PREFIX) {
             let seq = seq_str.parse::<u64>().unwrap_or(0);
-            let fallback = STATE.with(|c| c.borrow_mut().pending_tx.remove(&seq));
+            let pending = STATE.with(|c| c.borrow_mut().pending_tx.remove(&seq));
             STATE.with(|c| c.borrow_mut().auto_notice = None);
-            let out = if body["ok"].as_bool() == Some(true) {
-                body["text"].as_str().map(str::to_owned).or(fallback)
+            let translated = if body["ok"].as_bool() == Some(true) {
+                body["text"].as_str().map(str::to_owned)
             } else {
                 if let Some(err) = body["error"].as_str() {
                     self.put_app_toast(err.to_owned(), true, cx);
                 }
-                fallback
+                None
             };
-            if let Some(text) = out {
-                self.send_bypass_warning(text);
+            if let Some(pending) = pending {
+                let text = translated.unwrap_or(pending.content);
+                match pending.side {
+                    Some((channel, send)) => {
+                        self.start_local_send(channel, text, send.files, send.reply, Vec::new());
+                    }
+                    None => self.send_bypass_warning(text),
+                }
             }
             cx.notify();
             return true;
@@ -246,65 +302,103 @@ impl Root {
         message: &Message,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        use crate::inline::{BoxStyle, Piece};
         if !on() {
             STATE.with(|c| c.borrow_mut().shown_rx.clear());
             return None;
         }
-        let moved = STATE.with(|c| {
-            let mut st = c.borrow_mut();
-            if st.channel != self.channel {
-                st.channel = self.channel;
-                true
-            } else {
-                false
-            }
-        });
-        if moved {
-            STATE.with(|c| c.borrow_mut().shown_rx.clear());
-        }
         let (src, text) = STATE.with(|c| c.borrow().shown_rx.get(&message.id).cloned())?;
+        let size = self.chat_font_size();
+        let line = (size * 1.375).round();
+        let emoji = (22. * size / 16.).round();
+        let muted: gpui::Hsla = color("--text-muted").into();
+        let plain = |text: String| dc_markdown::Span {
+            text,
+            style: dc_markdown::Style {
+                italic: true,
+                ..dc_markdown::Style::default()
+            },
+            kind: dc_markdown::Kind::Text,
+        };
+        let mut spans: Vec<dc_markdown::Span> = Vec::new();
+        for (index, block) in dc_markdown::parse(&text).iter().enumerate() {
+            if index > 0 {
+                spans.push(plain("\n".to_owned()));
+            }
+            match block {
+                dc_markdown::Block::Code { text, .. } => spans.push(plain(text.clone())),
+                other => spans.extend(super::super::block_spans(other).iter().cloned().map(
+                    |mut span| {
+                        span.style.italic = true;
+                        span
+                    },
+                )),
+            }
+        }
+        let links = super::super::link_runs(&spans);
+        let mut pieces: Vec<Piece> = Vec::with_capacity(spans.len() + 4);
+        let mut badge = self.piece(&plain(String::new()), muted, size, 400., emoji);
+        badge.boxed = Some(BoxStyle {
+            picture: None,
+            icon: Some((
+                "icons/plugin_translate.svg".into(),
+                px(16.),
+                px(16. + size / 4.),
+            )),
+            padding_x: px(0.),
+            height: px(16.),
+            top: px((line - 16.) / 2. - 1.),
+            background: gpui::Hsla::transparent_black(),
+            border: gpui::Hsla::transparent_black(),
+            radius: px(0.),
+            text_line_height: px(line),
+            text_top: px(0.),
+            ..BoxStyle::default()
+        });
+        pieces.push(badge);
+        pieces.extend(
+            spans
+                .iter()
+                .map(|span| self.piece(span, muted, size, 400., emoji)),
+        );
+        pieces.push(self.piece(
+            &plain(format!(" (translated from {} — ", lang_name(&src))),
+            muted,
+            size,
+            400.,
+            emoji,
+        ));
+        let dismiss_at = pieces.len();
+        let mut dismiss = self.piece(
+            &plain("Dismiss".to_owned()),
+            color("--text-link").into(),
+            size,
+            400.,
+            emoji,
+        );
+        dismiss.hover_underline = true;
+        pieces.push(dismiss);
+        pieces.push(self.piece(&plain(")".to_owned()), muted, size, 400., emoji));
         let id = message.id;
+        let root = cx.weak_entity();
         Some(
             div()
                 .id(SharedString::from(format!("vc-trans-acc-{id}")))
-                .mt(px(4.))
-                .flex()
-                .items_center()
-                .flex_wrap()
-                .gap(px(6.))
-                .child(icon("plugin_translate", 14., "--text-muted"))
+                .mt(px(size / 2.))
+                .min_w(px(0.))
                 .child(
-                    div()
-                        .text_size(px(13.))
-                        .text_color(color("--text-muted"))
-                        .child(text),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(color("--text-muted"))
-                        .child(format!("(translated from {} — ", lang_name(&src))),
-                )
-                .child(
-                    div()
-                        .id(SharedString::from(format!("vc-trans-dismiss-{id}")))
-                        .text_size(px(11.))
-                        .text_color(color("--text-link"))
-                        .cursor_pointer()
-                        .hover(|s| s.underline())
-                        .child("Dismiss")
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            STATE.with(|c| {
-                                c.borrow_mut().shown_rx.remove(&id);
-                            });
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(color("--text-muted"))
-                        .child(")"),
+                    crate::inline::inline(pieces, px(line))
+                        .direction(crate::inline::Direction::AutoLeft)
+                        .on_piece_click(move |piece, _, cx| {
+                            if piece == dismiss_at {
+                                STATE.with(|c| c.borrow_mut().shown_rx.remove(&id));
+                                let _ = root.update(cx, |_, cx| cx.notify());
+                            } else if let Some(Some((url, label))) =
+                                piece.checked_sub(1).and_then(|at| links.get(at)).cloned()
+                            {
+                                let _ = root.update(cx, |this, cx| this.follow_link(&url, &label, cx));
+                            }
+                        }),
                 )
                 .into_any_element(),
         )
@@ -417,6 +511,7 @@ impl Root {
                 .child(
                     div()
                         .id("vc-trans-lang-list")
+                        .h(px(240.))
                         .max_h(px(240.))
                         .overflow_y_scroll()
                         .flex()
@@ -438,10 +533,16 @@ impl Root {
                                         .items_center()
                                         .justify_between()
                                         .hover(|s| s.bg(color("--interactive-background-hover")))
-                                        .on_click(cx.listener(move |_, _, _, cx| {
+                                        .on_click(cx.listener(move |this, _, _, cx| {
                                             plugins::update(|s| {
                                                 s.set_value(ID, field_key, &Value::from(code_str));
                                             });
+                                            this.sync_plugin_text_field(
+                                                ID,
+                                                field_key,
+                                                code_str,
+                                                cx,
+                                            );
                                             STATE.with(|c| c.borrow_mut().picking_field = None);
                                             cx.notify();
                                         }))
@@ -489,7 +590,10 @@ impl Root {
                                 .text_size(px(12.))
                                 .font_weight(FontWeight(600.))
                                 .text_color(color("--text-link"))
-                                .child(format!("{} ({cur})", lang_name(cur))),
+                                .child({
+                                    let code = resolve_lang_code(cur);
+                                    format!("{} ({code})", lang_name(&code))
+                                }),
                         ),
                 );
             }

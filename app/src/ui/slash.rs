@@ -678,6 +678,7 @@ pub(super) struct Pending {
     pub selected: usize,
     /// The arrows moved the highlight in the current option's list: Enter picks it rather than skipping the option.
     pub navigated: bool,
+    pub option_scroll: ScrollHandle,
 }
 
 /// The options now being asked: the command's, or those of the sub-command or group chosen so far.
@@ -802,11 +803,16 @@ pub(super) fn parse_autocomplete_choices(choices: &[Value], option_kind: u64) ->
         .filter_map(|choice| {
             let label = choice["name_localized"]
                 .as_str()
+                .filter(|s| !s.is_empty())
                 .or_else(|| choice["name"].as_str())?
                 .to_owned();
             let raw_val = &choice["value"];
             let value = if option_kind == INTEGER
                 && let Some(n) = raw_val.as_str().and_then(|s| s.parse::<i64>().ok())
+            {
+                json!(n)
+            } else if option_kind == NUMBER
+                && let Some(n) = raw_val.as_str().and_then(|s| s.parse::<f64>().ok())
             {
                 json!(n)
             } else {
@@ -826,7 +832,7 @@ pub(super) fn filter_channel_choices(
     opt: &Opt,
     query: &str,
 ) -> Vec<Choice> {
-    let query = query.trim().to_lowercase();
+    let query = query.trim().trim_start_matches('#').to_lowercase();
     let keep = |label: &str| query.is_empty() || label.to_lowercase().contains(&query);
     let mut channels: Vec<&Channel> = guild
         .channels
@@ -1144,6 +1150,7 @@ impl Root {
             filled: Vec::new(),
             selected: 0,
             navigated: false,
+            option_scroll: ScrollHandle::new(),
         });
         self.autocomplete.open = None;
         let text = text.to_owned();
@@ -1244,16 +1251,24 @@ impl Root {
                 .cloned()
                 .collect();
         }
-        let query = query.trim().to_lowercase();
-        let keep = |label: &str| query.is_empty() || label.to_lowercase().contains(&query);
+        let raw_query = query.trim().to_lowercase();
+        let entity_query = raw_query.trim_start_matches('@');
+        let keep = |label: &str| raw_query.is_empty() || label.to_lowercase().contains(&raw_query);
+        let keep_entity =
+            |label: &str| entity_query.is_empty() || label.to_lowercase().contains(entity_query);
         let mut out: Vec<Choice> = Vec::new();
         if !opt.choices.is_empty() {
-            out.extend(opt.choices.iter().filter(|(label, _)| keep(label)).map(
-                |(label, value)| Choice {
-                    label: label.clone(),
-                    value: value.clone(),
-                },
-            ));
+            out.extend(
+                opt.choices
+                    .iter()
+                    .filter(|(label, value)| {
+                        keep(label) || value.as_str().is_some_and(keep)
+                    })
+                    .map(|(label, value)| Choice {
+                        label: label.clone(),
+                        value: value.clone(),
+                    }),
+            );
             return out;
         }
         match opt.kind {
@@ -1272,7 +1287,7 @@ impl Root {
                     let label = nick
                         .clone()
                         .unwrap_or_else(|| user.display_name().to_owned());
-                    if keep(&label) || keep(&user.username) {
+                    if keep_entity(&label) || keep_entity(&user.username) {
                         out.push(Choice {
                             label,
                             value: json!(user.id.to_string()),
@@ -1280,17 +1295,17 @@ impl Root {
                     }
                 }
                 if opt.kind == MENTIONABLE {
-                    out.extend(self.role_choices(&query));
+                    out.extend(self.role_choices(entity_query));
                 }
             }
-            ROLE => out.extend(self.role_choices(&query)),
+            ROLE => out.extend(self.role_choices(entity_query)),
             CHANNEL => {
                 if let Some(guild) = self.current_guild() {
                     out.extend(filter_channel_choices(
                         guild,
                         self.stores.me(),
                         opt,
-                        &query,
+                        &raw_query,
                     ));
                 }
             }
@@ -1739,11 +1754,13 @@ impl Root {
             match keys.key.as_str() {
                 "up" if !keys.modifiers.shift => {
                     list.selected = (list.selected + count - 1) % count;
-                    list.scroll.scroll_to_item(list.selected);
+                    let row_at = slash_visual_row_index(&list.commands, list.selected);
+                    list.scroll.scroll_to_item(row_at);
                 }
                 "down" if !keys.modifiers.shift => {
                     list.selected = (list.selected + 1) % count;
-                    list.scroll.scroll_to_item(list.selected);
+                    let row_at = slash_visual_row_index(&list.commands, list.selected);
+                    list.scroll.scroll_to_item(row_at);
                 }
                 "tab" | "enter" if !keys.modifiers.shift => {
                     let at = list.selected;
@@ -1778,6 +1795,7 @@ impl Root {
                         (pending.selected + 1) % count
                     };
                     pending.navigated = true;
+                    pending.option_scroll.scroll_to_item(pending.selected);
                 }
             }
             "tab" if !keys.modifiers.shift => self.advance_pending(false, cx),
@@ -1990,6 +2008,22 @@ fn group_key(command: &Cmd) -> &str {
     &command.app_id
 }
 
+fn slash_visual_row_index(commands: &[Cmd], selected: usize) -> usize {
+    let mut row = 0usize;
+    let mut last: Option<&str> = None;
+    for (index, command) in commands.iter().enumerate() {
+        if last != Some(group_key(command)) {
+            last = Some(group_key(command));
+            row += 1;
+        }
+        if index == selected {
+            return row;
+        }
+        row += 1;
+    }
+    row
+}
+
 impl Root {
     fn command_icon(&self, command: &Cmd, size: f32) -> AnyElement {
         let picture = command.icon.as_ref().and_then(|hash| {
@@ -2058,6 +2092,7 @@ impl Root {
             rows.push(
                 div()
                     .id(("slash-row", index))
+                    .debug_selector(move || format!("slash-row-{index}"))
                     .h(px(56.))
                     .px(px(8.))
                     .pt(px(8.))
@@ -2101,6 +2136,7 @@ impl Root {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, window, cx| {
+                            window.prevent_default();
                             this.accept_command(index, window, cx);
                             cx.stop_propagation();
                         }),
@@ -2118,6 +2154,10 @@ impl Root {
                 .mb(px(8.))
                 .max_h(px(LIST_HEIGHT))
                 .occlude()
+                .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                })
                 .rounded(px(5.))
                 .overflow_hidden()
                 .bg(color("--background-surface-high"))
@@ -2242,6 +2282,8 @@ impl Root {
                 let shown = choice.label.clone();
                 div()
                     .id(("slash-choice", index))
+                    .debug_selector(move || format!("slash-choice-{index}"))
+                    .flex_none()
                     .h(px(32.))
                     .px(px(8.))
                     .rounded(px(3.))
@@ -2255,8 +2297,10 @@ impl Root {
                     .child(choice.label)
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
+                        cx.listener(move |this, _, window, cx| {
+                            window.prevent_default();
                             this.fill_option(value.clone(), shown.clone(), false, cx);
+                            window.focus(&this.composer.read(cx).focus_handle(cx), cx);
                             cx.stop_propagation();
                         }),
                     )
@@ -2273,11 +2317,19 @@ impl Root {
                 .mb(px(8.))
                 .max_h(px(LIST_HEIGHT))
                 .occlude()
+                .overflow_hidden()
+                .flex()
+                .flex_col()
                 .rounded(px(5.))
                 .bg(color("--background-surface-high"))
                 .p(px(8.))
+                .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                })
                 .child(
                     div()
+                        .flex_none()
                         .h(px(32.))
                         .px(px(8.))
                         .flex()
@@ -2289,6 +2341,7 @@ impl Root {
                 )
                 .children(hint.map(|hint| {
                     div()
+                        .flex_none()
                         .px(px(8.))
                         .pb(px(8.))
                         .text_size(px(12.))
@@ -2299,8 +2352,11 @@ impl Root {
                 .child(
                     div()
                         .id("slash-options-scroll")
+                        .flex_1()
+                        .min_h(px(0.))
                         .max_h(px(300.))
                         .overflow_y_scroll()
+                        .track_scroll(&pending.option_scroll)
                         .children(rows),
                 )
                 .into_any_element(),
@@ -3522,6 +3578,149 @@ mod window_tests {
                     "/users/@me/application-command-index".to_owned(),
                 )]
             );
+        });
+    }
+
+    #[test]
+    fn slash_popup_and_options_respond_to_mouse_click_and_tab() {
+        run_on_big_stack(|cx| {
+            let (root, _rx, cx) = setup(cx);
+            let guild_index = json!({
+                "applications": [{"id": "55", "name": "MusicBot", "bot_id": "550"}],
+                "application_commands": [{
+                    "id": "66",
+                    "application_id": "55",
+                    "version": "1",
+                    "type": 1,
+                    "name": "music",
+                    "description": "Play tracks",
+                    "contexts": [0],
+                    "integration_types": [0],
+                    "options": [{
+                        "type": SUB_COMMAND,
+                        "name": "play",
+                        "description": "Play a track",
+                        "options": [
+                            {"type": STRING, "name": "query", "description": "Song", "required": true, "autocomplete": true},
+                            {"type": USER, "name": "for_user", "description": "Listener", "required": false}
+                        ]
+                    }]
+                }]
+            });
+            root.update(cx, |root, cx| {
+                root.update(
+                    Update::Fetched {
+                        key: format!("command-index:guild:{GUILD}"),
+                        body: guild_index,
+                    },
+                    cx,
+                );
+                root.composer.update(cx, |ed, cx| {
+                    ed.set_text("/mus");
+                    cx.notify();
+                });
+                root.refresh_autocomplete(true, cx);
+            });
+            cx.run_until_parked();
+
+            // 1) Click the suggested `/music` command row with the mouse.
+            let row_bounds = cx
+                .debug_bounds("slash-row-0")
+                .expect("slash-row-0 should render");
+            cx.simulate_mouse_down(
+                row_bounds.center(),
+                MouseButton::Left,
+                gpui::Modifiers::none(),
+            );
+            cx.simulate_mouse_up(
+                row_bounds.center(),
+                MouseButton::Left,
+                gpui::Modifiers::none(),
+            );
+            cx.run_until_parked();
+            root.read_with(cx, |root, _| {
+                let pending = root.slash.pending.as_ref().expect("pending open after click");
+                assert_eq!(pending.cmd.name, "music");
+                assert!(pending.filled.is_empty());
+            });
+
+            // 2) Click the suggested `play` subcommand in `option_popup` with the mouse.
+            let choice_bounds = cx
+                .debug_bounds("slash-choice-0")
+                .expect("slash-choice-0 should render for subcommand");
+            cx.simulate_mouse_down(
+                choice_bounds.center(),
+                MouseButton::Left,
+                gpui::Modifiers::none(),
+            );
+            cx.simulate_mouse_up(
+                choice_bounds.center(),
+                MouseButton::Left,
+                gpui::Modifiers::none(),
+            );
+            cx.run_until_parked();
+
+            // 3) Deliver autocomplete suggestions for `query` and accept choice 0 via Tab.
+            let nonce = root.read_with(cx, |root, _| {
+                let pending = root.slash.pending.as_ref().unwrap();
+                assert_eq!(pending.filled.len(), 1);
+                assert_eq!(pending.filled[0].opt.name, "play");
+                root.slash
+                    .autocomplete_nonce
+                    .clone()
+                    .expect("autocomplete nonce queued")
+            });
+            root.update(cx, |root, cx| {
+                root.slash_autocomplete_response(
+                    &json!({
+                        "nonce": nonce,
+                        "choices": [{"name": "Never Gonna Give You Up", "value": "nggyu"}]
+                    }),
+                    cx,
+                );
+            });
+            cx.run_until_parked();
+            cx.simulate_keystrokes("tab");
+            cx.run_until_parked();
+
+            // 4) Next option is USER: typing `@al` must not open `@` mention autocomplete or hijack Tab.
+            root.update(cx, |root, cx| {
+                root.stores.dispatch(
+                    "GUILD_MEMBERS_CHUNK",
+                    &json!({
+                        "guild_id": GUILD.to_string(),
+                        "members": [{"user": {"id": HUMAN.to_string(), "username": "alice"}, "roles": []}]
+                    }),
+                );
+                let pending = root.slash.pending.as_ref().unwrap();
+                assert_eq!(pending.filled.len(), 2);
+                assert_eq!(pending.filled[1].opt.name, "query");
+                assert_eq!(pending.filled[1].value, json!("nggyu"));
+                root.composer.update(cx, |ed, cx| {
+                    ed.set_text("@al");
+                    cx.notify();
+                });
+                root.refresh_autocomplete(true, cx);
+            });
+            cx.run_until_parked();
+            root.update(cx, |root, cx| {
+                assert!(
+                    root.autocomplete.open.is_none(),
+                    "@mention autocomplete must stay closed during slash option entry"
+                );
+                let choices = root.pending_choices(cx);
+                assert_eq!(choices.len(), 1);
+                assert_eq!(choices[0].label, "alice");
+            });
+            cx.simulate_keystrokes("tab");
+            cx.run_until_parked();
+            root.read_with(cx, |root, _| {
+                let pending = root.slash.pending.as_ref().unwrap();
+                assert_eq!(pending.filled.len(), 3);
+                assert_eq!(pending.filled[2].opt.name, "for_user");
+                assert_eq!(pending.filled[2].shown, "alice");
+                assert_eq!(pending.filled[2].value, json!(HUMAN.to_string()));
+            });
         });
     }
 }

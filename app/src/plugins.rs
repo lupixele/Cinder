@@ -31,6 +31,7 @@ pub(crate) mod image_filename;
 pub(crate) mod instant_screenshare;
 pub(crate) mod keep_current_channel;
 pub(crate) mod keyword_notify;
+pub(crate) mod last_activity;
 pub(crate) mod limitless_screenshare;
 pub(crate) mod message_logger_enhanced;
 pub(crate) mod more_user_tags;

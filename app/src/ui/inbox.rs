@@ -1033,7 +1033,9 @@ impl Root {
             .debug_selector(|| "inbox-message-body".to_owned())
             .children(body)
             .children(self.forwarded_block(message, cx))
-            .children(self.accessories(message, cx));
+            .children(self.accessories(message, cx))
+            .children(self.translate_plus_accessory(message, cx))
+            .children(self.translate_accessory(message, cx));
         self.block_offset_override.set(offset);
         self.media_width_override.set(width);
         self.inbox_message_channel.set(channel);

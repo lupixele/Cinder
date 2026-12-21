@@ -2416,6 +2416,7 @@ impl Root {
                 bio,
                 member_since,
                 voice_time: None,
+                last_activity: None,
                 connections: None,
                 games: None,
                 activity: Vec::new(),
@@ -2430,6 +2431,15 @@ impl Root {
             true,
             palette.token("--text-strong").into(),
             palette.token("--text-default").into(),
+        );
+        let last_activity = self.last_activity_profile_section(
+            user_id,
+            false,
+            true,
+            palette.token("--text-strong").into(),
+            palette.token("--text-default").into(),
+            palette.subtle,
+            cx,
         );
         let games = self.game_collection(
             "dm-profile",
@@ -2462,6 +2472,7 @@ impl Root {
             bio,
             member_since,
             voice_time,
+            last_activity,
             connections,
             games,
             activity,
@@ -2563,6 +2574,7 @@ impl Root {
             .children(parts.bio)
             .child(parts.member_since)
             .children(parts.voice_time)
+            .children(parts.last_activity)
             .children(parts.connections)
             .children(self.song_spotlight_profile_section(user_id, true, cx))
             .when(has_cards, |this| {
@@ -2822,6 +2834,7 @@ impl Root {
             .children(parts.game_friends)
             .child(parts.member_since)
             .children(parts.voice_time)
+            .children(parts.last_activity)
             .children(parts.connections);
         let body = div()
             .mx(px(16.))
@@ -2954,6 +2967,7 @@ struct SidebarParts {
     bio: Option<AnyElement>,
     member_since: AnyElement,
     voice_time: Option<AnyElement>,
+    last_activity: Option<AnyElement>,
     /// Not in the pinned client: ShowConnections' icons (`plugin_hooks/show_connections.rs`).
     connections: Option<AnyElement>,
     games: Option<AnyElement>,

@@ -1245,6 +1245,9 @@ impl Root {
         let height_cut = framed
             .as_ref()
             .map_or(0., |(_, frame)| frame.popout_height_cut(themed));
+        let viewport = window.viewport_size();
+        let (popout_left, popout_top, popout_bottom) =
+            self.status_popout_anchor(f32::from(viewport.width), f32::from(viewport.height));
         let shadows = if framed.is_some() {
             vec![BoxShadow {
                 color: hsla(
@@ -1281,7 +1284,7 @@ impl Root {
             .relative()
             .rounded(px(6.))
             .overflow_hidden()
-            .max_h((window.viewport_size().height - px(84. + height_cut)).max(px(160.)))
+            .max_h((viewport.height - px(popout_top + popout_bottom + 4. + height_cut)).max(px(160.)))
             .bg(palette.overlay)
             .pb(px(4.))
             .flex()
@@ -1375,7 +1378,7 @@ impl Root {
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .relative()
             .w(px(304.))
-            .max_h((window.viewport_size().height - px(80. + height_cut)).max(px(164.)))
+            .max_h((viewport.height - px(popout_top + popout_bottom + height_cut)).max(px(164.)))
             .p(px(2.))
             .children(frame_back)
             .rounded(px(8.))
@@ -1421,15 +1424,15 @@ impl Root {
             .child(
                 div()
                     .absolute()
-                    .left(px(8.))
-                    .top(px(8.))
-                    .bottom(px(72.))
+                    .left(px(popout_left))
+                    .top(px(popout_top))
+                    .bottom(px(popout_bottom))
                     .flex()
                     .flex_col()
                     .justify_end()
                     .child(card),
             )
-            .children(self.status_submenu(popout.submenu, cx));
+            .children(self.status_submenu(popout.submenu, viewport, cx));
         Some(deferred(layer).with_priority(1).into_any_element())
     }
 
@@ -1608,16 +1611,35 @@ impl Root {
             .into_any_element()
     }
 
+    pub(in crate::ui) fn status_menu_left(&self, viewport: gpui::Size<gpui::Pixels>) -> f32 {
+        let (popout_left, _, _) =
+            self.status_popout_anchor(f32::from(viewport.width), f32::from(viewport.height));
+        STATUS_MENU_LEFT + (popout_left - 8.)
+    }
+
+    fn status_menu_bottom(&self, viewport: gpui::Size<gpui::Pixels>) -> f32 {
+        let (_, _, popout_bottom) =
+            self.status_popout_anchor(f32::from(viewport.width), f32::from(viewport.height));
+        79. + (popout_bottom - 72.)
+    }
+
     /// The status list at the popout's side, with the durations of the status under the pointer.
-    fn status_submenu(&self, open: Submenu, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn status_submenu(
+        &self,
+        open: Submenu,
+        viewport: gpui::Size<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let shown = matches!(open, Submenu::Statuses | Submenu::Durations(_));
         if open == Submenu::Accounts {
-            return Some(self.accounts_submenu(cx));
+            return Some(self.accounts_submenu(viewport, cx));
         }
         if open == Submenu::PluginStatusPresets {
-            return Some(
-                self.status_presets_submenu(menu_surface("--background-surface-higher"), cx),
-            );
+            return Some(self.status_presets_submenu(
+                menu_surface("--background-surface-higher"),
+                viewport,
+                cx,
+            ));
         }
         if !shown {
             return None;
@@ -1738,6 +1760,8 @@ impl Root {
                     cx.stop_propagation();
                 }))
         };
+        let menu_left = self.status_menu_left(viewport);
+        let menu_bottom = self.status_menu_bottom(viewport);
         let list = div()
             .id("status-menu")
             .occlude()
@@ -1745,8 +1769,8 @@ impl Root {
             .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .absolute()
-            .left(px(STATUS_MENU_LEFT))
-            .bottom(px(79.))
+            .left(px(menu_left))
+            .bottom(px(menu_bottom))
             .w(px(STATUS_MENU_WIDTH))
             .p(px(MENU_PADDING))
             .rounded(px(8.))
@@ -1766,7 +1790,9 @@ impl Root {
                     .child(row(QUIET_MODE))
             });
         let durations = match open {
-            Submenu::Durations(key) => Some(self.duration_submenu(key, menu_bg, cx)),
+            Submenu::Durations(key) => {
+                Some(self.duration_submenu(key, menu_bg, menu_left, menu_bottom, cx))
+            }
             _ => None,
         };
         Some(
@@ -1783,6 +1809,8 @@ impl Root {
         &self,
         key: &'static str,
         menu_bg: gpui::Rgba,
+        menu_left: f32,
+        menu_bottom: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let choices = if key == QUIET_MODE {
@@ -1793,9 +1821,9 @@ impl Root {
         let standard = choices.is_none();
         // Anchor cleanly beside `#status-menu` above the user panel so "Forever" is never clipped
         // off the bottom edge of the window.
-        let bottom: f32 = match key {
-            "idle" => 115.,
-            _ => 79.,
+        let bottom: f32 = menu_bottom + match key {
+            "idle" => 36.,
+            _ => 0.,
         };
         let menu = div()
             .id("status-durations")
@@ -1882,15 +1910,15 @@ impl Root {
         // `#status-durations` never hits the outside backdrop.
         div()
             .absolute()
-            .left(px(STATUS_MENU_LEFT + STATUS_MENU_WIDTH))
+            .left(px(menu_left + STATUS_MENU_WIDTH))
             .bottom(px(bottom))
             .pl(px(DURATIONS_LEFT - (STATUS_MENU_LEFT + STATUS_MENU_WIDTH)))
             .child(menu)
             .into_any_element()
     }
 
-    fn accounts_submenu(&self, cx: &mut Context<Self>) -> AnyElement {
-        self.accounts_submenu_view(cx)
+    fn accounts_submenu(&self, viewport: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> AnyElement {
+        self.accounts_submenu_view(viewport, cx)
     }
 
     pub(super) fn custom_status_modal(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

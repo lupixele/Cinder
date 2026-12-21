@@ -342,7 +342,11 @@ impl Root {
 
     /// The list of the Switch Accounts submenu: a row per account (the signed in one marked), then Manage Accounts.
     /// 220 wide at the popout's right edge (capture: left 296, top 589 of an account row of 40, a rule, a row of 34).
-    pub(super) fn accounts_submenu_view(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn accounts_submenu_view(
+        &self,
+        viewport: gpui::Size<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let me = self.stores.current_user.as_ref().map(|user| user.id);
         let mut rows: Vec<AnyElement> = Vec::new();
         for account in &self.account_switcher.accounts.users {
@@ -458,7 +462,7 @@ impl Root {
                     .on_mouse_down(gpui::MouseButton::Middle, |_, _, cx| cx.stop_propagation())
                     .on_mouse_down(gpui::MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     .absolute()
-                    .left(px(296.))
+                    .left(px(self.status_menu_left(viewport)))
                     .top(px(top))
                     .w(px(220.))
                     .p(px(8.))

@@ -580,9 +580,6 @@ pub(super) fn buttons(caps: Caps) -> Vec<Button> {
     if caps.quick_mention {
         out.push(Button::QuickMention);
     }
-    if caps.translate {
-        out.push(Button::Translate);
-    }
     if caps.decrypt_invisible {
         out.push(Button::DecryptInvisible);
     }
@@ -609,6 +606,9 @@ pub(super) fn buttons(caps: Caps) -> Vec<Button> {
     }
     if caps.husk {
         out.push(Button::Husk);
+    }
+    if caps.translate {
+        out.push(Button::Translate);
     }
     if caps.can_react {
         out.push(Button::AddReaction);

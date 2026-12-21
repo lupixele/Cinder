@@ -84,6 +84,7 @@ mod irc_colors;
 pub(in crate::ui) mod keyboard_navigation;
 pub(in crate::ui) mod keyboard_sounds;
 pub(in crate::ui) mod last_active;
+pub(in crate::ui) mod last_activity;
 pub(in crate::ui) mod loading_quotes;
 pub(in crate::ui) mod login_with_qr;
 pub(in crate::ui) mod markdown_tables;

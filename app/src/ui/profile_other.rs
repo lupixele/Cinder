@@ -787,6 +787,15 @@ impl Root {
             .children(self.connections_row(id, false, cx))
             .children(self.github_repos_popout_card(id, cx))
             .children(self.song_spotlight_profile_section(id, false, cx))
+            .children(self.last_activity_profile_section(
+                id,
+                true,
+                false,
+                strong,
+                palette.token("--text-default").into(),
+                subtle,
+                cx,
+            ))
             .into_any_element();
         let window_height = f32::from(window.viewport_size().height);
         let message_max_h = popout_message_max_height(window_height);

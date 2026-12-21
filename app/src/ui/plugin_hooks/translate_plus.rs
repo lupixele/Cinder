@@ -20,9 +20,9 @@ const KEY: &str = "plugin-translate-plus:";
 thread_local! {
     /// The translations shown, by message: the language found and the text.
     static SHOWN: RefCell<HashMap<Id, (String, String)>> = RefCell::new(HashMap::new());
-    /// The channel they belong to.
-    static CHANNEL: RefCell<Option<Id>> = const { RefCell::new(None) };
 }
+
+const MAX_SHOWN: usize = 256;
 
 /// Whether "Translate" is offered for a message with this text.
 pub(in crate::ui) fn translate_plus(content: &str) -> bool {
@@ -38,10 +38,16 @@ impl Root {
         let ask = crate::plugins::with(|state| {
             let flag = |name: &str| state.value(ID, name) == Value::Bool(true);
             let target = state.value(ID, "target");
+            let resolved =
+                crate::plugins::translate_ext::resolve_lang_code(target.as_str().unwrap_or("en"));
             crate::net::Request::PluginTranslate {
                 key: format!("{KEY}{message}"),
                 text: content,
-                target: target.as_str().unwrap_or("en").to_owned(),
+                target: if resolved.is_empty() {
+                    "en".to_owned()
+                } else {
+                    resolved
+                },
                 toki: flag("toki"),
                 sitelen: flag("sitelen"),
                 shavian: flag("shavian"),
@@ -67,9 +73,14 @@ impl Root {
             body["text"].as_str(),
         ) {
             SHOWN.with(|shown| {
-                shown
-                    .borrow_mut()
-                    .insert(message, (src.to_owned(), text.to_owned()))
+                let mut shown = shown.borrow_mut();
+                if shown.len() >= MAX_SHOWN
+                    && !shown.contains_key(&message)
+                    && let Some(evict) = shown.keys().next().copied()
+                {
+                    shown.remove(&evict);
+                }
+                shown.insert(message, (src.to_owned(), text.to_owned()));
             });
             cx.notify();
         }
@@ -85,11 +96,8 @@ impl Root {
         use crate::inline::{BoxStyle, Piece};
         use gpui::{IntoElement, ParentElement, Styled, div, px};
         let on = !crate::plugins::bypassed() && crate::plugin_on!("Translate+");
-        let moved = CHANNEL.with(|channel| channel.replace(self.channel) != self.channel);
-        if !on || moved {
-            SHOWN.with(|shown| shown.borrow_mut().clear());
-        }
         if !on {
+            SHOWN.with(|shown| shown.borrow_mut().clear());
             return None;
         }
         let (src, text) = SHOWN.with(|shown| shown.borrow().get(&message.id).cloned())?;

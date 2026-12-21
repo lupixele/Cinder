@@ -80,16 +80,48 @@ pub(crate) fn parse_csv_set(raw: &str) -> HashSet<String> {
         .collect()
 }
 
+/// Resolves either a language code (`"es"`, `"zh-CN"`, `"auto"`) or a human-readable
+/// English language name (`"Spanish"`, `"Japanese"`, `"Automatic"`) to a canonical code.
+pub(crate) fn resolve_lang_code(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    for (code, name) in LANGUAGES {
+        if code.eq_ignore_ascii_case(trimmed) || name.eq_ignore_ascii_case(trimmed) {
+            return (*code).to_owned();
+        }
+    }
+    match lower.as_str() {
+        "automatic" | "detect" | "auto detect" | "auto-detect" => return "auto".to_owned(),
+        "chinese" | "simplified chinese" | "mandarin" => return "zh-CN".to_owned(),
+        "traditional chinese" => return "zh-TW".to_owned(),
+        _ => {}
+    }
+    for (code, name) in LANGUAGES {
+        if let Some(base) = name.split('(').next().map(str::trim)
+            && !base.is_empty()
+            && base.eq_ignore_ascii_case(trimmed)
+        {
+            return (*code).to_owned();
+        }
+    }
+    trimmed.to_owned()
+}
+
 fn encode_lang_pair(source: &str, target: &str) -> (String, String) {
-    let sl = if source.trim().is_empty() {
+    let src_resolved = resolve_lang_code(source);
+    let tgt_resolved = resolve_lang_code(target);
+    let sl = if src_resolved.is_empty() {
         "auto"
     } else {
-        source.trim()
+        src_resolved.as_str()
     };
-    let tl = if target.trim().is_empty() {
+    let tl = if tgt_resolved.is_empty() {
         "en"
     } else {
-        target.trim()
+        tgt_resolved.as_str()
     };
     (
         crate::plugins::encode_query_component(sl),
@@ -176,10 +208,13 @@ pub(crate) fn deepl_request(
     } else {
         "https://api-free.deepl.com/v2/translate"
     };
+    let tgt = resolve_lang_code(target);
+    let tgt = if tgt.is_empty() { "EN".to_owned() } else { tgt.to_ascii_uppercase() };
     let mut obj = serde_json::Map::new();
     obj.insert("text".into(), json!([text]));
-    obj.insert("target_lang".into(), json!(target.to_ascii_uppercase()));
-    let src_clean = source.split('-').next().unwrap_or("").trim();
+    obj.insert("target_lang".into(), json!(tgt));
+    let src_resolved = resolve_lang_code(source);
+    let src_clean = src_resolved.split('-').next().unwrap_or("").trim();
     if !src_clean.is_empty() && !src_clean.eq_ignore_ascii_case("auto") {
         obj.insert("source_lang".into(), json!(src_clean.to_ascii_uppercase()));
     }
@@ -197,17 +232,24 @@ pub(crate) fn parse_deepl_answer(body: &Value) -> Option<(String, String)> {
 }
 
 pub(crate) fn kagi_request(source: &str, target: &str, text: &str) -> (&'static str, Value) {
-    let from = if source.trim().is_empty() {
-        "auto"
+    let src_resolved = resolve_lang_code(source);
+    let tgt_resolved = resolve_lang_code(target);
+    let from = if src_resolved.is_empty() {
+        "auto".to_owned()
     } else {
-        source.trim()
+        src_resolved
+    };
+    let to = if tgt_resolved.is_empty() {
+        "en".to_owned()
+    } else {
+        tgt_resolved
     };
     (
         "https://translate.kagi.com/api/translate",
         json!({
             "text": text,
             "from": from,
-            "to": target,
+            "to": to,
         }),
     )
 }
@@ -271,5 +313,17 @@ mod tests {
             parse_google_chrome_ex_answer(&json!(["hello"]), "fr"),
             Some(("fr".to_owned(), "hello".to_owned()))
         );
+    }
+
+    #[test]
+    fn resolves_language_names_and_codes() {
+        assert_eq!(resolve_lang_code(" Spanish "), "es");
+        assert_eq!(resolve_lang_code("JA"), "ja");
+        assert_eq!(resolve_lang_code("Chinese"), "zh-CN");
+        assert_eq!(resolve_lang_code("Traditional Chinese"), "zh-TW");
+        assert_eq!(resolve_lang_code("Automatic"), "auto");
+        let name_url = google_translate_url("Automatic", "Japanese", "hello");
+        assert!(name_url.contains("sl=auto"));
+        assert!(name_url.contains("tl=ja"));
     }
 }

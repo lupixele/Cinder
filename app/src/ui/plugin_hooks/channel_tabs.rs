@@ -826,7 +826,7 @@ impl Root {
                                     .when(!cfg.tab_number_right, |row| {
                                         row.children(num_slot.take())
                                     })
-                                    .child(icon(icon_name, 14., "--channels-default"))
+                                    .child(icon(icon_name, 18., "--channels-default"))
                                     .children(dm_status)
                                     .when(!compact, |row| {
                                         row.child(

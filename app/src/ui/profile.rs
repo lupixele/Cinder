@@ -718,7 +718,16 @@ impl Root {
                 self.guild
                     .and_then(|guild| self.popout_roles(guild, user.id, cx)),
             )
-            .children(self.song_spotlight_profile_section(user.id, false, cx));
+            .children(self.song_spotlight_profile_section(user.id, false, cx))
+            .children(self.last_activity_profile_section(
+                user.id,
+                true,
+                false,
+                strong,
+                palette.token("--text-default").into(),
+                subtle,
+                cx,
+            ));
         let primary_fg = palette.token("--control-primary-text-default");
         let primary_bg = palette.token("--control-primary-background-default");
         let primary_border = if themed {

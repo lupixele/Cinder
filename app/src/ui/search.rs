@@ -999,6 +999,8 @@ impl Root {
             .then(|| self.content_in(message, cx));
         let forwarded = self.forwarded_block(message, cx);
         let accessories = self.accessories(message, cx);
+        let translated_plus = self.translate_plus_accessory(message, cx);
+        let translated = self.translate_accessory(message, cx);
         *self.search_highlight_words.borrow_mut() = prev_words;
         self.block_offset_override.set(prev_block_offset);
         self.media_width_override.set(prev_media_width);
@@ -1038,6 +1040,8 @@ impl Root {
             .children(body)
             .children(forwarded)
             .children(accessories)
+            .children(translated_plus)
+            .children(translated)
             .into_any_element()
     }
 

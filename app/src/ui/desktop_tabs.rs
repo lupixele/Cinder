@@ -623,7 +623,8 @@ impl Root {
     fn tab_label(&self, route: Route, compact: bool) -> (String, AnyElement) {
         let system24 = super::theme_layout().is_some();
         let art_radius = if system24 { 0. } else { 5. };
-        let art_size = if system24 { 18. } else { 16. };
+        let art_size = if system24 { 20. } else { 18. };
+        let glyph_size = if system24 { 17. } else { 16. };
         let pict = |name: &str| icon(name, art_size, "--interactive-icon-default").into_any_element();
         if let Some(id) = route.guild
             && let Some(g) = self.stores.guild(id)
@@ -632,12 +633,12 @@ impl Root {
                 if let Some(image) = self.images.get(&format!("guild:{id}")).cloned() {
                     img(image)
                         .flex_none()
-                        .size(px(16.))
+                        .size(px(art_size))
                         .rounded(px(art_radius))
                         .into_any_element()
                 } else {
                     div()
-                        .size(px(16.))
+                        .size(px(art_size))
                         .rounded(px(art_radius))
                         .bg(color("--background-base-lower"))
                         .overflow_hidden()
@@ -645,7 +646,7 @@ impl Root {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(9.))
+                        .text_size(px(10.))
                         .child(g.acronym())
                         .into_any_element()
                 }
@@ -674,7 +675,7 @@ impl Root {
                 };
                 let glyph = icon(
                     type_icon,
-                    16.,
+                    glyph_size,
                     if in_voice {
                         "--text-feedback-positive"
                     } else {
@@ -706,7 +707,7 @@ impl Root {
                     return (
                         name,
                         img(image)
-                            .size(px(16.))
+                            .size(px(art_size))
                             .rounded(px(if system24 { 0. } else { 99. }))
                             .into_any_element(),
                     );

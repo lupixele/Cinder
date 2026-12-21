@@ -3826,6 +3826,9 @@ impl Root {
                             )
                             // Not in the pinned client: VoiceStats' "Voice Time" (`plugin_hooks/voice_stats.rs`).
                             .children(self.voice_time_section(id, false, strong, default))
+                            .children(self.last_activity_profile_section(
+                                id, false, false, strong, default, subtle, cx,
+                            ))
                             .when_some(friend_since, |d, date| {
                                 d.child(
                                     section(Some(dc_intl::t!("wlTO8v"))).child(

@@ -350,7 +350,9 @@ impl Root {
                 else {
                     return;
                 };
-                this.start_local_send(channel, content, send.files, send.reply, Vec::new());
+                if let Some(send) = this.translate_intercept_side_outgoing(channel, &content, send, cx) {
+                    this.start_local_send(channel, content, send.files, send.reply, Vec::new());
+                }
                 composer.update(cx, |editor, cx| {
                     editor.set_text("");
                     cx.notify();
@@ -1036,6 +1038,7 @@ impl Root {
                                     .mt(px(12.))
                                     .flex()
                                     .gap(px(8.))
+                                    .children(self.translate_composer_button(cx))
                                     .child({
                                         // The emoji picker writes into this view's field, as it does for an edit box.
                                         let field = composer;
