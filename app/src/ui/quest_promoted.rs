@@ -230,19 +230,35 @@ impl Root {
             .config
             .assets_hero
             .as_deref()
-            .and_then(|a| self.images.get(&quest_asset_url(&quest.id, a)).cloned());
+            .filter(|a| !super::quests::is_video_asset(a))
+            .and_then(|a| {
+                let url = quest_asset_url(&quest.id, a);
+                let img = self.images.get(&url).cloned();
+                if img.is_none() {
+                    self.want_image(url.clone(), url, cx);
+                }
+                img
+            });
         let logo_img = quest
             .config
             .assets_logotype_dark
             .as_deref()
             .or(quest.config.assets_logotype.as_deref())
-            .and_then(|a| self.images.get(&quest_asset_url(&quest.id, a)).cloned());
-        let reward_img = quest
-            .config
-            .assets_reward_tile
-            .as_deref()
-            .or(quest.config.assets_game_tile.as_deref())
-            .and_then(|a| self.images.get(&quest_asset_url(&quest.id, a)).cloned());
+            .filter(|a| !super::quests::is_video_asset(a))
+            .and_then(|a| {
+                let url = quest_asset_url(&quest.id, a);
+                let img = self.images.get(&url).cloned();
+                if img.is_none() {
+                    self.want_image(url.clone(), url, cx);
+                }
+                img
+            });
+        let reward_art = self.quest_reward_art(&quest, 64, Some(cx));
+        let (reward_img, is_deco) = match reward_art {
+            Some(art) => (Some(art.image), art.is_avatar_decoration),
+            None => (None, false),
+        };
+        let has_reward_img = reward_img.is_some();
 
         let publisher = quest
             .config
@@ -465,27 +481,31 @@ impl Root {
                     .flex()
                     .items_center()
                     .justify_center()
+                    .when(is_deco, |this| {
+                        this.child(super::quests::quest_clyde_avatar(64. * 0.80))
+                    })
                     .children(reward_img.map(|im| {
                         img(im)
+                            .when(is_deco, |img| img.absolute().inset_0())
                             .size_full()
                             .rounded(px(7.4))
-                            .object_fit(ObjectFit::Cover)
+                            .object_fit(if is_deco {
+                                ObjectFit::Contain
+                            } else {
+                                ObjectFit::Cover
+                            })
                     }))
-                    .when(
-                        quest.config.assets_reward_tile.is_none()
-                            && quest.config.assets_game_tile.is_none(),
-                        |this| {
-                            this.child(icon(
-                                if is_orbs {
-                                    "shop_orb_18"
-                                } else {
-                                    "home_quests"
-                                },
-                                32.,
-                                "--text-brand",
-                            ))
-                        },
-                    )
+                    .when(!has_reward_img, |this| {
+                        this.child(icon(
+                            if is_orbs {
+                                "pm_orbs"
+                            } else {
+                                "home_quests"
+                            },
+                            32.,
+                            "--text-brand",
+                        ))
+                    })
                     .when(enrolled && !expired, |this| {
                         this.child(
                             div()

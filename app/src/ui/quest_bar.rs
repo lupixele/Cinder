@@ -302,26 +302,13 @@ impl Root {
     ) -> AnyElement {
         let quest_id = quest.id.clone();
         let cta_link = quest.config.cta_link.clone();
-        let is_static = |asset: &str| {
-            let lower = asset.to_ascii_lowercase();
-            !lower.ends_with(".mp4") && !lower.ends_with(".webm")
+        let is_orbs = quest.config.has_virtual_currency_reward();
+        let reward_art = self.quest_reward_art(quest, 40, Some(cx));
+        let (reward_img, is_deco) = match reward_art {
+            Some(art) => (Some(art.image), art.is_avatar_decoration),
+            None => (None, false),
         };
-        let reward_img = quest
-            .config
-            .assets_reward_tile
-            .as_deref()
-            .filter(|a| is_static(a))
-            .map(|a| super::quests::quest_asset_url(&quest.id, a))
-            .and_then(|u| self.images.get(&u).cloned())
-            .or_else(|| {
-                quest
-                    .config
-                    .assets_game_tile
-                    .as_deref()
-                    .filter(|a| is_static(a))
-                    .map(|a| super::quests::quest_asset_url(&quest.id, a))
-                    .and_then(|u| self.images.get(&u).cloned())
-            });
+        let has_reward_img = reward_img.is_some();
         let title = dc_intl::format(
             "EQa7os",
             &[(
@@ -358,6 +345,7 @@ impl Root {
                     .gap(px(8.))
                     .child(
                         div()
+                            .relative()
                             .flex_none()
                             .size(px(40.))
                             .rounded(px(6.))
@@ -366,14 +354,26 @@ impl Root {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .children(reward_img.as_ref().map(|im| {
-                                img(im.clone())
+                            .when(is_deco, |d| {
+                                d.child(super::quests::quest_clyde_avatar(32.))
+                            })
+                            .children(reward_img.map(|im| {
+                                img(im)
+                                    .when(is_deco, |img| img.absolute().inset_0())
                                     .size_full()
                                     .rounded(px(6.))
-                                    .object_fit(gpui::ObjectFit::Cover)
+                                    .object_fit(if is_deco {
+                                        gpui::ObjectFit::Contain
+                                    } else {
+                                        gpui::ObjectFit::Cover
+                                    })
                             }))
-                            .when(reward_img.is_none(), |this| {
-                                this.child(icon("home_quests", 20., "--text-brand"))
+                            .when(!has_reward_img, |this| {
+                                this.child(icon(
+                                    if is_orbs { "pm_orbs" } else { "home_quests" },
+                                    20.,
+                                    "--text-brand",
+                                ))
                             }),
                     )
                     .child(
@@ -465,6 +465,12 @@ impl Root {
     ) -> AnyElement {
         let quest_id = quest.id.clone();
         let cta_link = quest.config.cta_link.clone();
+        let is_orbs = quest.config.has_virtual_currency_reward();
+        let reward_art = self.quest_reward_art(quest, 42, Some(cx));
+        let (reward_img, is_deco) = match reward_art {
+            Some(art) => (Some(art.image), art.is_avatar_decoration),
+            None => (None, false),
+        };
         let exp_date = format_short_date(&quest.config.expires_at);
         let available_until = dc_intl::format(
             "pX+fmn",
@@ -539,7 +545,14 @@ impl Root {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(progress_badge(42., pct_int, completed))
+                    .child(progress_badge_with_art_kind(
+                        42.,
+                        pct_int,
+                        completed,
+                        reward_img,
+                        is_orbs,
+                        is_deco,
+                    ))
                     .child(
                         div()
                             .flex_1()
@@ -1329,17 +1342,32 @@ impl Root {
 }
 
 /// Circular progress ring badge shared by Quest Bar (`42px`) and Quest Home tiles (`76px`).
+#[allow(dead_code)]
 pub(super) fn progress_badge(size: f32, pct_int: u64, completed: bool) -> AnyElement {
-    progress_badge_with_art(size, pct_int, completed, None, false)
+    progress_badge_with_art_kind(size, pct_int, completed, None, false, false)
 }
 
 /// Circular progress ring badge with optional reward art inside the ring for Quest Home cards.
+#[allow(dead_code)]
 pub(super) fn progress_badge_with_art(
     size: f32,
     pct_int: u64,
     completed: bool,
     image: Option<std::sync::Arc<gpui::Image>>,
     is_orbs: bool,
+) -> AnyElement {
+    progress_badge_with_art_kind(size, pct_int, completed, image, is_orbs, false)
+}
+
+/// Circular progress ring badge with optional reward art (supporting Collectible Avatar Decoration
+/// composition over Clyde's placeholder avatar).
+pub(super) fn progress_badge_with_art_kind(
+    size: f32,
+    pct_int: u64,
+    completed: bool,
+    image: Option<std::sync::Arc<gpui::Image>>,
+    is_orbs: bool,
+    is_collectible_deco: bool,
 ) -> AnyElement {
     let ring_color = if completed {
         color("--status-positive")
@@ -1370,11 +1398,19 @@ pub(super) fn progress_badge_with_art(
                 .flex()
                 .items_center()
                 .justify_center()
+                .when(is_collectible_deco && has_art, |d| {
+                    d.child(super::quests::quest_clyde_avatar(inner * 0.80))
+                })
                 .children(image.map(|im| {
                     gpui::img(im)
+                        .when(is_collectible_deco, |img| img.absolute().inset_0())
                         .size_full()
                         .rounded_full()
-                        .object_fit(gpui::ObjectFit::Cover)
+                        .object_fit(if is_collectible_deco {
+                            gpui::ObjectFit::Contain
+                        } else {
+                            gpui::ObjectFit::Cover
+                        })
                 }))
                 .when(!has_art && is_orbs, |d| {
                     d.child(icon("pm_orbs", (size * 0.44).min(30.), "--text-brand"))
@@ -1411,7 +1447,7 @@ pub(super) fn progress_badge_with_art(
                                     if size >= 60. { 14. } else { 11. },
                                     if size >= 60. { 18. } else { 14. },
                                     700.,
-                                    "--white",
+                                    "--text-1",
                                 )
                                 .child(format!("{pct_int}%")),
                             ),

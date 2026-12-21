@@ -263,17 +263,11 @@ impl Root {
             });
             let orbs_balance =
                 orbs_earned.map(|earned| self.quests.currency.balance.unwrap_or(0).max(earned));
-            let reward_asset_url = quest
-                .config
-                .assets_reward_tile
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .map(|asset| super::quests::quest_asset_url(&quest.id, asset))
-                .or_else(|| {
-                    collectible_sku_id.as_deref().map(|sku| {
-                        format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{sku}/static")
-                    })
-                });
+            let reward_asset_url = super::quests::quest_reward_primary_url(&quest).or_else(|| {
+                collectible_sku_id.as_deref().map(|sku| {
+                    format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{sku}/static")
+                })
+            });
             let req_url = reward_asset_url.clone();
             let req_sku = collectible_sku_id
                 .as_deref()

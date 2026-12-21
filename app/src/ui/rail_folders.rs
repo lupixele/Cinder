@@ -28,7 +28,7 @@ fn rail_padding() -> f32 {
 
 /// `--custom-guild-list-width` (`AVATAR + 2 * rail_padding`): 64 / 72 / 80.
 fn rail_width() -> f32 {
-    super::current_density().rail_width()
+    super::effective_rail_width(super::current_density())
 }
 
 /// Keep culling, hit tests and drop targets in list order. A reversed row
@@ -1596,9 +1596,9 @@ mod tests {
         let all = zones(&frame);
         assert_eq!((all[0].y0, all[0].y1), (73., 103.));
         assert_eq!((all[1].y0, all[1].y1), (103., 133.));
-        // The Add a Server wrapper is 169..229 and 64 wide.
+        // The Add a Server wrapper is 169..229 and `rail_width() - 8` wide (60 under System24's 68px rail, 64 stock).
         let last = all.last().unwrap();
-        assert_eq!((last.y0, last.y1, last.x1), (169., 229., 64.));
+        assert_eq!((last.y0, last.y1, last.x1), (169., 229., rail_width() - 8.));
     }
 
     #[test]

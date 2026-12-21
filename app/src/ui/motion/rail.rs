@@ -154,9 +154,12 @@ pub(in crate::ui) fn pill(row: &str, selected: bool, unread: bool) -> AnyElement
             .opacity(opacity)
             .into_any_element();
     }
+    let layout = crate::ui::theme_layout();
+    let inset = layout.map_or(0., |layout| layout.border_width + 3.);
+    let radius = if layout.is_some() { 0. } else { 4. };
     div()
         .absolute()
-        .left(px(0.))
+        .left(px(inset))
         .top(px(0.))
         .w(px(4.))
         .h(px(40.))
@@ -168,7 +171,7 @@ pub(in crate::ui) fn pill(row: &str, selected: bool, unread: bool) -> AnyElement
                 .top(px((40. - height) / 2.))
                 .w(px(4.))
                 .h(px(height))
-                .rounded_r(px(4.))
+                .rounded_r(px(radius))
                 .bg(color("--text-strong"))
                 .opacity(opacity),
         )

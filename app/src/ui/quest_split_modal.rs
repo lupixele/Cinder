@@ -378,19 +378,19 @@ impl Root {
             .config
             .assets_hero
             .as_deref()
+            .filter(|a| !super::quests::is_video_asset(a))
             .and_then(|a| self.images.get(&quest_asset_url(&quest.id, a)).cloned());
         let logo_img = quest
             .config
             .assets_logotype_dark
             .as_deref()
             .or(quest.config.assets_logotype.as_deref())
+            .filter(|a| !super::quests::is_video_asset(a))
             .and_then(|a| self.images.get(&quest_asset_url(&quest.id, a)).cloned());
-        let game_tile_img = quest
-            .config
-            .assets_game_tile
-            .as_deref()
-            .or(quest.config.assets_reward_tile.as_deref())
-            .and_then(|a| self.images.get(&quest_asset_url(&quest.id, a)).cloned());
+        let game_tile_img = super::quests::quest_game_tile_url(&quest)
+            .and_then(|u| self.images.get(&u).cloned())
+            .or_else(|| self.quest_reward_art(&quest, 42, Some(cx)).map(|a| a.image));
+        let has_game_tile = game_tile_img.is_some();
         let logo_alt = dc_intl::format(
             "rtm15P",
             &[("name", Arg::Str(Cow::Borrowed(&quest.config.game_title)))],
@@ -894,17 +894,13 @@ impl Root {
                                                 .rounded(px(7.))
                                                 .object_fit(ObjectFit::Cover)
                                         }))
-                                        .when(
-                                            quest.config.assets_game_tile.is_none()
-                                                && quest.config.assets_reward_tile.is_none(),
-                                            |el| {
-                                                el.child(icon(
-                                                    "bot_game_controller",
-                                                    20.,
-                                                    "--text-brand",
-                                                ))
-                                            },
-                                        ),
+                                        .when(!has_game_tile, |el| {
+                                            el.child(icon(
+                                                "bot_game_controller",
+                                                20.,
+                                                "--text-brand",
+                                            ))
+                                        }),
                                 )
                                 .child(
                                     div()

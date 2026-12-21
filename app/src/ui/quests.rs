@@ -16,7 +16,7 @@
 
 use super::discover::{gutter_scrollbar, text};
 use super::motion::{PopKind, PopSide, Popout as _};
-use super::quest_bar::{QuestBarState, progress_badge_with_art};
+use super::quest_bar::{QuestBarState, progress_badge_with_art_kind};
 use super::quest_copy::{
     CtaAction, CtaContext, CtaSurface, CtaVariant, InstructionsContext, card_description,
     format_month_day, game_cta_subtitle, platform_menu_aria_label, platform_menu_options,
@@ -615,16 +615,14 @@ impl Root {
                                 q.config
                                     .assets_hero
                                     .as_deref()
+                                    .filter(|a| !is_video_asset(a))
                                     .map(|a| quest_asset(&q.id, a)),
-                                q.config
-                                    .assets_reward_tile
-                                    .as_deref()
-                                    .or(q.config.assets_game_tile.as_deref())
-                                    .map(|a| quest_asset(&q.id, a)),
+                                quest_reward_primary_url(q).or_else(|| quest_game_tile_url(q)),
                                 q.config
                                     .assets_logotype_dark
                                     .as_deref()
                                     .or(q.config.assets_logotype.as_deref())
+                                    .filter(|a| !is_video_asset(a))
                                     .map(|a| quest_asset(&q.id, a)),
                             ]
                         })
@@ -634,6 +632,17 @@ impl Root {
                         if !self.images.contains_key(&url) {
                             self.request_image(url.clone(), url);
                         }
+                    }
+                    let decos: Vec<_> = self
+                        .quests
+                        .store
+                        .quests
+                        .iter()
+                        .filter(|q| quest_reward_primary_url(q).is_none())
+                        .filter_map(quest_collectible_decoration)
+                        .collect();
+                    for deco in decos {
+                        self.decoration_static_image_sync(&deco, 80);
                     }
                 }
                 self.questify_on_quests_fetched(&prev_ids, &prev_excluded, cx);
@@ -1532,6 +1541,7 @@ impl Root {
             .config
             .assets_hero
             .as_deref()
+            .filter(|a| !is_video_asset(a))
             .map(|a| quest_asset(&quest.id, a))
             .and_then(|u| {
                 let img = self.images.get(&u).cloned();
@@ -1540,24 +1550,13 @@ impl Root {
                 }
                 img
             });
-        let reward_img = quest
-            .config
-            .assets_reward_tile
-            .as_deref()
-            .or(quest.config.assets_game_tile.as_deref())
-            .map(|a| quest_asset(&quest.id, a))
-            .and_then(|u| {
-                let img = self.images.get(&u).cloned();
-                if img.is_none() {
-                    self.want_image(u.clone(), u, cx);
-                }
-                img
-            });
+        let reward_art = self.quest_reward_art(quest, 80, Some(cx));
         let logo_img = quest
             .config
             .assets_logotype_dark
             .as_deref()
             .or(quest.config.assets_logotype.as_deref())
+            .filter(|a| !is_video_asset(a))
             .map(|a| quest_asset(&quest.id, a))
             .and_then(|u| {
                 let img = self.images.get(&u).cloned();
@@ -1683,7 +1682,7 @@ impl Root {
                                                 .flex()
                                                 .items_center()
                                                 .child(
-                                                    text(11., 14., 700., "--text-overlay-light")
+                                                    text(11., 14., 700., "--text-1")
                                                         .child(dc_intl::t("SKNnqq")),
                                                 ),
                                         )
@@ -1725,7 +1724,7 @@ impl Root {
                                                 cx,
                                             );
                                         }))
-                                        .child(icon("clips_play", 12., "--text-overlay-light"))
+                                        .child(icon("clips_play", 12., "--text-1"))
                                         .when(false, |el| {
                                             el.child(video_tip).child(dc_intl::t("RscU7I"))
                                         }),
@@ -1760,7 +1759,7 @@ impl Root {
                                             );
                                         },
                                     ))
-                                    .child(icon("more_horizontal", 14., "--text-overlay-light"))
+                                    .child(icon("more_horizontal", 14., "--text-1"))
                                     .when(false, |el| el.child(dc_intl::t("DEoVWZ"))),
                             ),
                     )
@@ -1809,7 +1808,7 @@ impl Root {
                                             .when(false, |el| el.child(dc_intl::t("OfMjx9"))),
                                     )
                                     .child(
-                                        text(12., 16., 500., "--text-overlay-light")
+                                        text(12., 16., 500., "--text-1")
                                             .overflow_hidden()
                                             .whitespace_nowrap()
                                             .child(promoter),
@@ -1884,7 +1883,7 @@ impl Root {
                                 cx.notify();
                             }))
                             .child(
-                                text(12., 16., 600., "--text-overlay-light")
+                                text(12., 16., 600., "--text-strong")
                                     .id("quest-console-link")
                                     .hover(|s| s.underline())
                                     .child(dc_intl::t("yKJi+/")),
@@ -1985,7 +1984,11 @@ impl Root {
         };
 
         let reward_visual = if enrolled {
-            progress_badge_with_art(76., pct_int, completed, reward_img, is_orbs)
+            let (reward_img, is_deco) = match reward_art {
+                Some(art) => (Some(art.image), art.is_avatar_decoration),
+                None => (None, false),
+            };
+            progress_badge_with_art_kind(76., pct_int, completed, reward_img, is_orbs, is_deco)
         } else {
             let reward_is_nitro = quest
                 .config
@@ -2005,6 +2008,10 @@ impl Root {
                 (!primary_name.is_empty()).then_some(primary_name.as_str()),
             );
             let reward_qid = quest.id.clone();
+            let (reward_img, is_collectible_deco) = match reward_art {
+                Some(art) => (Some(art.image), art.is_avatar_decoration),
+                None => (None, false),
+            };
             self.quest_reward_tile(
                 QuestRewardTileProps {
                     id: format!("quest-reward-tile-{}", quest.id),
@@ -2012,6 +2019,7 @@ impl Root {
                     size_px: Some(80.),
                     is_orbs,
                     is_nitro: reward_is_nitro,
+                    is_collectible_deco,
                     learn_more: Some(QuestRewardLearnMore::Text),
                     alt_label: tile_label,
                 },
@@ -3618,7 +3626,7 @@ impl Root {
                             .text_size(px(16.))
                             .line_height(px(20.))
                             .font_weight(gpui::FontWeight(600.))
-                            .text_color(color("--text-overlay-light"))
+                            .text_color(color("--text-1"))
                             .child(format!("{} Quest", quest.quest_name)),
                     )
                     .child(
@@ -3627,7 +3635,7 @@ impl Root {
                             .text_size(px(14.))
                             .line_height(px(18.))
                             .font_weight(gpui::FontWeight(500.))
-                            .text_color(color("--text-overlay-light"))
+                            .text_color(color("--text-1"))
                             .child(format!("{reward_name} claimed on {date}")),
                     ),
             )
@@ -5339,11 +5347,21 @@ impl Root {
                         cx.notify();
                     }))
             })
+            .when(props.is_collectible_deco, |d| {
+                d.child(quest_clyde_avatar(size * 0.80))
+            })
             .children(props.image.map(|im| {
                 img(im)
+                    .when(props.is_collectible_deco, |img| {
+                        img.absolute().inset_0()
+                    })
                     .size_full()
                     .rounded(px(if has_learn { 7. } else { 3. }))
-                    .object_fit(gpui::ObjectFit::Cover)
+                    .object_fit(if props.is_collectible_deco {
+                        gpui::ObjectFit::Contain
+                    } else {
+                        gpui::ObjectFit::Cover
+                    })
             }))
             .when(!has_image, |d| {
                 d.child(icon(
@@ -5380,11 +5398,11 @@ impl Root {
                                 .text_size(px(11.))
                                 .line_height(px(13.))
                                 .font_weight(gpui::FontWeight(600.))
-                                .text_color(color("--white"))
+                                .text_color(color("--text-1"))
                                 .child(quest_reward_learn_more_text())
                                 .into_any_element(),
                             QuestRewardLearnMore::Icon => {
-                                icon("info_circle", 16., "--white").into_any_element()
+                                icon("info_circle", 16., "--text-1").into_any_element()
                             }
                         }),
                 )
@@ -5417,8 +5435,153 @@ pub(super) struct QuestRewardTileProps {
     pub size_px: Option<f32>,
     pub is_orbs: bool,
     pub is_nitro: bool,
+    pub is_collectible_deco: bool,
     pub learn_more: Option<QuestRewardLearnMore>,
     pub alt_label: String,
+}
+
+#[derive(Clone)]
+pub(super) struct QuestRewardArt {
+    pub image: std::sync::Arc<gpui::Image>,
+    pub is_avatar_decoration: bool,
+}
+
+pub(super) fn is_webm_asset(asset: &str) -> bool {
+    asset
+        .split(['?', '#'])
+        .next()
+        .is_some_and(|path| path.to_ascii_lowercase().ends_with(".webm"))
+}
+
+pub(super) fn is_video_asset(asset: &str) -> bool {
+    asset.split(['?', '#']).next().is_some_and(|path| {
+        let lower = path.to_ascii_lowercase();
+        lower.ends_with(".mp4") || lower.ends_with(".webm")
+    })
+}
+
+pub(super) fn quest_collectible_decoration(
+    quest: &Quest,
+) -> Option<dc_state::collectibles::AvatarDecoration> {
+    let reward = quest.config.collectible_reward()?;
+    let sku_id = reward
+        .sku_id
+        .as_deref()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
+    let asset = reward
+        .asset
+        .as_deref()
+        .filter(|a| !a.is_empty() && *a != "PLACEHOLDER" && !is_video_asset(a) && !a.contains('/'))
+        .map(str::to_owned);
+    (sku_id != 0 || asset.is_some()).then_some(dc_state::collectibles::AvatarDecoration {
+        sku_id,
+        asset,
+        expires_at: None,
+    })
+}
+
+/// Primary reward tile URL (`rewards[0].asset` or `assets.reward_tile`), excluding unsupported WebM streams
+/// and placeholder/preset-hash values.
+pub(super) fn quest_reward_primary_url(quest: &Quest) -> Option<String> {
+    let candidate = if quest.config.has_virtual_currency_reward() {
+        quest.config.assets_reward_tile.as_deref()
+    } else {
+        quest
+            .config
+            .collectible_reward()
+            .and_then(|r| r.asset.as_deref())
+            .or(quest.config.assets_reward_tile.as_deref())
+    };
+    let asset = candidate.filter(|a| !a.is_empty() && *a != "PLACEHOLDER" && !is_webm_asset(a))?;
+    // A bare preset hash with no path or file extension belongs to `/avatar-decoration-presets/`, not `/quests/`.
+    if quest.config.collectible_reward().is_some()
+        && !asset.contains('/')
+        && !asset.contains('.')
+    {
+        return None;
+    }
+    Some(quest_asset(&quest.id, asset))
+}
+
+/// Secondary game tile URL (`assets.game_tile_dark` or `assets.game_tile`).
+pub(super) fn quest_game_tile_url(quest: &Quest) -> Option<String> {
+    quest
+        .config
+        .assets_game_tile_dark
+        .as_deref()
+        .or(quest.config.assets_game_tile.as_deref())
+        .filter(|a| !a.is_empty() && *a != "PLACEHOLDER" && !is_video_asset(a))
+        .map(|a| quest_asset(&quest.id, a))
+}
+
+/// Circular grey Clyde placeholder avatar matching Official Discord's Quest Avatar Decoration tiles.
+pub(super) fn quest_clyde_avatar(size: f32) -> gpui::Div {
+    let side = size.round();
+    div()
+        .flex_none()
+        .size(px(side))
+        .rounded_full()
+        .overflow_hidden()
+        .bg(rgba(0x313338ff))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            gpui::svg()
+                .path("icons/sb_discord.svg")
+                .size(px((size * 0.60).round()))
+                .text_color(rgba(0x6d6f78ff)),
+        )
+}
+
+impl Root {
+    /// Resolves a Quest's reward artwork across static tiles, MP4 first frames, Collectible Avatar Decorations,
+    /// and fallback game tiles while preserving Gravecord's Orbs behavior.
+    pub(super) fn quest_reward_art(
+        &self,
+        quest: &Quest,
+        size_px: u32,
+        mut cx: Option<&mut Context<Self>>,
+    ) -> Option<QuestRewardArt> {
+        let mut primary_exhausted = true;
+        if let Some(url) = quest_reward_primary_url(quest) {
+            if let Some(image) = self.images.get(&url).cloned() {
+                return Some(QuestRewardArt {
+                    image,
+                    is_avatar_decoration: false,
+                });
+            }
+            if !self.images.retries.is_resting_permanent(&url) {
+                primary_exhausted = false;
+                if let Some(cx) = cx.as_deref_mut() {
+                    self.want_image(url.clone(), url, cx);
+                }
+            }
+        }
+        if primary_exhausted
+            && let Some(deco) = quest_collectible_decoration(quest)
+            && let Some(cx) = cx.as_deref_mut()
+            && let Some(image) = self.decoration_static_image(&deco, size_px, cx)
+        {
+            return Some(QuestRewardArt {
+                image,
+                is_avatar_decoration: true,
+            });
+        }
+        if let Some(url) = quest_game_tile_url(quest) {
+            if let Some(image) = self.images.get(&url).cloned() {
+                return Some(QuestRewardArt {
+                    image,
+                    is_avatar_decoration: false,
+                });
+            }
+            if let Some(cx) = cx.as_deref_mut() {
+                self.want_image(url.clone(), url, cx);
+            }
+        }
+        None
+    }
 }
 
 /// Module 918338 (`QuestTileBanner`): layout variant (`banner` vs `modalPanel`).
@@ -5546,6 +5709,7 @@ fn claimed_picture(quest: &dc_state::quests::ClaimedQuest) -> Option<String> {
     let reward = quest.claimed_reward();
     reward["asset"]
         .as_str()
+        .filter(|a| !a.is_empty() && *a != "PLACEHOLDER" && !is_webm_asset(a))
         .map(|asset| quest_asset(&quest.id, asset))
 }
 
@@ -5555,6 +5719,7 @@ fn claimed_logo(quest: &dc_state::quests::ClaimedQuest) -> Option<String> {
     assets["logotype_dark"]
         .as_str()
         .or_else(|| assets["logotype"].as_str())
+        .filter(|a| !a.is_empty() && *a != "PLACEHOLDER" && !is_video_asset(a))
         .map(|asset| quest_asset(&quest.id, asset))
 }
 
@@ -6040,5 +6205,46 @@ mod tests {
             now_ms,
         );
         assert_eq!(after.get("q_act_manual").map(|t| t.application_id.as_str()), Some("9001"));
+    }
+
+    #[test]
+    fn quest_reward_art_resolves_mp4_collectible_presets_and_game_tile_fallbacks() {
+        let make = |assets: serde_json::Value, reward: serde_json::Value| -> Quest {
+            Quest::from_value(&serde_json::json!({
+                "id": "555",
+                "config": {
+                    "config_version": 2,
+                    "starts_at": "2026-01-01T00:00:00Z",
+                    "expires_at": "2099-01-01T00:00:00Z",
+                    "assets": assets,
+                    "rewards_config": {"rewards": [reward], "platforms": [0]}
+                }
+            }))
+            .unwrap()
+        };
+
+        // MP4 reward asset resolves via quest CDN URL; game_tile_dark wins over game_tile.
+        let mp4_q = make(
+            serde_json::json!({"game_tile": "g.png", "game_tile_dark": "gd.png"}),
+            serde_json::json!({"type": 3, "sku_id": "1234", "asset": "quests/555/tile.mp4"}),
+        );
+        assert_eq!(
+            quest_reward_primary_url(&mp4_q).as_deref(),
+            Some("https://cdn.discordapp.com/quests/555/tile.mp4")
+        );
+        assert_eq!(
+            quest_game_tile_url(&mp4_q).as_deref(),
+            Some("https://cdn.discordapp.com/quests/555/gd.png")
+        );
+
+        // WebM and bare collectible preset hash do not resolve as `/quests/` URLs; deco resolves instead.
+        let preset_q = make(
+            serde_json::json!({"reward_tile": "tile.webm"}),
+            serde_json::json!({"type": 3, "sku_id": "9001", "asset": "a_deco_hash"}),
+        );
+        assert_eq!(quest_reward_primary_url(&preset_q), None);
+        let deco = quest_collectible_decoration(&preset_q).expect("collectible deco");
+        assert_eq!(deco.sku_id, 9001);
+        assert_eq!(deco.asset.as_deref(), Some("a_deco_hash"));
     }
 }

@@ -6321,9 +6321,10 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                             }
                         }
                         Ok(bytes)
-                            if is_picker_image(&key)
-                                && bytes.len() >= 12
-                                && &bytes[4..8] == b"ftyp" =>
+                            if bytes.len() >= 12
+                                && &bytes[4..8] == b"ftyp"
+                                && !matches!(&bytes[8..12], b"avif" | b"avis")
+                                && (is_picker_image(&key) || is_mp4_still_asset(&key, &url)) =>
                         {
                             if cache_raw {
                                 let (at, written) = (url.clone(), bytes.clone());
@@ -6401,6 +6402,15 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
             }
         }
     }
+}
+
+/// Whether a downloaded `.mp4` image request should extract frame 1 as PNG instead of passing raw video bytes.
+fn is_mp4_still_asset(key: &str, url: &str) -> bool {
+    key.starts_with("quest-reward")
+        || url
+            .split(['?', '#'])
+            .next()
+            .is_some_and(|path| path.to_ascii_lowercase().ends_with(".mp4"))
 }
 
 /// Whether `url` is a Discord signed CDN attachment URL that `POST /attachments/refresh-urls` can re-sign

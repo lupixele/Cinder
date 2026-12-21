@@ -384,6 +384,7 @@ pub struct QuestReward {
     pub expiration_mode: Option<u64>,
     pub quantity: u64,
     pub sku_id: Option<String>,
+    pub asset: Option<String>,
     pub redemption_instructions_by_platform: BTreeMap<u64, String>,
 }
 
@@ -408,6 +409,10 @@ impl QuestReward {
                         .collect()
                 })
                 .unwrap_or_default();
+        let asset = value["asset"]
+            .as_str()
+            .filter(|s| !s.is_empty() && *s != "PLACEHOLDER")
+            .map(str::to_owned);
         Self {
             kind: value["type"].as_u64().unwrap_or_default(),
             name,
@@ -418,6 +423,7 @@ impl QuestReward {
             expiration_mode: value["expiration_mode"].as_u64(),
             quantity: value["quantity"].as_u64().unwrap_or(1),
             sku_id: value["sku_id"].as_str().map(str::to_owned),
+            asset,
             redemption_instructions_by_platform,
         }
     }
@@ -498,6 +504,7 @@ pub struct QuestConfig {
     pub assets_logotype: Option<String>,
     pub assets_logotype_dark: Option<String>,
     pub assets_game_tile: Option<String>,
+    pub assets_game_tile_dark: Option<String>,
     pub assets_reward_tile: Option<String>,
     pub assets_video_thumbnail: Option<String>,
     /// `video_metadata.assets` (fallback for modern video quests that store video assets outside `task_config_v2`).
@@ -512,7 +519,12 @@ pub struct QuestConfig {
 impl QuestConfig {
     fn from_value(value: &Value) -> Self {
         let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-        let opt_text = |value: &Value| value.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+        let opt_text = |value: &Value| {
+            value
+                .as_str()
+                .filter(|s| !s.is_empty() && *s != "PLACEHOLDER")
+                .map(str::to_owned)
+        };
         let task_cfg = value["task_config_v2"]
             .get("tasks")
             .and_then(Value::as_object)
@@ -588,6 +600,7 @@ impl QuestConfig {
             assets_logotype: opt_text(&assets["logotype"]),
             assets_logotype_dark: opt_text(&assets["logotype_dark"]),
             assets_game_tile: opt_text(&assets["game_tile"]),
+            assets_game_tile_dark: opt_text(&assets["game_tile_dark"]),
             assets_reward_tile: opt_text(&assets["reward_tile"]).or_else(|| {
                 value["rewards_config"]["rewards"]
                     .as_array()
@@ -3220,6 +3233,43 @@ mod tests {
             store
                 .activity_header_quest(ANY_ACTIVITY_APP_ID, now)
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn reward_assets_preserve_per_reward_asset_and_ignore_placeholder() {
+        let q = Quest::from_value(&json!({
+            "id": "q_col_1",
+            "config": {
+                "config_version": 2,
+                "starts_at": "2026-01-01T00:00:00Z",
+                "expires_at": "2099-01-01T00:00:00Z",
+                "assets": {
+                    "hero": "PLACEHOLDER",
+                    "game_tile": "game.png",
+                    "game_tile_dark": "game_dark.png"
+                },
+                "rewards_config": {
+                    "rewards": [{
+                        "type": reward::COLLECTIBLE,
+                        "sku_id": "99887766",
+                        "asset": "quests/q_col_1/reward.mp4",
+                        "name": "Thumper"
+                    }],
+                    "platforms": [0]
+                }
+            }
+        }))
+        .unwrap();
+        assert_eq!(q.config.assets_hero, None);
+        assert_eq!(q.config.assets_game_tile.as_deref(), Some("game.png"));
+        assert_eq!(
+            q.config.assets_game_tile_dark.as_deref(),
+            Some("game_dark.png")
+        );
+        assert_eq!(
+            q.config.collectible_reward().and_then(|r| r.asset.as_deref()),
+            Some("quests/q_col_1/reward.mp4")
         );
     }
 }

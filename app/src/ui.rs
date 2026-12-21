@@ -999,13 +999,23 @@ fn horizontal_rail() -> Option<dc_themes::layout::HorizontalServerList> {
 }
 
 /// Space occupied by a horizontal rail in the row above or below the sidebar.
+/// Effective server rail width: System24 trims 4px of outer gutter (`72 -> 68` at Default density)
+/// to match the compact `nav` column while keeping `Density::rail_width` unchanged for stock metrics.
+pub(in crate::ui) fn effective_rail_width(density: Density) -> f32 {
+    if theme_layout().is_some() {
+        (density.rail_width() - 4.).max(64.)
+    } else {
+        density.rail_width()
+    }
+}
+
 fn rail_inset(bottom: bool) -> f32 {
     if plugin_hooks::collapsible_ui::guild_bar_collapsed()
         || horizontal_rail().is_none_or(|rail| rail.bottom != bottom)
     {
         return 0.;
     }
-    current_density().rail_width() + theme_layout().map_or(0., |layout| layout.gap)
+    effective_rail_width(current_density()) + theme_layout().map_or(0., |layout| layout.gap)
 }
 
 /// CSS themes can give mentions and replies their own two-stop fade.
@@ -3131,7 +3141,7 @@ impl Root {
         if plugin_hooks::collapsible_ui::guild_bar_collapsed() || horizontal_rail().is_some() {
             0.
         } else {
-            current_density().rail_width() + Self::better_folders_width()
+            effective_rail_width(current_density()) + Self::better_folders_width()
         }
     }
 
@@ -10383,7 +10393,7 @@ impl Root {
     fn rail(&self, cx: &mut Context<Self>) -> impl IntoElement {
         self.step_rail_scroll_spring();
         let density = self.ui_density();
-        let rail_w = density.rail_width();
+        let rail_w = self.rail_width();
         let tool = |name: &str, size: f32| {
             div()
                 .id(SharedString::from(format!("rail-tool-{name}")))
@@ -10599,7 +10609,7 @@ impl Root {
 
     /// `--custom-guild-list-width` (stylesheet 419070): 64 / 72 / 80.
     pub(in crate::ui) fn rail_width(&self) -> f32 {
-        self.ui_density().rail_width()
+        effective_rail_width(self.ui_density())
     }
 
     /// "UI Density" (`uiDensity`, the `.density-*` classes of the root): the member list is 256px wide at Compact, 264px
