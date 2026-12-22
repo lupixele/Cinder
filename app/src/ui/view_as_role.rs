@@ -468,7 +468,7 @@ impl Root {
                 .border_t_1()
                 .border_l_1()
                 .border_color(color("--app-frame-border"))
-                .rounded_tl(px(8.));
+                .rounded_tl(px(super::notice_bar::notice_corner_radius()));
         }
         Some(
             bar

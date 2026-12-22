@@ -641,7 +641,7 @@ impl Root {
                 .border_t_1()
                 .border_l_1()
                 .border_color(color("--app-frame-border"))
-                .rounded_tl(px(8.))
+                .rounded_tl(px(crate::ui::notice_bar::notice_corner_radius()))
                 .bg(color("--notice-background-critical"))
                 .text_color(text)
                 .text_size(px(14.))
@@ -669,7 +669,7 @@ impl Root {
                         .ml(px(10.))
                         .h(px(24.))
                         .px(px(10.))
-                        .rounded(px(3.))
+                        .rounded(px(crate::ui::notice_bar::notice_button_radius(3.)))
                         .border_1()
                         .border_color(text)
                         .line_height(px(22.))
@@ -746,6 +746,9 @@ impl Root {
                         .flex_col()
                         .flex_1()
                         .min_w(px(0.))
+                        .when_some(crate::ui::theme_layout(), |col, layout| {
+                            col.gap(px(layout.gap))
+                        })
                         .children(top_notice)
                         .children(voice_notice)
                         .child(row.when(!hide_sidebar, |r| r.child(sidebar)).child(content)),

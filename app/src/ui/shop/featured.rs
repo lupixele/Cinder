@@ -22,17 +22,18 @@ const EDGE_FADE: f32 = 24.;
 const GLIDE_MS: f64 = 300.;
 
 impl Root {
-    /// The width of the shop's scroller content: the window less what lies left of the scroller and its gutter.
+    /// The width of the shop's scroller content: the scroller's laid-out width (so floating-panel themes like
+    /// System24 account for both left and right panel gaps/borders) less its gutter.
     pub(super) fn shop_content_width(&self, window: &Window) -> f32 {
         let viewport = f32::from(window.viewport_size().width);
         let bounds = self.shop.scroll.bounds();
-        // Left of the scroller: the server rail and the DM sidebar (375 in the 1280 capture).
-        let left = if bounds.size.width > px(0.) {
-            f32::from(bounds.left())
-        } else {
-            375.
-        };
-        (viewport - left - super::GUTTER).max(0.)
+        let right_inset = crate::ui::theme_layout().map_or(0., |l| l.gap + l.border_width);
+        content_width_for(
+            viewport,
+            f32::from(bounds.left()),
+            f32::from(bounds.size.width),
+            right_inset,
+        )
     }
 
     pub(super) fn shop_featured(
@@ -803,6 +804,7 @@ impl Root {
                     400.,
                     if orbs { "--text-subtle" } else { "--white" },
                 )
+                .when(!orbs, |summary| summary.text_color(gpui::rgba(0xffffffff)))
                 .when_some(
                     hero.banner_text_color.as_deref().and_then(parse_hex),
                     |summary, tint| summary.text_color(tint),
@@ -1139,15 +1141,18 @@ impl Root {
                             cx.notify();
                         }))
                 })
-                .child(icon(
-                    if at_left {
-                        "shop_arrow_left"
-                    } else {
-                        "shop_arrow_right"
-                    },
-                    24.,
-                    "--white",
-                ))
+                .child(
+                    icon(
+                        if at_left {
+                            "shop_arrow_left"
+                        } else {
+                            "shop_arrow_right"
+                        },
+                        24.,
+                        "--white",
+                    )
+                    .text_color(gpui::rgba(0xffffffff)),
+                )
         };
         let id = SharedString::from(format!("shop-shelf-{key}"));
         div()
@@ -1607,7 +1612,11 @@ impl Root {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.shop_set_tab(super::Tab::Browse, cx);
                             }))
-                            .child(text(16., 20., 500., "--white").child(dc_intl::tr("Shop All"))),
+                            .child(
+                                text(16., 20., 500., "--white")
+                                    .text_color(gpui::rgba(0xffffffff))
+                                    .child(dc_intl::tr("Shop All")),
+                            ),
                     ),
             )
             .into_any_element()
@@ -1754,7 +1763,23 @@ fn centered(child: AnyElement) -> AnyElement {
         .into_any_element()
 }
 
-/// The `overlay-primary` button: white with black text, 40 tall.
+/// Computes the Shop scroller's inner content width, preferring the laid-out scroller bounds when available.
+pub(super) fn content_width_for(
+    viewport: f32,
+    bounds_left: f32,
+    bounds_width: f32,
+    right_inset: f32,
+) -> f32 {
+    if bounds_width > 0. {
+        (bounds_width - super::GUTTER).max(0.)
+    } else {
+        let left = if bounds_left > 0. { bounds_left } else { 375. };
+        (viewport - left - right_inset - super::GUTTER).max(0.)
+    }
+}
+
+/// The `overlay-primary` button: white with black text, 40 tall (explicit colors so System24's dark `--white`
+/// remap never renders black text on a dark button).
 fn overlay_button(id: impl Into<gpui::ElementId>, label: &str) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
@@ -1762,12 +1787,17 @@ fn overlay_button(id: impl Into<gpui::ElementId>, label: &str) -> gpui::Stateful
         .h(px(40.))
         .px(px(16.))
         .rounded(px(8.))
-        .bg(color("--white"))
+        .bg(gpui::rgba(0xffffffff))
+        .hover(|button| button.bg(gpui::rgba(0xe3e5e8ff)))
         .flex()
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .child(text(16., 20., 500., "--black").child(label.to_owned()))
+        .child(
+            text(16., 20., 500., "--black")
+                .text_color(gpui::rgba(0x111214ff))
+                .child(label.to_owned()),
+        )
 }
 
 /// The `secondary` button: the subtle fill, 40 tall.
@@ -1792,10 +1822,14 @@ pub(super) fn pill(label: &str) -> AnyElement {
         .h(px(16.))
         .px(px(4.))
         .rounded(px(8.))
-        .bg(color("--white"))
+        .bg(gpui::rgba(0xffffffff))
         .flex()
         .items_center()
-        .child(text(12., 16., 600., "--black").child(label.to_uppercase()))
+        .child(
+            text(12., 16., 600., "--black")
+                .text_color(gpui::rgba(0x111214ff))
+                .child(label.to_uppercase()),
+        )
         .into_any_element()
 }
 
@@ -1952,5 +1986,14 @@ mod tests {
     fn text_colours_read_as_hex() {
         assert_eq!((parse_hex("#ff0000").unwrap().r * 255.).round(), 255.);
         assert!(parse_hex("white").is_none());
+    }
+
+    #[test]
+    fn content_width_prefers_laid_out_scroller_width() {
+        // When laid out, uses scroller bounds width less the gutter (handles System24 right gap/border).
+        assert_eq!(super::content_width_for(1280., 383., 880., 12.), 872.);
+        // Fallback before layout subtracts left, right inset, and gutter.
+        assert_eq!(super::content_width_for(1280., 0., 0., 12.), 885.);
+        assert_eq!(super::content_width_for(300., 375., 0., 12.), 0.);
     }
 }

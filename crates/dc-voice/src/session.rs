@@ -2331,7 +2331,8 @@ pub(crate) async fn run(
                             }
                         }
                         if saw_rr {
-                            if !ping_tracker.has_fresh_udp(now, UDP_KEEPALIVE + Duration::from_secs(2))
+                            // Tolerate a single dropped 5s keepalive before falling back to RTCP SR/RR echo RTT.
+                            if !ping_tracker.has_fresh_udp(now, UDP_KEEPALIVE * 2 + Duration::from_secs(2))
                                 && let Some(rtt) = loss_tracker.receiver_rtt(ssrc, now).or_else(|| {
                                     (video_ssrc != 0)
                                         .then(|| loss_tracker.receiver_rtt(video_ssrc, now))
@@ -2520,7 +2521,11 @@ pub(crate) async fn run(
                                 if signal::acknowledges(awaiting_ack, 0, data["t"].as_u64()) {
                                     let ack_now = Instant::now();
                                     let raw_ms = heartbeat_sent.elapsed().as_secs_f64() * 1000.;
-                                    if !ping_tracker.has_fresh_udp(ack_now, UDP_KEEPALIVE * 3) {
+                                    // Never mix TCP/TLS WebSocket heartbeat ACK latency into an active UDP RTT baseline
+                                    // unless UDP has been completely silent for >60s.
+                                    if !ping_tracker.has_udp_baseline()
+                                        || !ping_tracker.has_fresh_udp(ack_now, Duration::from_secs(60))
+                                    {
                                         let ms = ping_tracker.smooth(raw_ms);
                                         ping_ms = Some(ms.round() as u64);
                                         emit(&events, Event::Ping { ms });

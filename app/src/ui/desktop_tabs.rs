@@ -662,6 +662,11 @@ impl Root {
                     .call
                     .as_ref()
                     .is_some_and(|c| c.channel == channel && c.connected);
+                let has_stream = in_voice
+                    && (self.own_stream_active()
+                        || self
+                            .streamers_in_call()
+                            .is_some_and(|streamers| !streamers.is_empty()));
                 if compact && !in_voice {
                     return (name, server());
                 }
@@ -669,7 +674,7 @@ impl Root {
                     "cp_thread"
                 } else if in_voice || found.is_some_and(|c| c.kind == dc_state::ChannelKind::Voice)
                 {
-                    "clips_voice_on"
+                    tab_voice_glyph(in_voice, has_stream)
                 } else {
                     "header_hash"
                 };
@@ -882,7 +887,12 @@ impl Root {
                 let pinned = tab.pinned;
                 let active = self.channel_tabs.active == id;
                 let channel = tab.route.channel;
-                let notice = if !active {
+                let in_this_call = channel.is_some_and(|ch| {
+                    self.call
+                        .as_ref()
+                        .is_some_and(|c| c.channel == ch && c.connected)
+                });
+                let notice = if tab_shows_notice(active, in_this_call, compact) {
                     channel.and_then(|ch| self.tab_notice(ch))
                 } else {
                     None
@@ -1142,6 +1152,18 @@ impl Root {
     }
 }
 
+fn tab_voice_glyph(in_voice: bool, has_stream: bool) -> &'static str {
+    if in_voice && has_stream {
+        "overlay_screen_arrow"
+    } else {
+        "clips_voice_on"
+    }
+}
+
+fn tab_shows_notice(active: bool, in_this_call: bool, compact: bool) -> bool {
+    !active || (in_this_call && !compact)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1363,5 +1385,16 @@ mod tests {
     fn connected_duration_does_not_wrap_at_one_hour() {
         assert_eq!(duration_text(31), "0:31");
         assert_eq!(duration_text(3601), "1:00:01");
+    }
+
+    #[test]
+    fn active_voice_tab_shows_duration_and_stream_icon() {
+        assert_eq!(tab_voice_glyph(true, true), "overlay_screen_arrow");
+        assert_eq!(tab_voice_glyph(true, false), "clips_voice_on");
+        assert_eq!(tab_voice_glyph(false, true), "clips_voice_on");
+        assert!(tab_shows_notice(true, true, false));
+        assert!(!tab_shows_notice(true, true, true));
+        assert!(!tab_shows_notice(true, false, false));
+        assert!(tab_shows_notice(false, false, false));
     }
 }

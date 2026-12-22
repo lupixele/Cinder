@@ -210,16 +210,16 @@ mod tests {
             Icon::Muted,
             Icon::Deafened,
         ] {
-            let icons = pixmaps(crate::branding::IconSet::Gravecord, icon);
+            let icons = pixmaps(crate::branding::IconSet::Cinder, icon);
             assert_eq!(icons.len(), SIZES.len(), "{icon:?}");
             for found in &icons {
                 assert_eq!(found.data.len(), (found.width * found.height * 4) as usize);
             }
         }
         let (_, rgba) =
-            crate::branding::tray_rgba(crate::branding::IconSet::Gravecord, Icon::Default, 22)
+            crate::branding::tray_rgba(crate::branding::IconSet::Cinder, Icon::Default, 22)
                 .unwrap();
-        let argb = &pixmaps(crate::branding::IconSet::Gravecord, Icon::Default)[0].data;
+        let argb = &pixmaps(crate::branding::IconSet::Cinder, Icon::Default)[0].data;
         let opaque = rgba
             .as_chunks::<4>()
             .0

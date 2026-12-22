@@ -406,6 +406,7 @@ impl Root {
             .relative()
             .flex_1()
             .min_w(px(0.))
+            .min_h(px(0.))
             .h_full()
             .overflow_hidden()
             .child(
@@ -419,12 +420,15 @@ impl Root {
                     .child(stage_body),
             );
         if let Some(layout) = layout {
+            let inset = super::voice_view::vc_panel_inset(Some(layout));
             let mut stage_panel = super::theme_panel("panel-frame-vc", layout, stage_inner)
                 .flex_1()
                 .min_w(px(0.))
+                .min_h(px(0.))
                 .h_full()
                 .flex()
-                .flex_col();
+                .flex_col()
+                .p(px(inset));
             if chat && chat_room == 0. && let Some(guild) = self.guild {
                 stage_panel = stage_panel.child(self.voice_chat_panel(guild, channel.id, chat_width, None, cx));
             }

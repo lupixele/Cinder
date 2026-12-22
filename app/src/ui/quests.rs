@@ -16,7 +16,7 @@
 
 use super::discover::{gutter_scrollbar, text};
 use super::motion::{PopKind, PopSide, Popout as _};
-use super::quest_bar::{QuestBarState, progress_badge_with_art_kind};
+use super::quest_bar::{QuestBarState, progress_badge_with_media};
 use super::quest_copy::{
     CtaAction, CtaContext, CtaSurface, CtaVariant, InstructionsContext, card_description,
     format_month_day, game_cta_subtitle, platform_menu_aria_label, platform_menu_options,
@@ -140,6 +140,15 @@ pub(super) struct ActiveQuestHeartbeat {
     pub executable_path: Option<String>,
     pub stream_key: Option<String>,
     pub missed_scans: u8,
+}
+
+/// White icon for dark video/overlay scrims (System24 remaps `--white` to `#141414`).
+fn overlay_icon(name: &str, size: f32) -> gpui::Svg {
+    gpui::svg()
+        .path(format!("icons/{name}.svg"))
+        .size(px(size))
+        .flex_none()
+        .text_color(rgba(0xffffffff))
 }
 
 /// Module `491147` / `738883`: hover progress percentage (capped at 99% until `completed == true`).
@@ -1983,12 +1992,31 @@ impl Root {
             None
         };
 
+        let square_reward = is_orbs || super::theme_layout().is_some();
         let reward_visual = if enrolled {
             let (reward_img, is_deco) = match reward_art {
                 Some(art) => (Some(art.image), art.is_avatar_decoration),
                 None => (None, false),
             };
-            progress_badge_with_art_kind(76., pct_int, completed, reward_img, is_orbs, is_deco)
+            let reward_video = if is_deco {
+                None
+            } else {
+                self.quest_reward_video_element(
+                    quest,
+                    68.,
+                    if square_reward { 0. } else { 9999. },
+                    cx,
+                )
+            };
+            progress_badge_with_media(
+                76.,
+                pct_int,
+                completed,
+                reward_img,
+                reward_video,
+                is_orbs,
+                is_deco,
+            )
         } else {
             let reward_is_nitro = quest
                 .config
@@ -2012,10 +2040,21 @@ impl Root {
                 Some(art) => (Some(art.image), art.is_avatar_decoration),
                 None => (None, false),
             };
+            let reward_video = if is_collectible_deco {
+                None
+            } else {
+                self.quest_reward_video_element(
+                    quest,
+                    80.,
+                    if square_reward { 0. } else { 8. },
+                    cx,
+                )
+            };
             self.quest_reward_tile(
                 QuestRewardTileProps {
                     id: format!("quest-reward-tile-{}", quest.id),
                     image: reward_img,
+                    video: reward_video,
                     size_px: Some(80.),
                     is_orbs,
                     is_nitro: reward_is_nitro,
@@ -4156,7 +4195,22 @@ impl Root {
             .filter(|s| !s.is_empty())
             .map(|asset| quest_asset(&quest_id, asset));
         let claimed = found.as_ref().is_some_and(|q| q.is_claimed());
-        if let Some(url) = &reward_image {
+        if let Some(q) = found.as_ref() {
+            // Prefetch primary reward asset, collectible decoration, and game-tile fallback so the
+            // video modal footer can display artwork immediately from `&self` without stalling.
+            if let Some(url) = quest_reward_primary_url(q) {
+                self.want_image(url.clone(), url, cx);
+            }
+            if let Some(deco) = quest_collectible_decoration(q) {
+                let _ = self.decoration_static_image(&deco, 48, cx);
+            }
+            if let Some(url) = quest_game_tile_url(q) {
+                self.want_image(url.clone(), url, cx);
+            }
+        }
+        if let Some(url) = &reward_image
+            && !is_video_asset(url)
+        {
             self.request_image(format!("quest-reward:{quest_id}"), url.clone());
         }
         let prefer_mobile = found
@@ -4359,6 +4413,13 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let modal = self.quests.video_modal.as_ref()?;
+        let theme = super::theme_layout();
+        let modal_border_w = theme.map_or(1., |l| l.border_width);
+        let modal_radius = theme.map_or(12., |l| l.radius);
+        let modal_border_color = theme
+            .and_then(|l| l.border_color.map(rgba))
+            .unwrap_or_else(|| color("--border-subtle"));
+        let control_radius = theme.map_or(9999., |l| l.radius);
         let _share_aria = dc_intl::t("RDE0Sc");
         let _web_unsupported = dc_intl::t("E1du/q");
         let share_url = format!("https://discord.com/quests/{}", modal.quest_id);
@@ -4425,7 +4486,7 @@ impl Root {
                             div()
                                 .text_size(px(12.))
                                 .font_weight(gpui::FontWeight(700.))
-                                .text_color(color("--white"))
+                                .text_color(rgba(0xffffffff))
                                 .child(format!("{remaining}s"))
                                 .into_any_element()
                         })
@@ -4433,7 +4494,7 @@ impl Root {
                             div()
                                 .text_size(px(12.))
                                 .font_weight(gpui::FontWeight(500.))
-                                .text_color(color("--white"))
+                                .text_color(rgba(0xffffffff))
                                 .child(timer_label),
                         ),
                 )
@@ -4448,12 +4509,12 @@ impl Root {
                         .flex()
                         .items_center()
                         .gap(px(5.))
-                        .child(icon("shop_orb_18", 14., "--white"))
+                        .child(overlay_icon("shop_orb_18", 14.))
                         .child(
                             div()
                                 .text_size(px(12.))
                                 .font_weight(gpui::FontWeight(600.))
-                                .text_color(color("--white"))
+                                .text_color(rgba(0xffffffff))
                                 .child(orbs_balance),
                         ),
                 )
@@ -4478,16 +4539,16 @@ impl Root {
                         div()
                             .id("video-quest-share-btn")
                             .size(px(34.))
-                            .rounded_full()
-                            .bg(rgba(0x111214cc))
-                            .hover(|s| s.bg(rgba(0x111214ee)))
+                            .rounded(px(control_radius))
+                            .bg(rgba(0x141414e0))
+                            .hover(|s| s.bg(rgba(0x262626f5)))
                             .border_1()
-                            .border_color(rgba(0xffffff26))
+                            .border_color(rgba(0xffffff38))
                             .cursor_pointer()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(icon("clips_link", 16., "--white"))
+                            .child(overlay_icon("clips_link", 16.))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(
@@ -4508,16 +4569,16 @@ impl Root {
                     div()
                         .id("ad-video-modal-close-btn")
                         .size(px(34.))
-                        .rounded_full()
-                        .bg(rgba(0x111214cc))
-                        .hover(|s| s.bg(rgba(0x111214ee)))
+                        .rounded(px(control_radius))
+                        .bg(rgba(0x141414e0))
+                        .hover(|s| s.bg(rgba(0x262626f5)))
                         .border_1()
-                        .border_color(rgba(0xffffff26))
+                        .border_color(rgba(0xffffff38))
                         .cursor_pointer()
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(icon("modal_close", 16., "--white"))
+                        .child(overlay_icon("modal_close", 16.))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.close_video_quest_modal();
                             cx.notify();
@@ -4588,7 +4649,7 @@ impl Root {
                                         .text_size(px(16.))
                                         .line_height(px(20.))
                                         .font_weight(gpui::FontWeight(600.))
-                                        .text_color(color("--white"))
+                                        .text_color(rgba(0xffffffff))
                                         .child(modal.cta_label.clone()),
                                 )
                                 .child(
@@ -4602,7 +4663,7 @@ impl Root {
                         )
                         // Vertical 2x40 divider (`#747783` @ 0.30 opacity)
                         .child(div().flex_none().w(px(2.)).h(px(40.)).bg(rgba(0x7477834d)))
-                        .child(icon("shop_arrow_right", 22., "--white")),
+                        .child(overlay_icon("shop_arrow_right", 22.)),
                 )
                 .into_any_element()
         } else {
@@ -4655,7 +4716,7 @@ impl Root {
                                     div()
                                         .text_size(px(18.))
                                         .font_weight(gpui::FontWeight(700.))
-                                        .text_color(color("--white"))
+                                        .text_color(rgba(0xffffffff))
                                         .child(modal.title.clone()),
                                 )
                             })
@@ -4678,14 +4739,13 @@ impl Root {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .child(icon(
+                                .child(overlay_icon(
                                     if modal.playing {
                                         "clips_pause"
                                     } else {
                                         "clips_play"
                                     },
                                     24.,
-                                    "--white",
                                 ))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
@@ -4724,7 +4784,7 @@ impl Root {
                                 .border_1()
                                 .border_color(rgba(0xffffff22))
                                 .text_size(px(12.))
-                                .text_color(color("--white"))
+                                .text_color(rgba(0xffffffff))
                                 .child(dc_intl::t("w6PeBF")),
                         )
                     })
@@ -4758,8 +4818,8 @@ impl Root {
                                         .gap(px(4.))
                                         .text_size(px(12.))
                                         .font_weight(gpui::FontWeight(600.))
-                                        .text_color(color("--white"))
-                                        .child(icon("shop_orb_18", 14., "--white"))
+                                        .text_color(rgba(0xffffffff))
+                                        .child(overlay_icon("shop_orb_18", 14.))
                                         .child(orbs_target_label),
                                 )
                             })
@@ -4880,11 +4940,17 @@ impl Root {
         // Footer: module 491147 (`U` 48x48 reward progress ring + `T` advertiser details `EQa7os` / `EuHF34`)
         // for standard video quests; module 579666 (`o6FLcF` Promoted) for bounty ads + module 612378 Claim button.
         let completed = remaining == 0;
+        let progress_target = modal.target_secs.max(1);
         let pct_int = video_quest_progress_percent(
             modal.watch_secs as f64,
-            modal.duration_secs as f64,
+            progress_target as f64,
             completed,
         );
+        let footer_pct = if completed {
+            1.
+        } else {
+            (modal.watch_secs as f32 / progress_target as f32).clamp(0., 1.)
+        };
         let footer_left: AnyElement = if is_bounty {
             let bounty_link = modal.cta_link.clone();
             let bounty_details = self.quest_advertiser_details(
@@ -4915,12 +4981,12 @@ impl Root {
                     div()
                         .flex_none()
                         .size(px(36.))
-                        .rounded(px(8.))
+                        .rounded(px(control_radius))
                         .bg(rgba(0x5865f233))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(icon("home_quests", 18., "--white")),
+                        .child(overlay_icon("home_quests", 18.)),
                 )
                 .child(bounty_details)
                 .into_any_element()
@@ -4929,15 +4995,25 @@ impl Root {
                 video_quest_reward_tooltip(completed, modal.claimed, &modal.reward_name);
             let can_claim_ring = completed && !modal.claimed;
             let ring_qid = modal.quest_id.clone();
-            let reward_pic = modal
-                .reward_image
-                .as_deref()
-                .and_then(|_| self.images.get(&format!("quest-reward:{}", modal.quest_id)))
-                .cloned();
+            let reward_art = self
+                .quests
+                .store
+                .quests
+                .iter()
+                .find(|q| q.id == modal.quest_id)
+                .and_then(|q| self.quest_reward_art(q, 48, None));
+            let is_deco = reward_art.as_ref().is_some_and(|a| a.is_avatar_decoration);
+            let reward_pic = reward_art.map(|a| a.image).or_else(|| {
+                modal
+                    .reward_image
+                    .as_deref()
+                    .and_then(|_| self.images.get(&format!("quest-reward:{}", modal.quest_id)))
+                    .cloned()
+            });
             let ring_border = if completed {
                 color("--status-positive")
             } else {
-                color("--control-primary-background-default")
+                modal_border_color
             };
             let progress_ring = self.with_tip(
                 "video-quest-reward-ring-tip".to_owned(),
@@ -4948,10 +5024,10 @@ impl Root {
                 div()
                     .id("video-quest-reward-ring")
                     .relative()
-                    .mt(px(5.))
+                    .flex_none()
                     .size(px(48.))
-                    .rounded_full()
-                    .border_2()
+                    .rounded(px(control_radius))
+                    .border(px(modal_border_w))
                     .border_color(ring_border)
                     .bg(color("--background-base-lowest"))
                     .flex()
@@ -4972,12 +5048,18 @@ impl Root {
                             cx.notify();
                         }
                     }))
+                    .when(is_deco, |el| el.child(quest_clyde_avatar(38.)))
                     .child(match reward_pic {
                         Some(pic) => gpui::img(pic)
-                            .size(px(36.))
-                            .rounded_full()
+                            .when(is_deco, |img| img.absolute().inset_0())
+                            .size_full()
+                            .object_fit(if is_deco {
+                                gpui::ObjectFit::Contain
+                            } else {
+                                gpui::ObjectFit::Cover
+                            })
                             .into_any_element(),
-                        None => icon("home_quests", 20., "--white").into_any_element(),
+                        None => overlay_icon("home_quests", 20.).into_any_element(),
                     })
                     .when(modal.progress_hovered, |el| {
                         el.child(
@@ -4991,7 +5073,7 @@ impl Root {
                                 .text_size(px(14.))
                                 .line_height(px(18.))
                                 .font_weight(gpui::FontWeight(500.))
-                                .text_color(color("--white"))
+                                .text_color(rgba(0xffffffff))
                                 .child(format!("{pct_int}%")),
                         )
                     }),
@@ -5034,21 +5116,62 @@ impl Root {
                 .into_any_element()
         };
         let footer = div()
+            .relative()
             .px(px(20.))
             .py(px(12.))
             .bg(color("--background-surface-high"))
-            .border_t_1()
-            .border_color(color("--border-subtle"))
+            .border_t(px(modal_border_w))
+            .border_color(modal_border_color)
             .flex()
             .items_center()
             .justify_between()
             .gap(px(12.))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(-modal_border_w))
+                    .left_0()
+                    .right_0()
+                    .h(px(modal_border_w))
+                    .child(
+                        div().h_full().w(gpui::relative(footer_pct)).bg(if completed {
+                            color("--status-positive")
+                        } else {
+                            color("--control-primary-background-default")
+                        }),
+                    ),
+            )
             .child(footer_left)
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.))
+                    .child(
+                        div()
+                            .id("video-quest-progress-pct")
+                            .flex_none()
+                            .px(px(8.))
+                            .h(px(32.))
+                            .rounded(px(control_radius))
+                            .bg(color("--background-base-lowest"))
+                            .border(px(modal_border_w))
+                            .border_color(if completed {
+                                color("--status-positive")
+                            } else {
+                                modal_border_color
+                            })
+                            .flex()
+                            .items_center()
+                            .text_size(px(12.))
+                            .font_weight(gpui::FontWeight(600.))
+                            .text_color(if completed {
+                                color("--status-positive")
+                            } else {
+                                color("--text-strong")
+                            })
+                            .child(format!("{pct_int}%")),
+                    )
                     .child(self.quest_claim_reward_button(
                         "video-quest-claim-btn",
                         modal.quest_id.clone(),
@@ -5065,7 +5188,7 @@ impl Root {
                             .cursor_pointer()
                             .px(px(14.))
                             .h(px(32.))
-                            .rounded(px(6.))
+                            .rounded(px(control_radius))
                             .bg(color("--control-primary-background-default"))
                             .hover(|s| s.bg(color("--control-primary-background-hover")))
                             .flex()
@@ -5088,10 +5211,10 @@ impl Root {
             .relative()
             .w(px(720.))
             .h(px(465.))
-            .rounded(px(12.))
+            .rounded(px(modal_radius))
             .bg(rgba(0x111214ff))
-            .border_1()
-            .border_color(color("--border-subtle"))
+            .border(px(modal_border_w))
+            .border_color(modal_border_color)
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -5309,14 +5432,30 @@ impl Root {
         let size = props.size_px.unwrap_or(64.);
         let id_str = props.id.clone();
         let has_learn = props.learn_more.is_some();
-        let has_image = props.image.is_some();
+        let has_video = props.video.is_some();
+        let has_image = props.image.is_some() || has_video;
+        let force_square = props.is_orbs || super::theme_layout().is_some();
+        let outer_radius = if force_square {
+            0.
+        } else if has_learn {
+            8.
+        } else {
+            4.
+        };
+        let inner_radius = if force_square {
+            0.
+        } else if has_learn {
+            7.
+        } else {
+            3.
+        };
         let tile = div()
             .id(SharedString::from(id_str))
             .group("quest-reward-tile")
             .relative()
             .flex_none()
             .size(px(size))
-            .rounded(px(if has_learn { 8. } else { 4. }))
+            .rounded(px(outer_radius))
             .overflow_hidden()
             .border_1()
             .border_color(rgba(0xffffff29))
@@ -5356,13 +5495,14 @@ impl Root {
                         img.absolute().inset_0()
                     })
                     .size_full()
-                    .rounded(px(if has_learn { 7. } else { 3. }))
+                    .rounded(px(inner_radius))
                     .object_fit(if props.is_collectible_deco {
                         gpui::ObjectFit::Contain
                     } else {
                         gpui::ObjectFit::Cover
                     })
             }))
+            .children(props.video)
             .when(!has_image, |d| {
                 d.child(icon(
                     if props.is_nitro {
@@ -5432,6 +5572,7 @@ pub(super) enum QuestRewardLearnMore {
 pub(super) struct QuestRewardTileProps {
     pub id: String,
     pub image: Option<std::sync::Arc<gpui::Image>>,
+    pub video: Option<AnyElement>,
     pub size_px: Option<f32>,
     pub is_orbs: bool,
     pub is_nitro: bool,
@@ -5444,6 +5585,13 @@ pub(super) struct QuestRewardTileProps {
 pub(super) struct QuestRewardArt {
     pub image: std::sync::Arc<gpui::Image>,
     pub is_avatar_decoration: bool,
+}
+
+pub(super) fn is_mp4_asset(asset: &str) -> bool {
+    asset
+        .split(['?', '#'])
+        .next()
+        .is_some_and(|path| path.to_ascii_lowercase().ends_with(".mp4"))
 }
 
 pub(super) fn is_webm_asset(asset: &str) -> bool {
@@ -5485,7 +5633,20 @@ pub(super) fn quest_collectible_decoration(
 /// and placeholder/preset-hash values.
 pub(super) fn quest_reward_primary_url(quest: &Quest) -> Option<String> {
     let candidate = if quest.config.has_virtual_currency_reward() {
-        quest.config.assets_reward_tile.as_deref()
+        quest
+            .config
+            .assets_reward_tile
+            .as_deref()
+            .filter(|a| !a.is_empty() && *a != "PLACEHOLDER" && !is_webm_asset(a))
+            .or_else(|| {
+                quest
+                    .config
+                    .rewards
+                    .iter()
+                    .find(|r| r.kind == dc_state::quests::reward::VIRTUAL_CURRENCY)
+                    .and_then(|r| r.asset.as_deref())
+                    .filter(|a| !a.is_empty() && *a != "PLACEHOLDER" && !is_webm_asset(a))
+            })
     } else {
         quest
             .config
@@ -5536,8 +5697,21 @@ pub(super) fn quest_clyde_avatar(size: f32) -> gpui::Div {
 }
 
 impl Root {
+    /// Looping muted video element when the quest's primary reward asset is an H.264 MP4 animation
+    /// (preserving Discord's exact per-quest Orbs tier colors & motion over the poster frame).
+    pub(super) fn quest_reward_video_element(
+        &self,
+        quest: &Quest,
+        size: f32,
+        radius: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let url = quest_reward_primary_url(quest).filter(|u| is_mp4_asset(u))?;
+        Some(self.quest_reward_video(&url, (size, size), radius, cx))
+    }
+
     /// Resolves a Quest's reward artwork across static tiles, MP4 first frames, Collectible Avatar Decorations,
-    /// and fallback game tiles while preserving Gravecord's Orbs behavior.
+    /// and fallback game tiles while keeping Orbs quests on Discord's Orbs artwork instead of the game tile.
     pub(super) fn quest_reward_art(
         &self,
         quest: &Quest,
@@ -5558,6 +5732,23 @@ impl Root {
                     self.want_image(url.clone(), url, cx);
                 }
             }
+        }
+        if primary_exhausted
+            && quest.config.has_virtual_currency_reward()
+        {
+            let url = super::shop::data::ORB_BADGE_PNG;
+            if let Some(image) = self.images.get(url).cloned() {
+                return Some(QuestRewardArt {
+                    image,
+                    is_avatar_decoration: false,
+                });
+            }
+            if !self.images.retries.is_resting_permanent(url)
+                && let Some(cx) = cx.as_deref_mut()
+            {
+                self.want_image(url.to_owned(), url.to_owned(), cx);
+            }
+            return None;
         }
         if primary_exhausted
             && let Some(deco) = quest_collectible_decoration(quest)

@@ -203,18 +203,24 @@ impl Root {
         self.block_feedback_holds().then_some(Notice::BlockFeedback)
     }
 
-    /// Height in pixels reserved by the active notice bar (40px for `view_as_role` and `PendingMember`, 36px otherwise).
+    /// Height in pixels reserved by the active notice bar (40px for `view_as_role` and `PendingMember`, 36px otherwise),
+    /// plus the floating-panel gap underneath when System24 is active.
     pub(super) fn notice_bar_height(&self, cx: &mut Context<Self>) -> f32 {
-        if self.plugin_notice_bar(cx).is_some() {
-            return 36.;
-        }
-        if self.view_as_role_bar(cx).is_some() {
-            return 40.;
-        }
-        match self.shown_notice() {
-            Some(Notice::PendingMember(_)) => 40.,
-            Some(_) => 36.,
-            None => 0.,
+        let base = if self.plugin_notice_bar(cx).is_some() {
+            36.
+        } else if self.view_as_role_bar(cx).is_some() {
+            40.
+        } else {
+            match self.shown_notice() {
+                Some(Notice::PendingMember(_)) => 40.,
+                Some(_) => 36.,
+                None => 0.,
+            }
+        };
+        if base > 0. {
+            base + super::theme_layout().map_or(0., |layout| layout.gap)
+        } else {
+            0.
         }
     }
 
@@ -310,7 +316,7 @@ impl Root {
                 .border_t_1()
                 .border_l_1()
                 .border_color(color("--app-frame-border"))
-                .rounded_tl(px(8.))
+                .rounded_tl(px(notice_corner_radius()))
                 .text_size(px(14.))
                 .line_height(px(36.))
                 .font_weight(FontWeight(500.))
@@ -329,7 +335,7 @@ impl Root {
                         .items_center()
                         .border_1()
                         .border_color(text)
-                        .rounded(px(3.))
+                        .rounded(px(notice_button_radius(3.)))
                         .line_height(px(22.))
                         .cursor_pointer()
                         .hover(|style| style.bg(color("--background-mod-subtle")))
@@ -392,7 +398,7 @@ impl Root {
             .border_t_1()
             .border_l_1()
             .border_color(color("--app-frame-border"))
-            .rounded_tl(px(8.))
+            .rounded_tl(px(notice_corner_radius()))
             .text_size(px(14.))
             .line_height(px(36.))
             .font_weight(FontWeight(500.))
@@ -409,7 +415,7 @@ impl Root {
                     .items_center()
                     .border_1()
                     .border_color(text)
-                    .rounded(px(4.))
+                    .rounded(px(notice_button_radius(4.)))
                     .text_size(px(12.))
                     .line_height(px(20.))
                     .cursor_pointer()
@@ -448,7 +454,7 @@ impl Root {
             .border_t_1()
             .border_l_1()
             .border_color(color("--app-frame-border"))
-            .rounded_tl(px(8.))
+            .rounded_tl(px(notice_corner_radius()))
             .text_size(px(14.))
             .line_height(px(20.))
             .font_weight(FontWeight(500.))
@@ -463,7 +469,7 @@ impl Root {
                     .items_center()
                     .border_1()
                     .border_color(color("--white"))
-                    .rounded(px(3.))
+                    .rounded(px(notice_button_radius(3.)))
                     .cursor_pointer()
                     .hover(|style| style.bg(gpui::rgba(0xffffff1a)))
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -490,7 +496,7 @@ impl Root {
                     .items_center()
                     .border_1()
                     .border_color(color("--white"))
-                    .rounded(px(3.))
+                    .rounded(px(notice_button_radius(3.)))
                     .when(!submitting, |btn| {
                         btn.cursor_pointer()
                             .hover(|style| style.bg(gpui::rgba(0xffffff1a)))
@@ -536,7 +542,7 @@ impl Root {
             .border_t_1()
             .border_l_1()
             .border_color(color("--app-frame-border"))
-            .rounded_tl(px(8.))
+            .rounded_tl(px(notice_corner_radius()))
             .child(
                 div()
                     .mr(px(16.))
@@ -555,7 +561,7 @@ impl Root {
                     .h(px(32.))
                     .min_w(px(60.))
                     .px(px(11.))
-                    .rounded(px(8.))
+                    .rounded(px(notice_button_radius(8.)))
                     .border_1()
                     .border_color(color("--control-overlay-primary-border-default"))
                     .bg(color("--control-overlay-primary-background-default"))
@@ -595,7 +601,7 @@ impl Root {
             .border_t_1()
             .border_l_1()
             .border_color(color("--app-frame-border"))
-            .rounded_tl(px(8.))
+            .rounded_tl(px(notice_corner_radius()))
             .text_size(px(14.))
             .line_height(px(36.))
             .font_weight(FontWeight(500.))
@@ -611,7 +617,7 @@ impl Root {
                     .items_center()
                     .border_1()
                     .border_color(color("--white"))
-                    .rounded(px(3.))
+                    .rounded(px(notice_button_radius(3.)))
                     .line_height(px(22.))
                     .cursor_pointer()
                     .hover(|style| style.bg(gpui::rgba(0xffffff1a)))
@@ -666,7 +672,7 @@ impl Root {
             .border_t_1()
             .border_l_1()
             .border_color(color("--app-frame-border"))
-            .rounded_tl(px(8.))
+            .rounded_tl(px(notice_corner_radius()))
             .text_size(px(14.))
             .line_height(px(36.))
             .font_weight(FontWeight(500.))
@@ -683,7 +689,7 @@ impl Root {
                     .items_center()
                     .border_1()
                     .border_color(color("--white"))
-                    .rounded(px(4.))
+                    .rounded(px(notice_button_radius(4.)))
                     .line_height(px(22.))
                     .cursor_pointer()
                     .hover(|s| s.bg(gpui::rgba(0xffffff24)))
@@ -741,7 +747,7 @@ impl Root {
             .border_t_1()
             .border_l_1()
             .border_color(color("--app-frame-border"))
-            .rounded_tl(px(8.))
+            .rounded_tl(px(notice_corner_radius()))
             .text_size(px(14.))
             .line_height(px(36.))
             .font_weight(FontWeight(500.))
@@ -758,7 +764,7 @@ impl Root {
                     .items_center()
                     .border_1()
                     .border_color(color("--white"))
-                    .rounded(px(4.))
+                    .rounded(px(notice_button_radius(4.)))
                     .line_height(px(22.))
                     .cursor_pointer()
                     .hover(|s| s.bg(gpui::rgba(0xffffff24)))
@@ -806,7 +812,7 @@ impl Root {
             .border_t_1()
             .border_l_1()
             .border_color(color("--app-frame-border"))
-            .rounded_tl(px(8.))
+            .rounded_tl(px(notice_corner_radius()))
             .text_size(px(14.))
             .line_height(px(36.))
             .font_weight(FontWeight(500.))
@@ -822,7 +828,7 @@ impl Root {
                     .items_center()
                     .border_1()
                     .border_color(color("--white"))
-                    .rounded(px(3.))
+                    .rounded(px(notice_button_radius(3.)))
                     .line_height(px(22.))
                     .cursor_pointer()
                     .hover(|style| style.bg(color("--white")).text_color(color("--brand-500")))
@@ -899,6 +905,14 @@ impl Root {
         }
         cx.notify();
     }
+}
+
+pub(in crate::ui) fn notice_corner_radius() -> f32 {
+    if super::theme_layout().is_some() { 0. } else { 8. }
+}
+
+pub(in crate::ui) fn notice_button_radius(default: f32) -> f32 {
+    if super::theme_layout().is_some() { 0. } else { default }
 }
 
 #[cfg(test)]

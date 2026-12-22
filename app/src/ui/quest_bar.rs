@@ -20,8 +20,8 @@ use super::{Root, color, icon};
 use dc_intl::Arg;
 use dc_state::quests::{ActivePlatformScreen, Quest, QuestPlatform};
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, div, img, linear_color_stop, linear_gradient,
-    prelude::*, px, rgba,
+    AnyElement, Bounds, Context, FontWeight, IntoElement, PathBuilder, Pixels, Rgba, Window,
+    canvas, div, img, linear_color_stop, linear_gradient, point, prelude::*, px, rgba,
 };
 
 /// Platform eligibility warning card variant (`tp` of module 66246, `aC` of module 61387).
@@ -97,6 +97,7 @@ const DISMISSED_STORAGE_KEY: &str = "quest-bar-dismissed-ids";
 #[derive(Clone, Debug, Default)]
 pub struct QuestBarState {
     pub expanded: bool,
+    pub hovered: bool,
     pub menu_open: bool,
     pub dismissed_ids: Vec<String>,
     pub promos_hidden: bool,
@@ -245,6 +246,7 @@ impl Root {
         let enrolled = quest.is_enrolled();
         let completed = quest.is_completed();
         let expanded = self.quests.bar.expanded && !completed;
+        let hovered = self.quests.bar.hovered && !completed;
         let is_nitro = self.stores.account.premium_type == Some(2);
         let ctx = InstructionsContext {
             has_nitro: is_nitro,
@@ -268,6 +270,7 @@ impl Root {
                 &quest,
                 now,
                 expanded,
+                hovered,
                 completed,
                 active_screen,
                 is_progressing,
@@ -287,6 +290,12 @@ impl Root {
                 .border_b_1()
                 .border_color(color("--border-subtle"))
                 .overflow_hidden()
+                .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                    if this.quests.bar.hovered != *over {
+                        this.quests.bar.hovered = *over;
+                        cx.notify();
+                    }
+                }))
                 .child(card)
                 .into_any_element(),
         )
@@ -308,7 +317,14 @@ impl Root {
             Some(art) => (Some(art.image), art.is_avatar_decoration),
             None => (None, false),
         };
-        let has_reward_img = reward_img.is_some();
+        let square_reward = is_orbs || super::theme_layout().is_some();
+        let reward_radius = if square_reward { 0. } else { 6. };
+        let reward_video = if is_deco {
+            None
+        } else {
+            self.quest_reward_video_element(quest, 40., reward_radius, cx)
+        };
+        let has_reward_img = reward_img.is_some() || reward_video.is_some();
         let title = dc_intl::format(
             "EQa7os",
             &[(
@@ -348,7 +364,7 @@ impl Root {
                             .relative()
                             .flex_none()
                             .size(px(40.))
-                            .rounded(px(6.))
+                            .rounded(px(reward_radius))
                             .overflow_hidden()
                             .bg(color("--background-surface-high"))
                             .flex()
@@ -361,13 +377,14 @@ impl Root {
                                 img(im)
                                     .when(is_deco, |img| img.absolute().inset_0())
                                     .size_full()
-                                    .rounded(px(6.))
+                                    .rounded(px(reward_radius))
                                     .object_fit(if is_deco {
                                         gpui::ObjectFit::Contain
                                     } else {
                                         gpui::ObjectFit::Cover
                                     })
                             }))
+                            .children(reward_video)
                             .when(!has_reward_img, |this| {
                                 this.child(icon(
                                     if is_orbs { "pm_orbs" } else { "home_quests" },
@@ -455,6 +472,7 @@ impl Root {
         quest: &Quest,
         now_ms: i64,
         expanded: bool,
+        hovered: bool,
         completed: bool,
         active_screen: ActivePlatformScreen,
         is_progressing: bool,
@@ -466,10 +484,23 @@ impl Root {
         let quest_id = quest.id.clone();
         let cta_link = quest.config.cta_link.clone();
         let is_orbs = quest.config.has_virtual_currency_reward();
+        let is_video_quest = quest.is_watch_video();
+        let hover_preview = !completed && is_video_quest && (hovered || expanded);
+        let square_reward = is_orbs || super::theme_layout().is_some();
         let reward_art = self.quest_reward_art(quest, 42, Some(cx));
         let (reward_img, is_deco) = match reward_art {
             Some(art) => (Some(art.image), art.is_avatar_decoration),
             None => (None, false),
+        };
+        let reward_video = if is_deco {
+            None
+        } else {
+            self.quest_reward_video_element(
+                quest,
+                36.,
+                if square_reward { 0. } else { 9999. },
+                cx,
+            )
         };
         let exp_date = format_short_date(&quest.config.expires_at);
         let available_until = dc_intl::format(
@@ -485,11 +516,126 @@ impl Root {
         let pct_int = bar_override.as_ref().map_or(pct_int, |(p, _)| *p);
         let subtitle = bar_override
             .map(|(_, s)| s)
-            .unwrap_or_else(|| bar_subtitle(quest, expanded, is_progressing, None, false, ctx));
+            .unwrap_or_else(|| {
+                bar_subtitle(
+                    quest,
+                    expanded || hover_preview,
+                    is_progressing,
+                    None,
+                    false,
+                    ctx,
+                )
+            });
         let show_header = expanded || completed;
         let platforms = quest.supported_platforms();
         let can_go_back = platforms.len() > 1 && pct_int == 0 && !is_progressing;
         let awaiting_console = quest.is_play_on_console() && !has_console_conn && !is_progressing;
+
+        let hover_t = super::motion::value(
+            super::motion::key(&("quest-bar-hover", quest.id.as_str())),
+            if hover_preview { 1. } else { 0. },
+            super::motion::css(200., super::motion::Ease::EaseOut),
+        );
+        let video_preview_block = (is_video_quest && !completed && hover_t > 0.01).then(|| {
+            let prefer_mobile = quest.is_watch_video_mobile_only();
+            let poster_url = quest
+                .config
+                .video_thumbnail_path(prefer_mobile)
+                .map(|p| super::quests::quest_asset_url(&quest.id, p));
+            let poster_img = poster_url.and_then(|url| {
+                let image = self.images.get(&url).cloned();
+                if image.is_none() {
+                    self.want_image(url.clone(), url, cx);
+                }
+                image
+            });
+            let preview_video = quest
+                .config
+                .video_asset_path(prefer_mobile)
+                .filter(|p| !super::quests::is_webm_asset(p))
+                .map(|p| super::quests::quest_asset_url(&quest.id, p))
+                .map(|url| {
+                    self.quest_reward_video(
+                        &url,
+                        (216., 122.),
+                        if square_reward { 0. } else { 6. },
+                        cx,
+                    )
+                });
+            let play_qid = quest.id.clone();
+            let play_title = quest.config.quest_name.clone();
+            let play_sub = quest.config.game_publisher.clone();
+            let play_cta = primary_cta_label(quest, false);
+            let play_link = quest.config.cta_link.clone();
+            let play_btn_radius = if square_reward { 0. } else { 6. };
+            let preview_radius = if square_reward { 0. } else { 6. };
+            let full_h = 122.;
+            let animated_h = (full_h * hover_t).round();
+
+            div()
+                .w_full()
+                .h(px(animated_h))
+                .overflow_hidden()
+                .opacity(hover_t)
+                .child(
+                    div()
+                        .id("quest-bar-video-preview")
+                        .relative()
+                        .w_full()
+                        .h(px(full_h))
+                        .rounded(px(preview_radius))
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(color("--border-subtle"))
+                        .bg(gpui::black())
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.open_video_quest_modal(
+                                play_qid.clone(),
+                                play_title.clone(),
+                                play_sub.clone(),
+                                play_cta.clone(),
+                                play_link.clone(),
+                                cx,
+                            );
+                        }))
+                        .children(poster_img.map(|im| {
+                            img(im)
+                                .absolute()
+                                .inset_0()
+                                .size_full()
+                                .object_fit(gpui::ObjectFit::Cover)
+                        }))
+                        .children(preview_video)
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .bg(rgba(0x00000033))
+                                .child(
+                                    div()
+                                        .w(px(40.))
+                                        .h(px(30.))
+                                        .rounded(px(play_btn_radius))
+                                        .bg(rgba(0x00000099))
+                                        .border_1()
+                                        .border_color(rgba(0xffffff40))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(
+                                            gpui::svg()
+                                                .path("icons/clips_play.svg")
+                                                .size(px(16.))
+                                                .text_color(rgba(0xffffffff)),
+                                        ),
+                                ),
+                        ),
+                )
+        });
 
         div()
             .w_full()
@@ -545,11 +691,12 @@ impl Root {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(progress_badge_with_art_kind(
+                    .child(progress_badge_with_media(
                         42.,
                         pct_int,
                         completed,
                         reward_img,
+                        reward_video,
                         is_orbs,
                         is_deco,
                     ))
@@ -569,8 +716,10 @@ impl Root {
                             .child(text(12., 16., 400., "--text-subtle").child(subtitle)),
                     ),
             )
+            // Hover-animated video preview box (`media_1797954103493_625a7646.jpg`)
+            .children(video_preview_block)
             // Expanded body (`tB` -> `tQ` -> `tv`)
-            .when(expanded, |this| {
+            .when(expanded && !is_video_quest, |this| {
                 this.child(match active_screen {
                     ActivePlatformScreen::Select => self.quest_bar_platform_select(&quest.id, cx),
                     ActivePlatformScreen::Desktop => {
@@ -586,7 +735,9 @@ impl Root {
             })
             // Footer CTA (`eS` / `tQ`)
             .when(
-                completed || (expanded && active_screen != ActivePlatformScreen::Select),
+                completed
+                    || hover_preview
+                    || (expanded && active_screen != ActivePlatformScreen::Select),
                 |this| {
                     let back_id = quest.id.clone();
                     this.child(
@@ -1359,8 +1510,157 @@ pub(super) fn progress_badge_with_art(
     progress_badge_with_art_kind(size, pct_int, completed, image, is_orbs, false)
 }
 
-/// Circular progress ring badge with optional reward art (supporting Collectible Avatar Decoration
-/// composition over Clyde's placeholder avatar).
+/// Walks a square perimeter clockwise from top-center for `fraction` in `[0, 1]`.
+pub(super) fn square_ring_points(
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+    fraction: f32,
+) -> Vec<(f32, f32)> {
+    let frac = fraction.clamp(0., 1.);
+    if frac <= 0.001 {
+        return Vec::new();
+    }
+    let w = (right - left).max(0.);
+    let h = (bottom - top).max(0.);
+    let perimeter = 2. * (w + h);
+    if perimeter <= 0. {
+        return Vec::new();
+    }
+    let cx = left + w * 0.5;
+    let segments = [
+        ((cx, top), (right, top)),
+        ((right, top), (right, bottom)),
+        ((right, bottom), (left, bottom)),
+        ((left, bottom), (left, top)),
+        ((left, top), (cx, top)),
+    ];
+    let mut remaining = frac * perimeter;
+    let mut pts = vec![(cx, top)];
+    for ((ax, ay), (bx, by)) in segments {
+        if remaining <= 0.001 {
+            break;
+        }
+        let dx = bx - ax;
+        let dy = by - ay;
+        let len = (dx * dx + dy * dy).sqrt();
+        if len <= 0.0001 {
+            continue;
+        }
+        if remaining >= len {
+            pts.push((bx, by));
+            remaining -= len;
+        } else {
+            let t = remaining / len;
+            pts.push((ax + dx * t, ay + dy * t));
+            break;
+        }
+    }
+    pts
+}
+
+fn paint_progress_ring(
+    bounds: Bounds<Pixels>,
+    pct_int: u64,
+    completed: bool,
+    square: bool,
+    stroke_w: f32,
+    window: &mut Window,
+) {
+    let half = stroke_w * 0.5;
+    let left = f32::from(bounds.origin.x) + half;
+    let top = f32::from(bounds.origin.y) + half;
+    let right = f32::from(bounds.origin.x + bounds.size.width) - half;
+    let bottom = f32::from(bounds.origin.y + bounds.size.height) - half;
+    let track: Rgba = rgba(0x383a40ff).into();
+    let progress_color: Rgba = if completed {
+        color("--status-positive")
+    } else if pct_int > 0 {
+        rgba(0x3bb693ff).into()
+    } else {
+        track
+    };
+    let frac = if completed {
+        1.
+    } else {
+        (pct_int as f32 / 100.).clamp(0., 1.)
+    };
+
+    if square {
+        let mut bg = PathBuilder::stroke(px(stroke_w));
+        bg.move_to(point(px(left), px(top)));
+        bg.line_to(point(px(right), px(top)));
+        bg.line_to(point(px(right), px(bottom)));
+        bg.line_to(point(px(left), px(bottom)));
+        bg.close();
+        if let Ok(built) = bg.build() {
+            window.paint_path(built, track);
+        }
+        let pts = square_ring_points(left, top, right, bottom, frac);
+        if pts.len() >= 2 {
+            let mut fg = PathBuilder::stroke(px(stroke_w));
+            for (idx, (x, y)) in pts.into_iter().enumerate() {
+                if idx == 0 {
+                    fg.move_to(point(px(x), px(y)));
+                } else {
+                    fg.line_to(point(px(x), px(y)));
+                }
+            }
+            if frac >= 0.9999 {
+                fg.close();
+            }
+            if let Ok(built) = fg.build() {
+                window.paint_path(built, progress_color);
+            }
+        }
+    } else {
+        const SEGMENTS: usize = 64;
+        let cx = (left + right) * 0.5;
+        let cy = (top + bottom) * 0.5;
+        let radius = ((right - left).min(bottom - top) * 0.5).max(1.);
+        let mut bg = PathBuilder::stroke(px(stroke_w));
+        for step in 0..SEGMENTS {
+            let angle = (step as f32 / SEGMENTS as f32) * std::f32::consts::TAU;
+            let (sin, cos) = angle.sin_cos();
+            let pt = point(px(cx + radius * cos), px(cy + radius * sin));
+            if step == 0 {
+                bg.move_to(pt);
+            } else {
+                bg.line_to(pt);
+            }
+        }
+        bg.close();
+        if let Ok(built) = bg.build() {
+            window.paint_path(built, track);
+        }
+        if frac > 0.001 {
+            let steps = ((frac * SEGMENTS as f32).ceil() as usize).max(2);
+            let start = -std::f32::consts::FRAC_PI_2;
+            let sweep = frac * std::f32::consts::TAU;
+            let mut fg = PathBuilder::stroke(px(stroke_w));
+            for step in 0..=steps {
+                let angle = start + sweep * (step as f32 / steps as f32);
+                let (sin, cos) = angle.sin_cos();
+                let pt = point(px(cx + radius * cos), px(cy + radius * sin));
+                if step == 0 {
+                    fg.move_to(pt);
+                } else {
+                    fg.line_to(pt);
+                }
+            }
+            if frac >= 0.9999 {
+                fg.close();
+            }
+            if let Ok(built) = fg.build() {
+                window.paint_path(built, progress_color);
+            }
+        }
+    }
+}
+
+/// Progress ring badge with optional reward art (and optional looping video animation) inside the ring.
+/// Forces sharp square geometry for Orbs rewards and System24 themes, leaving the artwork uncovered.
 pub(super) fn progress_badge_with_art_kind(
     size: f32,
     pct_int: u64,
@@ -1369,21 +1669,41 @@ pub(super) fn progress_badge_with_art_kind(
     is_orbs: bool,
     is_collectible_deco: bool,
 ) -> AnyElement {
-    let ring_color = if completed {
-        color("--status-positive")
-    } else if pct_int > 0 {
-        color("--text-brand")
-    } else {
-        color("--border-strong")
-    };
-    let inner = (size - 6.).max(24.);
-    let has_art = image.is_some();
+    progress_badge_with_media(
+        size,
+        pct_int,
+        completed,
+        image,
+        None,
+        is_orbs,
+        is_collectible_deco,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn progress_badge_with_media(
+    size: f32,
+    pct_int: u64,
+    completed: bool,
+    image: Option<std::sync::Arc<gpui::Image>>,
+    video: Option<AnyElement>,
+    is_orbs: bool,
+    is_collectible_deco: bool,
+) -> AnyElement {
+    let square = is_orbs || super::theme_layout().is_some();
+    let stroke_w = if size >= 60. { 3. } else { 2.5 };
+    let pad = if size >= 60. { 8. } else { 6. };
+    let inner = (size - pad).max(24.);
+    let has_video = video.is_some();
+    let has_art = image.is_some() || has_video;
+    let outer_radius = if square { 0. } else { 9999. };
+    let inner_radius = if square { 0. } else { 9999. };
+
     div()
+        .relative()
         .flex_none()
         .size(px(size))
-        .rounded_full()
-        .border_2()
-        .border_color(ring_color)
+        .rounded(px(outer_radius))
         .bg(color("--background-base-lowest"))
         .flex()
         .items_center()
@@ -1392,7 +1712,7 @@ pub(super) fn progress_badge_with_art_kind(
             div()
                 .relative()
                 .size(px(inner))
-                .rounded_full()
+                .rounded(px(inner_radius))
                 .overflow_hidden()
                 .bg(color("--background-surface-high"))
                 .flex()
@@ -1405,13 +1725,14 @@ pub(super) fn progress_badge_with_art_kind(
                     gpui::img(im)
                         .when(is_collectible_deco, |img| img.absolute().inset_0())
                         .size_full()
-                        .rounded_full()
+                        .rounded(px(inner_radius))
                         .object_fit(if is_collectible_deco {
                             gpui::ObjectFit::Contain
                         } else {
                             gpui::ObjectFit::Cover
                         })
                 }))
+                .children(video)
                 .when(!has_art && is_orbs, |d| {
                     d.child(icon("pm_orbs", (size * 0.44).min(30.), "--text-brand"))
                 })
@@ -1432,27 +1753,17 @@ pub(super) fn progress_badge_with_art_kind(
                         icon("home_quests", (size * 0.42).min(24.), "--text-brand")
                             .into_any_element()
                     })
-                })
-                .when(has_art && !completed && pct_int > 0, |d| {
-                    d.child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .bg(rgba(0x0000007a))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                text(
-                                    if size >= 60. { 14. } else { 11. },
-                                    if size >= 60. { 18. } else { 14. },
-                                    700.,
-                                    "--text-1",
-                                )
-                                .child(format!("{pct_int}%")),
-                            ),
-                    )
                 }),
+        )
+        .child(
+            canvas(
+                |bounds, _, _| bounds,
+                move |bounds, _, window, _| {
+                    paint_progress_ring(bounds, pct_int, completed, square, stroke_w, window);
+                },
+            )
+            .absolute()
+            .inset_0(),
         )
         .into_any_element()
 }
@@ -2172,6 +2483,27 @@ mod tests {
             pick_active_bar_quest(&[], Some(&promo), &[], false, now, true, true)
                 .map(|q| q.id.as_str()),
             Some("q_promo")
+        );
+    }
+
+    #[test]
+    fn square_ring_walks_clockwise_from_top_center() {
+        assert!(square_ring_points(0., 0., 10., 10., 0.).is_empty());
+        // 1/8 of 40 = 5px -> stops exactly at top-right corner (10, 0).
+        assert_eq!(
+            square_ring_points(0., 0., 10., 10., 0.125),
+            vec![(5., 0.), (10., 0.)]
+        );
+        // 1/4 of 40 = 10px -> stops halfway down the right edge (10, 5).
+        assert_eq!(
+            square_ring_points(0., 0., 10., 10., 0.25),
+            vec![(5., 0.), (10., 0.), (10., 5.)]
+        );
+        // Full perimeter returns all 6 vertices ending back at top-center (5, 0).
+        let full = square_ring_points(0., 0., 10., 10., 1.0);
+        assert_eq!(
+            full,
+            vec![(5., 0.), (10., 0.), (10., 10.), (0., 10.), (0., 0.), (5., 0.)]
         );
     }
 }

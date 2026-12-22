@@ -698,6 +698,10 @@ impl Root {
             self.settings_open_url(API_DOCS, cx);
             return;
         }
+        if key == "registered_games_added_games_category" && text == "IGDB" {
+            self.settings_open_url("https://www.igdb.com/", cx);
+            return;
+        }
         if text == "Learn more"
             && let Some(article) = article_of(key)
         {

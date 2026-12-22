@@ -1020,6 +1020,31 @@ impl Root {
         .into_any_element()
     }
 
+    /// Silent looping layer for a Quest reward tile (e.g. Discord Orbs animated MP4s) or the Quest Bar
+    /// video preview: drawn over its first-frame poster once decoded, with the caller's corner radius.
+    pub(super) fn quest_reward_video(
+        &self,
+        url: &str,
+        size: (f32, f32),
+        radius: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut hash = std::hash::DefaultHasher::new();
+        url.hash(&mut hash);
+        let key = format!("{PREFIX}quest-reward:{:x}", hash.finish());
+        let scale = self.ui_scale.get().max(1.);
+        self.always_playing_video(
+            key,
+            url,
+            (
+                (size.0 * scale).round().max(1.) as u32,
+                (size.1 * scale).round().max(1.) as u32,
+            ),
+            radius,
+            cx,
+        )
+    }
+
     /// Silent looping GIFV layer for the media lightbox: always plays while open in the focused window
     /// and reuses already-downloaded chat GIFV bytes when available.
     pub(super) fn lightbox_inline_video(

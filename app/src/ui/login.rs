@@ -1643,21 +1643,14 @@ impl LoginView {
                     .h(px(900. * scale))
                     .object_fit(ObjectFit::Fill)
             }))
-            .children(
-                (if crate::branding::selected() == crate::branding::IconSet::Gravecord {
-                    Some(crate::branding::login_logo())
-                } else {
-                    self.art.logo.clone()
-                })
-                .map(|logo| {
-                    img(logo)
-                        .absolute()
-                        .left(px(48.))
-                        .top(px(48.))
-                        .w(px(124.))
-                        .h(px(24.))
-                }),
-            )
+            .children(self.art.logo.clone().map(|logo| {
+                img(logo)
+                    .absolute()
+                    .left(px(48.))
+                    .top(px(48.))
+                    .w(px(124.))
+                    .h(px(24.))
+            }))
             .into_any_element()
     }
 
@@ -2137,9 +2130,6 @@ impl LoginView {
                             )
                             .children(
                                 (match crate::branding::selected() {
-                                    crate::branding::IconSet::Gravecord => {
-                                        Some(crate::branding::qr_logo())
-                                    }
                                     crate::branding::IconSet::Cinder => {
                                         Some(crate::branding::cinder_qr_logo())
                                     }

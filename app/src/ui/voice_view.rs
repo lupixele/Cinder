@@ -253,8 +253,17 @@ pub(super) fn voice_chat_layout(container_width: f32, chat_open: bool) -> (f32, 
     }
 }
 
+/// Total padding inside `panel-frame-vc` (overlay border width plus visible inner gap) so the
+/// black call viewport stays inset from the panel border on all four sides.
+pub(super) fn vc_panel_inset(layout: Option<dc_themes::ThemeLayout>) -> f32 {
+    layout.map_or(0., |l| {
+        l.border_width + super::system24::VC_PANEL_INNER_GAP
+    })
+}
+
 /// Inner stage dimensions `(stage_w, stage_h, chat_room, chat_width)` and whether chat docks beside the
-/// stage for fullscreen calls, accounting for outer and inter-panel gaps under a floating-panel layout.
+/// stage for fullscreen calls, accounting for outer, inter-panel, and VC inner gaps under a
+/// floating-panel layout.
 pub(super) fn fullscreen_panel_metrics(
     width: f32,
     height: f32,
@@ -262,13 +271,15 @@ pub(super) fn fullscreen_panel_metrics(
     layout: Option<dc_themes::ThemeLayout>,
 ) -> (f32, f32, f32, f32, bool) {
     let pad = layout.map_or(0., |l| l.gap);
+    let inset = vc_panel_inset(layout);
     let inner_w = (width - 2. * pad).max(1.);
     let inner_h = (height - 2. * pad).max(1.);
     let (chat_room, chat_width) = voice_chat_layout(inner_w, chat);
     let docked = layout.is_some() && chat && chat_room > 0.;
     let gap_x = if docked { pad } else { 0. };
-    let stage_w = (inner_w - chat_room - gap_x).max(1.);
-    (stage_w, inner_h, chat_room, chat_width, docked)
+    let stage_w = (inner_w - chat_room - gap_x - 2. * inset).max(1.);
+    let stage_h = (inner_h - 2. * inset).max(1.);
+    (stage_w, stage_h, chat_room, chat_width, docked)
 }
 
 /// The four checkboxes of the More Options menu; all on until the person changes them.
@@ -1696,6 +1707,15 @@ impl Root {
         }
     }
 
+    /// Animated `0.0` (maximized / strip hidden) to `1.0` (strip shown) factor for focus mode.
+    fn focus_strip_t(&self, strip_open: bool) -> f32 {
+        super::motion::value(
+            super::motion::key(&("call-focus-strip", self.vv.popout_render)),
+            if strip_open { 1. } else { 0. },
+            super::motion::css(240., super::motion::Ease::Bezier(0.2, 0., 0., 1.)).full_motion(),
+        )
+    }
+
     /// Focus mode (module 699707): the tile large in the middle, a responsive strip of thumbnails above the
     /// bar. A click on the large tile, or Grid View, goes back to the grid.
     fn focus_body(
@@ -1717,19 +1737,20 @@ impl Root {
         // whole area, as large as its 16:9 fits.
         // `showParticipants: participantsOpen && (!j || N)` of module 540462, `j` being the layouts that share the
         // column with the chat (`MINIMUM`, `NORMAL`): there the focused tile has the whole area to itself.
-        let strip_shown = !self.vv.members_hidden
-            && height > 384.
-            && width >= 140.
-            && !others.is_empty()
-            && self.call_layout_is_full();
-        let strip_top = height - 192.;
-        let (main_top, main_bottom) = if strip_shown {
-            // Reserve 44px between the focused tile and the 112px strip so the 32px Hide Members pill
-            // sits cleanly in the gap with 6px vertical clearance on both sides.
-            (80., strip_top - 44.)
+        let strip_can_show =
+            height > 384. && width >= 140. && !others.is_empty() && self.call_layout_is_full();
+        let strip_shown = !self.vv.members_hidden && strip_can_show;
+        let strip_t = if strip_can_show {
+            self.focus_strip_t(strip_shown)
         } else {
-            (0., height)
+            0.
         };
+        let strip_top = height - 192.;
+        // Reserve 44px between the focused tile and the 112px strip so the 32px Hide Members pill
+        // sits cleanly in the gap with 6px vertical clearance on both sides, interpolating smoothly
+        // to full viewport height when maximizing.
+        let main_top = 80. * strip_t;
+        let main_bottom = height + ((strip_top - 44.) - height) * strip_t;
         let room = (main_bottom - main_top).max(1.);
         // `ea`: a stream's tile takes its picture's shape once the picture's size is known (`onVideoResize`), so the
         // zoom controls and the other corners sit on the picture's own corners; anything else is 16:9.
@@ -1750,7 +1771,7 @@ impl Root {
             .set((72. - (height - main_height) / 2.).max(0.));
         // 699707 and 947580. With no member strip, keep the focused
         // participant's paired picture and our own camera in the call.
-        let cameras = if !strip_shown && !self.vv.outside && width >= 200. && height >= 200. {
+        let cameras = if strip_t <= 0.05 && !self.vv.outside && width >= 200. && height >= 200. {
             let me = self.stores.current_user.as_ref().map(|user| user.id);
             let order = super::call_cameras::companions(
                 &people[index].tile,
@@ -1782,7 +1803,7 @@ impl Root {
         if cameras.is_none() && !self.vv.outside {
             self.call_cameras.cancel();
         }
-        let strip: Vec<AnyElement> = if strip_shown {
+        let strip: Vec<AnyElement> = if strip_t > 0.01 {
             let strip = self.vv.strip.layout(
                 self.vv.shown_call.1,
                 width,
@@ -1813,7 +1834,7 @@ impl Root {
                     .left_0()
                     .right_0()
                     .top(px(main_top))
-                    .h(px(main_bottom - main_top))
+                    .h(px((main_bottom - main_top).max(1.)))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1826,8 +1847,9 @@ impl Root {
                         .absolute()
                         .left(px(8.))
                         .right(px(8.))
-                        .top(px(strip_top))
+                        .top(px(strip_top + (1. - strip_t) * 140.))
                         .h(px(112.))
+                        .opacity(strip_t)
                         .overflow_hidden()
                         .flex()
                         .justify_center()
@@ -1859,19 +1881,38 @@ impl Root {
             return None;
         }
         let strip_shown = !self.vv.members_hidden;
+        let strip_t = self.focus_strip_t(strip_shown);
         let strip_top = height - 192.;
-        let (main_top, main_bottom) = if strip_shown {
-            (80., strip_top - 44.)
-        } else {
-            (0., height)
-        };
-        let room = (main_bottom - main_top).max(1.);
         let aspect = self.focus_aspect(&people[index]);
-        let main_width = (room * aspect).min(width);
-        let main_height = (main_width / aspect).floor();
-        let tile_bottom = main_top + (room + main_height) / 2.;
-        let toggle_top = focus_toggle_top(strip_shown, tile_bottom, strip_top, height, main_height);
+        let open_room = ((strip_top - 44.) - 80.).max(1.);
+        let open_h = ((open_room * aspect).min(width) / aspect).floor();
+        let open_bottom = 80. + (open_room + open_h) / 2.;
+        let open_top = focus_toggle_top(true, open_bottom, strip_top, height, open_h);
+        let closed_room = height.max(1.);
+        let closed_h = ((closed_room * aspect).min(width) / aspect).floor();
+        let closed_bottom = (closed_room + closed_h) / 2.;
+        let closed_top = focus_toggle_top(false, closed_bottom, strip_top, height, closed_h);
+        let toggle_top = closed_top + (open_top - closed_top) * strip_t;
         let members_open = !self.vv.members_hidden;
+        let chevron = div()
+            .relative()
+            .size(px(24.))
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(px((1. - strip_t) * 3.))
+                    .opacity(strip_t)
+                    .child(mid_icon("clips_chevron_down", 24., "--white")),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(px(-strip_t * 3.))
+                    .opacity(1. - strip_t)
+                    .child(mid_icon("clips_chevron_up", 24., "--white")),
+            );
         Some(
             div()
                 .absolute()
@@ -1918,15 +1959,7 @@ impl Root {
                                     .on_hover(cx.listener(|this, inside: &bool, _, cx| {
                                         this.set_control_hover("call-members-toggle", *inside, cx);
                                     }))
-                                    .child(mid_icon(
-                                        if members_open {
-                                            "clips_chevron_down"
-                                        } else {
-                                            "clips_chevron_up"
-                                        },
-                                        24.,
-                                        "--white",
-                                    ))
+                                    .child(chevron)
                                     .child(mid_icon("members", 24., "--white"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         cx.stop_propagation();
@@ -1955,16 +1988,28 @@ impl Root {
         if self.vv.popout_render {
             (0., 0.)
         } else if self.vv.fullscreen {
-            super::theme_layout().map_or((0., 0.), |l| (l.gap, l.gap))
+            let chat_open = self
+                .call
+                .as_ref()
+                .is_some_and(|c| c.guild != 0 && self.vv.chat_open.contains(&c.channel));
+            if chat_open || self.controls_shown() {
+                super::theme_layout().map_or((0., 0.), |l| {
+                    let inset = vc_panel_inset(Some(l));
+                    (l.gap + inset, l.gap + inset)
+                })
+            } else {
+                (0., 0.)
+            }
         } else if let Some(layout) = super::theme_layout() {
+            let inset = vc_panel_inset(Some(layout));
             let title_h = if super::plugin_hooks::collapsible_ui::title_bar_collapsed() {
                 0.
             } else {
                 super::system24::titlebar_height() + super::system24::titlebar_bottom_margin()
             };
             (
-                self.combined_sidebar_width() + self.theme_layout_inset() - layout.gap,
-                title_h + super::rail_inset(false),
+                self.combined_sidebar_width() + self.theme_layout_inset() - layout.gap + inset,
+                title_h + super::rail_inset(false) + inset,
             )
         } else {
             (
@@ -2043,10 +2088,34 @@ impl Root {
         }
         self.watch_call_idle(cx);
         let layout = super::theme_layout();
-        let chat = guild != 0 && self.vv.chat_open.contains(&channel);
-        let (stage_width, stage_height, chat_room, chat_width, docked) =
-            fullscreen_panel_metrics(width, height, chat, layout);
-        let docked_layout = layout.filter(|_| docked);
+        let chat_target = guild != 0 && self.vv.chat_open.contains(&channel);
+        let inner_w = layout.map_or(width, |l| (width - 2. * l.gap).max(1.));
+        let (full_chat_room, full_chat_width) = voice_chat_layout(inner_w, true);
+        let chat_frame = super::motion::side_panel::step(
+            super::motion::side_panel::Slot::VoiceChat,
+            chat_target,
+            full_chat_width,
+        );
+        let chat = chat_frame.is_some();
+        let chat_progress = chat_frame.map_or(0., |f| f.progress);
+        let docked_possible = full_chat_room > 0.;
+        let chat_room = if docked_possible {
+            chat_frame.map_or(0., |f| f.width)
+        } else {
+            0.
+        };
+        let chat_width = chat_frame.map_or(0., |f| f.full_width);
+        // Hide panel chrome (border, label, outer/inner gaps) in fullscreen when controls are idle
+        // and chat is closed so streams fill the entire screen unobstructed.
+        let frame_layout = layout.filter(|_| chat || self.controls_shown());
+        let docked = frame_layout.is_some() && chat && docked_possible;
+        let docked_layout = frame_layout.filter(|_| docked);
+        let pad = frame_layout.map_or(0., |l| l.gap);
+        let inset = vc_panel_inset(frame_layout);
+        let stage_width =
+            ((width - 2. * pad) - chat_room - if docked { pad * chat_progress } else { 0. } - 2. * inset)
+                .max(1.);
+        let stage_height = ((height - 2. * pad) - 2. * inset).max(1.);
         let body = self
             .stage_fullscreen_body(guild, channel, stage_width, cx)
             .unwrap_or_else(|| self.call_view(guild, channel, stage_width, stage_height, cx));
@@ -2064,18 +2133,19 @@ impl Root {
                     this.voice_view_left(cx);
                 }
             }))
-            .bg(layout.map_or_else(
+            .bg(frame_layout.map_or_else(
                 || mid("--background-base-lowest"),
                 |_| super::color("--background-base-low"),
             ))
             .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| {
                 this.voice_view_moved(cx);
             }));
-        if let Some(layout) = layout {
+        if let Some(layout) = frame_layout {
             let stage = div()
                 .relative()
                 .flex_1()
                 .min_w(px(0.))
+                .min_h(px(0.))
                 .h_full()
                 .overflow_hidden()
                 .bg(mid("--background-base-lowest"))
@@ -2091,7 +2161,7 @@ impl Root {
             let panels = self.themed_voice_panels(
                 guild,
                 channel,
-                chat,
+                chat_frame,
                 chat_room,
                 chat_width,
                 docked_layout,
@@ -2110,8 +2180,17 @@ impl Root {
                     .right(px(chat_room))
                     .child(body),
             );
-            if chat {
-                layer = layer.child(self.voice_chat_panel(guild, channel, chat_width, None, cx));
+            if let Some(frame) = chat_frame {
+                layer = layer.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right(px(-(1. - frame.progress) * frame.full_width))
+                        .bottom_0()
+                        .w(px(frame.full_width))
+                        .opacity(frame.progress.clamp(0., 1.))
+                        .child(self.voice_chat_panel(guild, channel, chat_width, None, cx)),
+                );
             }
         }
         // Under every dialog and popout (priority 1 and up): they open over the call in Full Screen too. Deferred at all
@@ -2124,7 +2203,7 @@ impl Root {
         &self,
         guild: Id,
         channel: Id,
-        chat: bool,
+        chat_frame: Option<super::motion::side_panel::Frame>,
         chat_room: f32,
         chat_width: f32,
         docked_layout: Option<dc_themes::ThemeLayout>,
@@ -2132,16 +2211,30 @@ impl Root {
         stage: impl gpui::IntoElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let inset = vc_panel_inset(Some(layout));
         let mut vc_panel = super::theme_panel("panel-frame-vc", layout, stage)
             .flex_1()
             .min_w(px(0.))
+            .min_h(px(0.))
             .h_full()
             .flex()
-            .flex_col();
-        if chat && chat_room == 0. {
-            vc_panel = vc_panel.child(self.voice_chat_panel(guild, channel, chat_width, None, cx));
+            .flex_col()
+            .p(px(inset));
+        if let Some(frame) = chat_frame
+            && chat_room == 0.
+        {
+            vc_panel = vc_panel.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right(px(-(1. - frame.progress) * frame.full_width))
+                    .bottom_0()
+                    .w(px(frame.full_width))
+                    .opacity(frame.progress.clamp(0., 1.))
+                    .child(self.voice_chat_panel(guild, channel, chat_width, None, cx)),
+            );
         }
-        if let Some(docked) = docked_layout {
+        if let (Some(docked), Some(frame)) = (docked_layout, chat_frame) {
             return div()
                 .flex()
                 .flex_1()
@@ -2149,8 +2242,11 @@ impl Root {
                 .w_full()
                 .h_full()
                 .child(vc_panel)
-                .child(div().flex_none().w(px(docked.gap)).h_full())
-                .child(self.voice_chat_panel(guild, channel, chat_width, Some(docked), cx))
+                .child(div().flex_none().w(px(docked.gap * frame.progress)).h_full())
+                .child(super::motion::side_panel::wrap(
+                    frame,
+                    self.voice_chat_panel(guild, channel, chat_width, Some(docked), cx),
+                ))
                 .into_any_element();
         }
         vc_panel.into_any_element()
@@ -2166,15 +2262,30 @@ impl Root {
             .call
             .as_ref()
             .is_some_and(|call| call.channel == channel);
-        let chat = (!in_call || !self.call_popped_out()) && self.vv.chat_open.contains(&channel);
+        let chat_target = (!in_call || !self.call_popped_out()) && self.vv.chat_open.contains(&channel);
         // The docked chat sits beside the call when there is room for both (550px for the call beside
         // 450px chat, per modules 540462 and 812771); on narrower windows it floats over the right edge.
         let total_width = self.call_column_width(0.);
-        let (chat_room, chat_width) = voice_chat_layout(total_width, chat);
-        let docked_layout = layout.filter(|_| chat && chat_room > 0.);
-        let gap_x = docked_layout.map_or(0., |l| l.gap);
-        let width = (total_width - chat_room - gap_x).max(1.);
-        let height = self.call_column_height(window, cx);
+        let (full_chat_room, full_chat_width) = voice_chat_layout(total_width, true);
+        let chat_frame = super::motion::side_panel::step(
+            super::motion::side_panel::Slot::VoiceChat,
+            chat_target,
+            full_chat_width,
+        );
+        let chat = chat_frame.is_some();
+        let chat_progress = chat_frame.map_or(0., |f| f.progress);
+        let docked_possible = full_chat_room > 0.;
+        let chat_room = if docked_possible {
+            chat_frame.map_or(0., |f| f.width)
+        } else {
+            0.
+        };
+        let chat_width = chat_frame.map_or(0., |f| f.full_width);
+        let docked_layout = layout.filter(|_| chat && docked_possible);
+        let gap_x = docked_layout.map_or(0., |l| l.gap * chat_progress);
+        let inset = vc_panel_inset(layout);
+        let width = (total_width - chat_room - gap_x - 2. * inset).max(1.);
+        let height = (self.call_column_height(window, cx) - 2. * inset).max(1.);
         let body = if in_call && self.call_popped_out() {
             self.call_popped_out_message()
         } else if in_call && self.vv.fullscreen {
@@ -2191,6 +2302,7 @@ impl Root {
             .relative()
             .flex_1()
             .min_w(px(0.))
+            .min_h(px(0.))
             .h_full()
             .overflow_hidden()
             .bg(mid("--background-base-lowest"))
@@ -2222,7 +2334,7 @@ impl Root {
             return self.themed_voice_panels(
                 guild,
                 channel,
-                chat,
+                chat_frame,
                 chat_room,
                 chat_width,
                 docked_layout,
@@ -2232,8 +2344,17 @@ impl Root {
             );
         }
         let mut view = stage;
-        if chat {
-            view = view.child(self.voice_chat_panel(guild, channel, chat_width, None, cx));
+        if let Some(frame) = chat_frame {
+            view = view.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right(px(-(1. - frame.progress) * frame.full_width))
+                    .bottom_0()
+                    .w(px(frame.full_width))
+                    .opacity(frame.progress.clamp(0., 1.))
+                    .child(self.voice_chat_panel(guild, channel, chat_width, None, cx)),
+            );
         }
         view.into_any_element()
     }
@@ -7013,17 +7134,20 @@ mod tests {
     #[test]
     fn fullscreen_panel_metrics_account_for_theme_gaps() {
         let layout = Some(crate::ui::system24::layout());
+        // `vc_panel_inset`: 2px border + 8px visible inner gap = 10px per side (20px total).
+        assert_eq!(super::vc_panel_inset(layout), 10.);
+        assert_eq!(super::vc_panel_inset(None), 0.);
         assert_eq!(
             super::fullscreen_panel_metrics(1920., 1080., false, layout),
-            (1896., 1056., 0., 0., false)
+            (1876., 1036., 0., 0., false)
         );
         assert_eq!(
             super::fullscreen_panel_metrics(1920., 1080., true, layout),
-            (1434., 1056., 450., 450., true)
+            (1414., 1036., 450., 450., true)
         );
         assert_eq!(
             super::fullscreen_panel_metrics(900., 800., true, layout),
-            (876., 776., 0., 450., false)
+            (856., 756., 0., 450., false)
         );
         assert_eq!(
             super::fullscreen_panel_metrics(1920., 1080., true, None),

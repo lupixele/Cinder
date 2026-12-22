@@ -38,6 +38,7 @@ pub enum Slot {
     ThreadSide,
     ModView,
     ForumMembers,
+    VoiceChat,
 }
 
 /// One rendered frame of an animated side panel.

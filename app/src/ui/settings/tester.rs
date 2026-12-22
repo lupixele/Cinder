@@ -5,8 +5,8 @@
 //!
 //! Gravecord shows the app icon, version/channel/build date, a single updater action button covering every updater
 //! state, plain-text release notes from the updater's own feed answer, the Stable/Nightly channel segmented control,
-//! live private working set memory (refreshed only while this page is open and the window visible), a row that opens
-//! Report a Bug as a nested page, and the Gravecord server invite button.
+//! live private working set memory (refreshed only while this page is open and the window visible), and a row that
+//! opens Report a Bug as a nested page.
 
 use super::{ButtonKind, button, color, divider, mask_icon};
 use crate::ui::{Root, motion};
@@ -15,24 +15,24 @@ use gpui::{AnyElement, ClipboardItem, Context, FontWeight, SharedString, div, im
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// Invite code for the Gravecord community server, opened inside gravecord through the existing invite modal.
-pub(crate) const GRAVECORD_INVITE_CODE: &str = "8UV9SQTtAB";
-
 /// How often the Gravecord page refreshes the process's private working set while visible.
 const MEMORY_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 
-/// Where testers open an issue: the update repository's new-issue page (`updater::repository`).
+/// Where users open an issue: Cinder's GitHub repository new-issue page.
 pub(crate) fn issues_url() -> String {
-    format!("{}/issues/new", updater::repository().trim_end_matches('/'))
+    format!(
+        "{}/issues/new",
+        env!("CARGO_PKG_REPOSITORY").trim_end_matches('/')
+    )
 }
 
 /// The repository's releases page ("All releases").
 pub(crate) fn releases_url() -> String {
-    format!("{}/releases", updater::repository().trim_end_matches('/'))
+    format!(
+        "{}/releases",
+        env!("CARGO_PKG_REPOSITORY").trim_end_matches('/')
+    )
 }
-
-/// Who testers send their logs to.
-pub(crate) const CONTACT: &str = "loreanxavier";
 
 /// Live private working set sample and its cancellable 2-second refresh task.
 #[derive(Default)]
@@ -761,7 +761,7 @@ impl Root {
                     .flex_col()
                     .gap(px(4.))
                     .child(label("Report a bug"))
-                    .child(subtle("Logs, crash files and where to send them.")),
+                    .child(subtle("Logs, crash files and link to GitHub Issues.")),
             )
             .child(mask_icon(
                 "settings_chevron",
@@ -770,28 +770,6 @@ impl Root {
             ))
             .into_any_element();
 
-        let server_btn = self
-            .settings_stop(
-                div()
-                    .id("gravecord-server-open-press")
-                    .flex_none()
-                    .rounded(px(8.))
-                    .child(button("gravecord-server-open", "Open", ButtonKind::Secondary)),
-                "gravecord-server-open",
-                8.,
-                cx,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.open_invite_link(GRAVECORD_INVITE_CODE, cx);
-            }))
-            .into_any_element();
-
-        let server_row = row(
-            "Gravecord server",
-            "Nightly posts, help and suggestions.",
-            vec![server_btn],
-        );
-
         sections.push(divider());
         sections.push(
             div()
@@ -799,7 +777,6 @@ impl Root {
                 .flex_col()
                 .gap(px(12.))
                 .child(report_row)
-                .child(server_row)
                 .into_any_element(),
         );
 
@@ -830,25 +807,6 @@ impl Root {
                     cx.open_url(&issues_url());
                 }
             }));
-        let copy_contact_btn = self
-            .settings_stop(
-                div()
-                    .id("report-copy-contact-press")
-                    .flex_none()
-                    .rounded(px(8.))
-                    .child(button(
-                        "report-copy-contact",
-                        "Copy Discord Username",
-                        ButtonKind::Secondary,
-                    )),
-                "report-copy-contact",
-                8.,
-                cx,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(CONTACT.to_owned()));
-                this.put_app_toast("Copied!".to_owned(), true, cx);
-            }));
         let intro = div()
             .p(px(16.))
             .rounded(px(8.))
@@ -857,19 +815,18 @@ impl Root {
             .flex_col()
             .gap(px(8.))
             .child(label("Something went wrong?"))
-            .child(subtle(format!(
-                "Open an issue on GitHub Issues (a free GitHub account is enough) and attach the files below, or send \
-                 them to {CONTACT} on Discord. Say what you did and what happened; a screenshot or video helps too. The \
-                 logs say what the app did; they hold no password or token."
-            )))
+            .child(subtle(
+                "Open an issue on GitHub Issues (a free GitHub account is enough) and attach the files below. Say what \
+                 you did and what happened; a screenshot or video helps too. The logs say what the app did; they hold \
+                 no password or token.",
+            ))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .gap(px(8.))
                     .pt(px(4.))
-                    .child(issues_btn)
-                    .child(copy_contact_btn),
+                    .child(issues_btn),
             )
             .into_any_element();
         // The whole version and commit: a report has to say which build it is about.
@@ -1118,5 +1075,17 @@ mod tests {
     fn memory_formatting_uses_rounded_mb() {
         assert_eq!(format_memory_mb(214 * (1 << 20)), "214 MB");
         assert_eq!(format_memory_mb(214 * (1 << 20) + 600_000), "215 MB");
+    }
+
+    #[test]
+    fn report_and_release_urls_point_to_cinder_github() {
+        assert_eq!(
+            issues_url(),
+            "https://github.com/lupixele/cinder/issues/new"
+        );
+        assert_eq!(
+            releases_url(),
+            "https://github.com/lupixele/cinder/releases"
+        );
     }
 }

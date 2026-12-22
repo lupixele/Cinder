@@ -10,6 +10,8 @@ pub(super) const FONT_FAMILY: &str = "DM Mono";
 pub(super) const FONT_WEIGHT: f32 = 400.;
 pub(super) const DIVIDER_THICKNESS: f32 = 4.;
 pub(super) const PANEL_LABEL_SIZE: f32 = 16.;
+/// Visible background gap inside the `vc` panel border around the dark call viewport.
+pub(super) const VC_PANEL_INNER_GAP: f32 = 8.;
 
 /// The height of the primary titlebar control row (buttons, window controls, and tabs row).
 pub(super) fn titlebar_row_height() -> f32 {

@@ -2474,10 +2474,14 @@ fn text_badge(label: &str) -> AnyElement {
         .h(px(16.))
         .px(px(4.))
         .rounded(px(8.))
-        .bg(color("--white"))
+        .bg(gpui::rgba(0xffffffff))
         .flex()
         .items_center()
-        .child(text(12., 16., 600., "--black").child(label.to_owned()))
+        .child(
+            text(12., 16., 600., "--black")
+                .text_color(gpui::rgba(0x111214ff))
+                .child(label.to_owned()),
+        )
         .into_any_element()
 }
 
@@ -2490,12 +2494,16 @@ pub(super) fn orbs_badge() -> AnyElement {
         .h(px(16.))
         .px(px(8.))
         .rounded(px(8.))
-        .bg(color("--white"))
+        .bg(gpui::rgba(0xffffffff))
         .flex()
         .items_center()
         .gap(px(4.))
-        .child(icon("shop_orb_12", 12., "--black"))
-        .child(text(12., 16., 600., "--black").child(dc_intl::t("0TmQRG").to_uppercase()))
+        .child(icon("shop_orb_12", 12., "--black").text_color(gpui::rgba(0x111214ff)))
+        .child(
+            text(12., 16., 600., "--black")
+                .text_color(gpui::rgba(0x111214ff))
+                .child(dc_intl::t("0TmQRG").to_uppercase()),
+        )
         .into_any_element()
 }
 

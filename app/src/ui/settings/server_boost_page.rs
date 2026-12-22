@@ -218,15 +218,18 @@ impl Root {
                     }),
             )
             .child(
-                at(537., 16.)
+                div()
+                    .absolute()
+                    .right(px(13.))
+                    .top(px(16.))
                     .id(SharedString::from(format!("boost-this-server-{id}")))
                     .cursor_pointer()
                     // The same flow as the server's own button (module 987144 `g` with this server).
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.boost_server_from(id, true, cx);
                     }))
-                    .w(px(146.))
                     .h(px(32.))
+                    .px(px(12.))
                     .rounded(px(8.))
                     .border_1()
                     .border_color(color("--border-subtle"))
@@ -235,7 +238,8 @@ impl Root {
                     .items_center()
                     .justify_center()
                     .gap(px(8.))
-                    .child(icon("boost_badge", 16., "--text-strong"))
+                    .whitespace_nowrap()
+                    .child(icon("boost_badge", 16., "--text-strong").flex_none())
                     .child(text(
                         dc_intl::tr("Boost this server"),
                         14.,
@@ -254,10 +258,15 @@ impl Root {
             .settings_extra
             .boost_faq
             .map_or(0., |index| 12. + 18. * answer_lines(ANSWERS[index].len()));
+        let poster_url = crate::ui::boost_page::BOOST_MARKETING_POSTER_URL;
+        let poster_img = self.images.get(poster_url).cloned();
+        if poster_img.is_none() {
+            self.want_image(poster_url.to_owned(), poster_url.to_owned(), cx);
+        }
         let mut page = div().relative().w_full();
         page = page
-            .child(at(0., 49.).child(icon("boost_gem", 24., "--text-strong")))
-            .child(at(26., 49.).child(text(dc_intl::tr("Server Boosts"), 24., 32., 500., "--text-strong")))
+            .child(at(0., 49.).child(icon("boost_gem", 24., "--guild-boosting-pink-refresh")))
+            .child(at(30., 49.).child(text(dc_intl::tr("Server Boosts"), 24., 32., 500., "--text-strong")))
             .child({
                 // "Learn more" is the link to the Boosting article (`helpDeskArticle`, module 440074).
                 let line = "Boosting a server unlocks perks for everyone in that server. You can manage your Boosts here (add, subtract, cancel \u{2014} just beware the 7 day cooldown). Learn more";
@@ -283,6 +292,7 @@ impl Root {
                     .rounded(px(8.))
                     .border_1()
                     .border_color(color("--border-subtle"))
+                    .overflow_hidden()
                     .bg(linear_gradient(
                         135.,
                         linear_color_stop(rgb(46, 30, 110), 0.),
@@ -290,18 +300,51 @@ impl Root {
                     ))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.settings_open_url(BOOSTING_ARTICLE, cx);
+                        this.open_how_boosting_works(this.guild, cx);
                     }))
-                    .child(at(13., 12.).child(text(dc_intl::tr("How do Boosts work?"), 14., 18., 600., "--white")))
+                    .children(poster_img.map(|im| {
+                        gpui::img(im)
+                            .absolute()
+                            .inset_0()
+                            .size_full()
+                            .object_fit(gpui::ObjectFit::Cover)
+                    }))
                     .child(
-                        at(125., 60.)
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .bg(linear_gradient(
+                                180.,
+                                linear_color_stop(rgba(0x000000a0), 0.),
+                                linear_color_stop(rgba(0x00000020), 0.55),
+                            )),
+                    )
+                    .child(
+                        at(13., 12.).child(
+                            div()
+                                .text_size(px(14.))
+                                .line_height(px(18.))
+                                .font_weight(FontWeight(600.))
+                                .text_color(rgba(0xffffffff))
+                                .child(dc_intl::tr("How do Boosts work?")),
+                        ),
+                    )
+                    .child(
+                        at(126., 61.)
                             .size(px(48.))
                             .rounded_full()
-                            .bg(rgba(0x00000099))
+                            .bg(rgba(0x000000a8))
+                            .border_1()
+                            .border_color(rgba(0xffffff40))
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(icon("boosts", 20., "--white")),
+                            .child(
+                                gpui::svg()
+                                    .path("icons/clips_play.svg")
+                                    .size(px(20.))
+                                    .text_color(rgba(0xffffffff)),
+                            ),
                     ),
             );
         // The Nitro banner is for accounts without Nitro; for subscribers, show real boost slots.
@@ -326,7 +369,12 @@ impl Root {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(icon("boost_gem", 24., "--white")),
+                            .child(
+                                gpui::svg()
+                                    .path("icons/boost_gem.svg")
+                                    .size(px(24.))
+                                    .text_color(rgba(0xffffffff)),
+                            ),
                     )
                     .child(at(66., 13.).child(text(
                         "Get 2 Boosts with Nitro!",
@@ -357,19 +405,36 @@ impl Root {
                             ),
                     )
                     .child(
-                        at(584., 17.)
+                        div()
+                            .absolute()
+                            .right(px(12.))
+                            .top(px(17.))
                             .id("boost-get-nitro")
-                            .w(px(100.))
                             .h(px(32.))
+                            .px(px(12.))
                             .rounded(px(8.))
                             .bg(rgba(0xffffffff))
                             .cursor_pointer()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .gap(px(4.))
-                            .child(icon("nitro_wheel", 16., "--black"))
-                            .child(text(dc_intl::tr("Get Nitro"), 14., 18., 500., "--black"))
+                            .gap(px(6.))
+                            .whitespace_nowrap()
+                            .child(
+                                gpui::svg()
+                                    .path("icons/nitro_wheel.svg")
+                                    .size(px(16.))
+                                    .flex_none()
+                                    .text_color(rgba(0x141414ff)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .line_height(px(18.))
+                                    .font_weight(FontWeight(500.))
+                                    .text_color(rgba(0x141414ff))
+                                    .child(dc_intl::tr("Get Nitro")),
+                            )
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.close_settings(cx);
                                 this.open_nitro(cx);
@@ -456,7 +521,12 @@ impl Root {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .child(icon("boost_gem", 24., "--white")),
+                                .child(
+                                gpui::svg()
+                                    .path("icons/boost_gem.svg")
+                                    .size(px(24.))
+                                    .text_color(rgba(0xffffffff)),
+                            ),
                         )
                         .child(at(66., 13.).child(text(
                             dc_intl::tr("Server Boosts"),
@@ -473,10 +543,13 @@ impl Root {
                             "--text-muted",
                         )))
                         .child(
-                            at(556., 17.)
+                            div()
+                                .absolute()
+                                .right(px(12.))
+                                .top(px(17.))
                                 .id("boost-buy-more")
-                                .w(px(126.))
                                 .h(px(32.))
+                                .px(px(14.))
                                 .rounded(px(8.))
                                 .border_1()
                                 .border_color(color("--border-subtle"))
@@ -486,6 +559,7 @@ impl Root {
                                 .flex()
                                 .items_center()
                                 .justify_center()
+                                .whitespace_nowrap()
                                 .child(text(
                                     "Buy Boosts",
                                     13.,
@@ -519,7 +593,12 @@ impl Root {
                             this.child(img(pic).size(px(40.)).rounded(px(10.)))
                         })
                         .when(icon_image.is_none(), |this| {
-                            this.child(icon("boost_gem", 22., "--white"))
+                            this.child(
+                                gpui::svg()
+                                    .path("icons/boost_gem.svg")
+                                    .size(px(22.))
+                                    .text_color(rgba(0xffffffff)),
+                            )
                         });
                     let action_btn = if canceled {
                         div()

@@ -442,7 +442,7 @@ impl Root {
                 .border_t_1()
                 .border_l_1()
                 .border_color(color("--app-frame-border"))
-                .rounded_tl(px(8.))
+                .rounded_tl(px(crate::ui::notice_bar::notice_corner_radius()))
                 .text_size(px(14.))
                 .line_height(px(36.))
                 .font_weight(FontWeight(500.))
@@ -458,7 +458,7 @@ impl Root {
                         .items_center()
                         .border_1()
                         .border_color(text)
-                        .rounded(px(3.))
+                        .rounded(px(crate::ui::notice_bar::notice_button_radius(3.)))
                         .line_height(px(22.))
                         .cursor_pointer()
                         .hover(|style| {

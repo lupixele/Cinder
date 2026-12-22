@@ -87,7 +87,7 @@ impl Root {
         }
         let mut output = Vec::new();
         for icons in [
-            crate::branding::IconSet::Gravecord,
+            crate::branding::IconSet::Cinder,
             crate::branding::IconSet::Original,
         ] {
             let mut state = State {

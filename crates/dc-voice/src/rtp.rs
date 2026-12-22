@@ -832,8 +832,8 @@ pub(crate) fn keepalive_sequence(packet: &[u8]) -> Option<u32> {
     is_keepalive(packet).then(|| u32::from_le_bytes([packet[4], packet[5], packet[6], packet[7]]))
 }
 
-/// Tracks UDP keepalive probes, RTCP RTT fallback, and spike-resistant RTT smoothing so voice ping
-/// reflects steady UDP path latency rather than isolated TCP/WebSocket or OS-scheduling spikes.
+/// Tracks UDP keepalive probes, RTCP RTT fallback, and spike-resistant SRTT smoothing so voice ping
+/// reflects steady UDP path latency rather than isolated TCP/WebSocket, RTCP-pacing, or OS-scheduling spikes.
 #[derive(Default)]
 pub(crate) struct PingTracker {
     probes: std::collections::VecDeque<(u32, tokio::time::Instant)>,
@@ -871,18 +871,34 @@ impl PingTracker {
             .is_some_and(|at| now.saturating_duration_since(at) <= max_age)
     }
 
+    /// True once at least one UDP keepalive or RTCP SR/RR sample has been recorded.
+    pub(crate) fn has_udp_baseline(&self) -> bool {
+        self.last_udp_rtt_at.is_some()
+    }
+
     pub(crate) fn smooth(&mut self, raw_ms: f64) -> f64 {
         let sample = raw_ms.clamp(0.0, 60_000.0);
         self.recent_ms.push_back(sample);
-        while self.recent_ms.len() > 5 {
+        while self.recent_ms.len() > 7 {
             self.recent_ms.pop_front();
         }
         let mut sorted: Vec<f64> = self.recent_ms.iter().copied().collect();
         sorted.sort_by(f64::total_cmp);
         let median = sorted[sorted.len() / 2];
-        let alpha = if self.recent_ms.len() < 3 { 0.5 } else { 0.3 };
         let next = match self.smoothed_ms {
-            Some(prev) => prev * (1.0 - alpha) + median * alpha,
+            Some(prev) => {
+                // Clamp sudden upward spikes so isolated Wi-Fi/stream loss or scheduling jitter
+                // cannot jump the displayed ping, while sustained median shifts still converge.
+                let target = if self.recent_ms.len() >= 3 {
+                    let upper = (prev * 1.5).max(prev + 30.0);
+                    median.min(upper)
+                } else {
+                    median
+                };
+                // WebRTC / RFC 6298 SRTT smoothing weight (1/8) once warmed up.
+                let alpha = if self.recent_ms.len() < 3 { 0.25 } else { 0.125 };
+                prev * (1.0 - alpha) + target * alpha
+            }
             None => sample,
         };
         self.smoothed_ms = Some(next);
@@ -1002,6 +1018,17 @@ mod tests {
         let s3 = tracker.record_udp_sample(240.0, t0 + std::time::Duration::from_secs(10));
         // An isolated 240 ms spike must not swing the smoothed ping anywhere near 240 ms.
         assert!(s3 < 55.0 && s2 < 45.0, "s2={s2}, s3={s3}");
+        // Even two spikes in a row while watching a busy stream stay damped by the 7-sample median + SRTT.
+        let s4 = tracker.record_udp_sample(260.0, t0 + std::time::Duration::from_secs(15));
+        let s5 = tracker.record_udp_sample(41.0, t0 + std::time::Duration::from_secs(20));
+        assert!(s4 < 50.0 && s5 < 48.0, "s4={s4}, s5={s5}");
+        assert!(tracker.has_udp_baseline());
+        // A genuine sustained shift upward still converges steadily.
+        let mut latest = s5;
+        for i in 1..=12 {
+            latest = tracker.record_udp_sample(120.0, t0 + std::time::Duration::from_secs(20 + i * 5));
+        }
+        assert!(latest > 90.0 && latest <= 121.0, "sustained shift should converge, got {latest}");
     }
 
     #[test]

@@ -2696,7 +2696,9 @@ pub(crate) async fn run(
                             Some(VoiceOp::HeartbeatAck) => {
                                 if signal::acknowledges(awaiting_ack, 0, data["t"].as_u64()) {
                                     let ack_now = Instant::now();
-                                    if !ping_tracker.has_fresh_udp(ack_now, UDP_KEEPALIVE * 3) {
+                                    if !ping_tracker.has_udp_baseline()
+                                        || !ping_tracker.has_fresh_udp(ack_now, Duration::from_secs(60))
+                                    {
                                         let ms = ping_tracker.smooth(
                                             heartbeat_sent.elapsed().as_secs_f64() * 1000.0,
                                         );

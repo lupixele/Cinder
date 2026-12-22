@@ -3185,8 +3185,9 @@ impl Root {
         }
     }
 
-    /// `(left, top, bottom)` offsets anchoring `#status-popout` cleanly above the user panel,
-    /// beside any full-height server rail, and below the top chrome.
+    /// `(left, top, bottom)` offsets anchoring `#status-popout` cleanly above the account row
+    /// (overlapping any quest/voice/activity bars above it, matching Discord), beside any
+    /// full-height server rail, and below the top chrome.
     pub(in crate::ui) fn status_popout_anchor(
         &self,
         viewport_w: f32,
@@ -3204,7 +3205,7 @@ impl Root {
             top_h,
             rail_inset(false),
             rail_inset(true),
-            self.user_panel_height.map_or(58., f32::from),
+            58.,
             viewport_w,
             viewport_h,
         )
@@ -9983,6 +9984,8 @@ impl Root {
         };
         theme_panel("panel-frame-header", layout, content)
             .flex_none()
+            .w_full()
+            .min_w(px(0.))
             .flex()
             .flex_col()
             .mb(px(layout.gap))
@@ -12901,7 +12904,9 @@ impl Root {
         );
         Some(
             div()
-                .flex_none()
+                .flex_initial()
+                .min_w(px(0.))
+                .overflow_hidden()
                 .flex()
                 .items_center()
                 .child(
@@ -13199,6 +13204,9 @@ impl Root {
         div()
             .parity_below("chat-header", 1.)
             .flex_none()
+            .w_full()
+            .min_w(px(0.))
+            .overflow_hidden()
             .h(px(49.))
             // A floating-panel theme's header is a panel of its own (`crate::ui::theme_panel`): no fill, no border.
             .when(!in_call_area && theme_layout().is_none(), |this| {
@@ -13556,7 +13564,7 @@ impl Root {
             .children(topic)
             // With a topic the topic takes the free space (`children_ybUK7Z` is `flex: 1 1 0`), so it is cut before the
             // toolbar gives up any width.
-            .child(div().when(!has_topic, |d| d.flex_1()).h_full().when_some(
+            .child(div().when(!has_topic, |d| d.flex_1().min_w(px(0.))).h_full().when_some(
                 dm_channel,
                 |d, channel| {
                     d.on_mouse_up(
@@ -13970,7 +13978,11 @@ impl Root {
                     } else {
                         // `.search_bWCaDq`: `clamp(64px, 100cqi - 320px, 244px)`, the container being the header
                         // (chat-150 dump: 134.7px of a 478.7px header with its 24px of padding).
-                        (self.viewport.0 - self.combined_sidebar_width() - 24. - 320.)
+                        (self.viewport.0
+                            - self.combined_sidebar_width()
+                            - self.theme_layout_inset()
+                            - 24.
+                            - 320.)
                             .clamp(64., 244.)
                     }))
                     .min_w(px(64.))
@@ -18033,19 +18045,25 @@ impl Root {
                     // `scrollableContainer_2x8-Qn`, as in the composer: at most `50vh`, then it scrolls and follows
                     // the caret. `buttons_2x8-Qn` of the edit box (frame channel/editing): the 32px Add Emoji button
                     // 12px from the right edge and the top; the text stops at it.
-                    .child(
+                    .child({
+                        let stop_scroll = scroll.clone();
                         div()
                             .id("edit-scroll")
                             .relative()
                             .max_h(px(composer_max_height(self.viewport.1)))
                             .overflow_y_scroll()
                             .track_scroll(&scroll)
+                            .on_scroll(move |_, _, cx| {
+                                if f32::from(stop_scroll.max_offset().y) > 0. {
+                                    cx.stop_propagation();
+                                }
+                            })
                             .pl(px(15.))
                             .pr(px(if attach.is_some() { 92. } else { 56. }))
                             .py(px(17.))
                             .child(editor.clone())
-                            .child(crate::editor::caret_follow(editor.clone(), scroll, seen)),
-                    )
+                            .child(crate::editor::caret_follow(editor.clone(), scroll, seen))
+                    })
                     .when_some(attach, |this, (attach_ch, attach_msg)| {
                         this.child(
                             self.with_tip(
@@ -18977,6 +18995,7 @@ impl Root {
                     .children(self.upload_area(cx).filter(|_| !disabled))
                     .children(reply_bar)
                     .children(self.schedule_bar(cx))
+                    .children(self.pending_header(cx))
                     .child(match self.voice_bar(cx) {
                         Some(bar) => bar,
                         None => div()
@@ -21767,6 +21786,8 @@ impl Render for Root {
                                                 .flex()
                                                 .flex_col()
                                                 .flex_1()
+                                                .w_full()
+                                                .min_w(px(0.))
                                                 .min_h(px(0.))
                                                 .when(layout.is_none(), |chat| {
                                                     chat.bg(color("--background-base-lower"))

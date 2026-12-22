@@ -245,7 +245,6 @@ impl Root {
         let selected = branding::selected();
         let options = [
             (IconSet::Cinder, "Cinder"),
-            (IconSet::Gravecord, "Gravecord"),
             (IconSet::Original, dc_intl::tr("Original")),
         ]
         .into_iter()
@@ -283,9 +282,9 @@ impl Root {
             .child(div().font_weight(FontWeight(600.)).child("Icon Set"))
             .child(div().text_size(px(14.)).line_height(px(18.)).text_color(color("--text-subtle"))
                 .child(if cfg!(windows) {
-                    "Choose Cinder, Gravecord, or original icons. Windows shortcuts keep the Cinder icon."
+                    "Choose Cinder or original Discord icons. Windows shortcuts keep the Cinder icon."
                 } else {
-                    "Choose Cinder, Gravecord, or original icons. The app menu entry keeps the Cinder icon."
+                    "Choose Cinder or original Discord icons. The app menu entry keeps the Cinder icon."
                 }))
             .child(div().flex().gap(px(12.)).children(options)).into_any_element()
     }

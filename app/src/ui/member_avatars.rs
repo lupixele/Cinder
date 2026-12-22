@@ -379,7 +379,7 @@ fn status_cutout(x: f32, y: f32, spec: Spec, _decoration: bool, feather: f32) ->
 }
 
 fn status_mask(x: f32, y: f32, status: Status, feather: f32) -> f32 {
-    if status == Status::Hidden {
+    if matches!(status, Status::Hidden | Status::Typing) {
         0.
     } else {
         rounded_rect(x, y, [0., 0., 10., 10.], 0., feather)
@@ -2247,7 +2247,6 @@ mod tests {
             Status::Dnd,
             Status::Offline,
             Status::Streaming,
-            Status::Typing,
         ] {
             assert_eq!(status_mask(5., 5., status, 0.01), 1.);
             assert_eq!(status_mask(-1., 5., status, 0.01), 0.);
@@ -2276,6 +2275,23 @@ mod tests {
                 );
             }
         }
+        // Typing leaves the status corner transparent so the animated typing pill never overlaps a status dot.
+        assert_eq!(status_mask(5., 5., Status::Typing, 0.01), 0.);
+        let typing_spec = Spec {
+            size: Size::Member,
+            pixels: (Size::Member.geometry().canvas * 10.).round() as u32,
+            pad_pixels: None,
+            status: Status::Typing,
+            tint: [0, 0, 255, 255],
+            ring: None,
+        };
+        let typing_rendered = compose(&avatar, Some(&decoration), typing_spec);
+        let g = Size::Member.geometry();
+        let typing_corner = typing_rendered.get_pixel(
+            ((g.base + g.canvas_inset) * 10.) as u32,
+            ((g.base + g.canvas_inset) * 10.) as u32,
+        );
+        assert_eq!(typing_corner[3], 0);
         let hidden = Spec {
             size: Size::Member,
             pixels: 400,

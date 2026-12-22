@@ -344,6 +344,14 @@ fn switch(
         color("--switch-background-active"),
         color("--background-brand"),
     );
+    let thumb_bg = motion::controls::interpolate_color(
+        state,
+        &[0., 1.],
+        &[
+            color("--switch-thumb-background-default"),
+            color("--switch-thumb-background-selected-default"),
+        ],
+    );
     div()
         .id(id)
         .flex_none()
@@ -370,7 +378,7 @@ fn switch(
                 .w(px(thumb.width as f32))
                 .h(px(thumb.height as f32))
                 .rounded(px(thumb.radius as f32))
-                .bg(gpui::white())
+                .bg(thumb_bg)
                 .children(switch_icon(on)),
         )
 }
@@ -439,6 +447,14 @@ fn row_switch(
         color("--switch-background-active"),
         color("--background-brand"),
     );
+    let default_thumb = motion::controls::interpolate_color(
+        state,
+        &[0., 1.],
+        &[
+            color("--switch-thumb-background-default"),
+            color("--switch-thumb-background-selected-default"),
+        ],
+    );
     div()
         .id(id)
         .flex_none()
@@ -462,7 +478,7 @@ fn row_switch(
                 .w(px(thumb.width as f32))
                 .h(px(thumb.height as f32))
                 .rounded(px(thumb.radius as f32))
-                .bg(palette.map_or_else(gpui::white, |(_, thumb)| thumb.into()))
+                .bg(palette.map_or(default_thumb, |(_, thumb)| thumb))
                 .children(switch_icon_with_color(on, palette.map(|(track, _)| track))),
         )
 }
@@ -483,6 +499,14 @@ pub(in crate::ui) fn plain_switch_with(
         color("--input-background-default"),
         color("--switch-background-active"),
         color("--background-brand"),
+    );
+    let thumb_bg = motion::controls::interpolate_color(
+        state,
+        &[0., 1.],
+        &[
+            color("--switch-thumb-background-default"),
+            color("--switch-thumb-background-selected-default"),
+        ],
     );
     div()
         .id(id)
@@ -510,7 +534,7 @@ pub(in crate::ui) fn plain_switch_with(
                 .w(px(thumb.width as f32))
                 .h(px(thumb.height as f32))
                 .rounded(px(thumb.radius as f32))
-                .bg(gpui::white())
+                .bg(thumb_bg)
                 .children(switch_icon(on)),
         )
 }

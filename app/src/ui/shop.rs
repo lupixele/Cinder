@@ -1328,7 +1328,7 @@ impl Root {
                     .justify_center()
                     .text_size(px(14.))
                     .font_weight(gpui::FontWeight(600.))
-                    .text_color(color("--white"))
+                    .text_color(gpui::rgba(0xffffffff))
                     .child(dc_intl::t("+hivLW"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.shop.load_error = None;
@@ -1388,6 +1388,8 @@ impl Root {
                     .parity("shop-page")
                     .relative()
                     .size_full()
+                    .min_w(px(0.))
+                    .overflow_hidden()
                     .flex()
                     .flex_col()
                     .bg(color("--background-base-lower"))
@@ -1399,7 +1401,9 @@ impl Root {
                             .parity("shop-view")
                             .relative()
                             .flex_1()
+                            .min_w(px(0.))
                             .min_h(px(0.))
+                            .overflow_hidden()
                             .child(view)
                             .child(self.shop_countdown_digits()),
                     )
@@ -1556,7 +1560,7 @@ impl Root {
                 .items_center()
                 .justify_center()
                 .gap(px(12.))
-                .child(icon(lead_icon, 20., "--white"))
+                .child(icon(lead_icon, 20., "--white").text_color(gpui::rgba(0xffffffff)))
                 .child(
                     div()
                         .flex()
@@ -1626,7 +1630,7 @@ impl Root {
                             this.shop.nagbar = None;
                             cx.notify();
                         }))
-                        .child(icon("mod_close", 16., "--white")),
+                        .child(icon("mod_close", 16., "--white").text_color(gpui::rgba(0xffffffff))),
                 )
                 .into_any_element(),
         )
@@ -1687,6 +1691,8 @@ impl Root {
             .relative()
             .flex_none()
             .w_full()
+            .min_w(px(0.))
+            .overflow_hidden()
             .h(px(HEADER))
             .pl(px(16.))
             .pr(px(12.))
@@ -1703,9 +1709,10 @@ impl Root {
                     .child(icon("shop_header", 24., "--text-strong")),
             )
             .child(nav)
-            .child(div().flex_1())
+            .child(div().flex_1().min_w(px(12.)))
             .child(
                 div()
+                    .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -2332,18 +2339,60 @@ impl Root {
 
     /// The header options in order (`useCollectiblesShopNavigationMenuOptions` of module 685491): Featured, Browse, the
     /// Orbs Shop, the Game Shops menu once a storefront lists itself, and Game Servers.
+    fn shop_nav_text_width(&self, window: &Window, label: &str, size: f32, weight: f32) -> f32 {
+        let mut font = gpui::font(super::SANS);
+        font.features = super::kerning();
+        font.weight = gpui::FontWeight(weight);
+        let run = gpui::TextRun {
+            len: label.len(),
+            font,
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let shaped = window.text_system().shape_line(
+            crate::inline::one_line(label),
+            px(size),
+            &[run],
+            None,
+        );
+        f32::from(shaped.width)
+    }
+
     fn shop_nav_options(&self, window: &Window) -> Vec<NavOption> {
+        let beta_width = 8. + 12. + self.shop_nav_text_width(window, "BETA", 10., 700.);
+        let measure = |label: &str, extra: f32, official: f32| {
+            let text_w = self.shop_nav_text_width(window, dc_intl::tr(label), 16., 500.);
+            (text_w + extra).max(official)
+        };
         let mut options = vec![
-            NavOption::page("featured", "Featured", Tab::Featured, 62.17),
-            NavOption::menu("browse", "Browse", Menu::Browse, 72.95, Some(Tab::Browse)),
-            NavOption::page("orbs", "Orbs Shop", Tab::Orbs, 71.97),
+            NavOption::page(
+                "featured",
+                "Featured",
+                Tab::Featured,
+                measure("Featured", 0., 62.17),
+            ),
+            NavOption::menu(
+                "browse",
+                "Browse",
+                Menu::Browse,
+                measure("Browse", 20., 72.95),
+                Some(Tab::Browse),
+            ),
+            NavOption::page(
+                "orbs",
+                "Orbs Shop",
+                Tab::Orbs,
+                measure("Orbs Shop", 0., 71.97),
+            ),
         ];
         if !self.shop.game_shops.is_empty() {
             options.push(NavOption::menu(
                 "game-shops",
                 "Game Shops",
                 Menu::GameShops,
-                108.23,
+                measure("Game Shops", 20., 108.23),
                 None,
             ));
         }
@@ -2352,54 +2401,49 @@ impl Root {
             label: "Game Servers",
             tab: Some(Tab::GameServers),
             menu: None,
-            width: 148.70,
+            width: measure("Game Servers", beta_width, 148.70),
             promotion: None,
         });
         // The promotion's tab: its icon (`size: "sm"`, 18px) 4px from the `body-md/medium` title.
         if let Some(promotion) = deals::nav_tab(&self.shop.promotions) {
             let icon = nav_icon(promotion.icon.as_deref()).map_or(0., |_| 18. + 4.);
-            let mut font = gpui::font(super::SANS);
-            font.features = super::kerning();
-            font.weight = gpui::FontWeight(500.);
-            let run = gpui::TextRun {
-                len: promotion.title.len(),
-                font,
-                color: gpui::black(),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let title = window.text_system().shape_line(
-                crate::inline::one_line(&promotion.title),
-                px(16.),
-                &[run],
-                None,
-            );
+            let title_w = self.shop_nav_text_width(window, &promotion.title, 16., 500.);
             options.push(NavOption {
                 id: "promotion",
                 label: "",
                 tab: None,
                 menu: None,
-                width: icon + f32::from(title.width),
+                width: icon + title_w,
                 promotion: Some(promotion.clone()),
             });
         }
         options
     }
 
-    /// The options that stay in the row and the ones that moved into More: the row is as wide as the window minus
-    /// the sidebars and the toolbar (439.5 at 1280), the gap between options 32.
+    /// The options that stay in the row and the ones that moved into More, using the Shop panel's actual inner
+    /// width and shaped widths for the active font (so wider monospace themes like `DM Mono` overflow into More
+    /// instead of clipping the Orbs pill off the right edge).
     fn shop_nav_split(&self, window: &Window) -> (Vec<NavOption>, Vec<NavOption>) {
         let options = self.shop_nav_options(window);
-        // 766.5 is the rest of the 1280 window beside a 182px search bar; the wider bar takes its extra width.
         let search = if self.shop_upgraded_search() {
             search_hint::WIDE
         } else {
             search_hint::DEFAULT
         };
-        let row = f32::from(window.viewport_size().width) - 766.5 - (search - search_hint::DEFAULT);
+        let bounds = self.shop.scroll.bounds();
+        let right_inset = crate::ui::theme_layout().map_or(0., |l| l.gap + l.border_width);
+        let panel_w = if bounds.size.width > px(0.) {
+            f32::from(bounds.size.width)
+        } else {
+            (f32::from(window.viewport_size().width) - 375. - right_inset).max(0.)
+        };
+        let balance_text = self.shop.balance.unwrap_or(0).to_string();
+        let balance_w = 24. + 20. + 2. + self.shop_nav_text_width(window, &balance_text, 16., 600.);
+        let more_w = (self.shop_nav_text_width(window, dc_intl::tr("More"), 16., 500.) + 20.)
+            .max(NAV_MORE_WIDTH);
+        let row = nav_row_budget(panel_w, search, balance_w);
         let widths: Vec<f32> = options.iter().map(|option| option.width).collect();
-        let last = data::last_visible(&widths, NAV_MORE_WIDTH, 32., row);
+        let last = data::last_visible(&widths, more_w, 32., row);
         if last + 1 >= options.len() {
             return (options, Vec::new());
         }
@@ -2708,6 +2752,7 @@ impl Root {
                                 }))
                                 .child(
                                     text(14., 18., 500., "--white")
+                                        .text_color(gpui::rgba(0xffffffff))
                                         .child(dc_intl::tr("Open Quest Home")),
                                 ),
                         ),
@@ -2840,6 +2885,13 @@ impl Root {
 
 /// The width of the More button in the header row (measured in the official header).
 const NAV_MORE_WIDTH: f32 = 58.09;
+
+/// Available horizontal space for Shop header navigation links inside a panel `panel_w` wide:
+/// `pl(16) + mark(24) + nav.ml(44) + spacer_min(12) + search + gap(8) + wishlist(32) + gap(8) + balance + pr(12)`.
+pub(super) fn nav_row_budget(panel_w: f32, search_w: f32, balance_w: f32) -> f32 {
+    const CHROME: f32 = 16. + 24. + 44. + 12. + 8. + 32. + 8. + 12.;
+    (panel_w - CHROME - search_w - balance_w).max(0.)
+}
 
 /// One option of the header row: where it goes, its menu if it has one and its measured width.
 #[derive(Clone, Debug)]
@@ -3018,5 +3070,12 @@ mod nagbar_tests {
         // Second click toggles closed immediately.
         state.toggle_menu(Menu::GameShops);
         assert_eq!(state.menu_open, None);
+    }
+
+    #[test]
+    fn nav_row_budget_reserves_header_chrome_search_and_balance() {
+        // 16 + 24 + 44 + 12 + 8 + 32 + 8 + 12 = 156 chrome
+        assert_eq!(nav_row_budget(1000., 256., 76.), 512.);
+        assert_eq!(nav_row_budget(400., 256., 80.), 0.);
     }
 }

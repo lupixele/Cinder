@@ -974,15 +974,23 @@ impl Root {
                 ))
                 .child(
                     div()
-                        .ml(px(8.))
+                        .ml(px(6.))
+                        .relative()
                         .size(px(18.))
                         .flex_none()
-                        .rounded_full()
-                        .bg(color("--background-brand"))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(icon("select_check", 14., "--white")),
+                        .child(icon("discover_flower", 18., "--background-brand"))
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(icon("discover_flower_check", 11., "--white")),
+                        ),
                 )
                 .into_any_element()
         } else {
@@ -1293,7 +1301,11 @@ fn detection_switch(on: bool) -> impl IntoElement {
                 .left(px(if on { 27. } else { 3. }))
                 .size(px(16.))
                 .rounded_full()
-                .bg(gpui::white()),
+                .bg(color(if on {
+                    "--switch-thumb-background-selected-default"
+                } else {
+                    "--switch-thumb-background-default"
+                })),
         )
 }
 
