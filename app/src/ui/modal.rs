@@ -193,7 +193,7 @@ fn footer_button_shape(
         Tone::Primary | Tone::PrimaryDisabled | Tone::PrimaryLoading => (
             color("--control-primary-background-default"),
             color("--control-primary-border-default"),
-            color("--white"),
+            color("--control-primary-text-default"),
         ),
         Tone::Active => (
             color("--control-connected-background-default"),
@@ -270,6 +270,7 @@ fn footer_button_shape(
     let icon_only = spec.icon.is_some() && spec.label.is_empty();
     div()
         .id(spec.id)
+        .debug_selector(|| spec.id.into())
         .relative()
         // A button of a dialog is a tab stop; Enter and Space click it.
         .track_focus(&handle.tab_index(0).tab_stop(!disabled))
@@ -816,7 +817,20 @@ impl Root {
                 bar.occlude()
                     .window_control_area(gpui::WindowControlArea::Drag)
             })
-            .child(super::window_controls());
+            .child(match (mode, self.chat_title_gap()) {
+                // A floating-panel theme's page header holds the buttons: the ones over the scrim cover them exactly.
+                (SystemBar::Drag, Some(gap)) => div()
+                    .absolute()
+                    .top(px(gap))
+                    .right(px(super::theme_layout().map_or(0., |layout| layout.gap) + 4.))
+                    .h(px(super::channel_header_height()))
+                    .flex()
+                    .items_center()
+                    .child(super::window_controls())
+                    .into_any_element(),
+                (SystemBar::Drag, None) => super::window_controls_sized(super::top_bar_height()),
+                _ => super::window_controls(),
+            });
         // Above every dialog's scrim (including Leaving Discord / CAPTCHA / shop dialogs up to 120),
         // under tooltips (200+) and the motion driver.
         Some(deferred(bar).with_priority(125).into_any_element())

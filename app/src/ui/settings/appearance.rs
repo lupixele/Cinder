@@ -13,6 +13,18 @@ use gpui::{
 };
 use std::sync::Arc;
 
+/// What the icon picker shows.
+const ICON_FILTERS: &[super::super::native_dialog::FileFilter] = &[
+    super::super::native_dialog::FileFilter {
+        name: "Image files",
+        spec: "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.ico",
+    },
+    super::super::native_dialog::FileFilter {
+        name: "All files",
+        spec: "*.*",
+    },
+];
+
 /// The in-app icons of `746322` `v8()` in the order the page lists them: the name and the asset's file.
 pub(super) const APP_ICONS: &[(&str, &str)] = &[
     ("Blurple (Default)", "5926a37cee0904ce"),
@@ -249,6 +261,7 @@ impl Root {
         ]
         .into_iter()
         .map(|(set, label)| {
+            let picture = img(branding::preview(set)).size(px(32.)).into_any_element();
             div()
                 .id(SharedString::from(format!("icon-set-{}", set.name())))
                 .flex_1()
@@ -273,7 +286,7 @@ impl Root {
                     cx.refresh_windows();
                     cx.notify();
                 }))
-                .child(img(branding::preview(set)).size(px(32.)))
+                .child(picture)
                 .child(div().flex_1().child(label))
                 .child(super::radio_dot(set == selected))
         });

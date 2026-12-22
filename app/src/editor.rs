@@ -194,6 +194,7 @@ impl From<&'static str> for StyleColor {
     }
 }
 
+#[derive(Clone)]
 pub struct EditorStyle {
     pub font: Font,
     pub size: f32,
@@ -204,6 +205,33 @@ pub struct EditorStyle {
     pub placeholder_italic: bool,
     pub selection: StyleColor,
     pub caret: StyleColor,
+}
+
+impl EditorStyle {
+    /// Returns the active font for this editor: the UI font of the theme or the FontLoader plugin, and the theme's
+    /// weight, when the style uses the default UI family (`gg sans`).
+    fn resolved_font(&self) -> Font {
+        follow_ui_font(
+            self.font.clone(),
+            crate::ui::ui_font(),
+            crate::ui::ui_font_weight(),
+        )
+    }
+}
+
+/// `font` in the UI `family` and `weight` when it is in the default UI family. The message box inherits the page's
+/// `--font-primary` as any other text does (`body{font-family:var(--font-primary)}`), so a font that replaces it
+/// reaches the box too. `weight` replaces only the regular weight.
+fn follow_ui_font(mut font: Font, family: SharedString, weight: Option<gpui::FontWeight>) -> Font {
+    if font.family.as_ref() == "gg sans" {
+        font.family = family;
+        if (font.weight.0 - 400.).abs() < f32::EPSILON
+            && let Some(weight) = weight
+        {
+            font.weight = weight;
+        }
+    }
+    font
 }
 
 /// Blink's caret rhythm (`LayoutTheme::CaretBlinkInterval`, which on Windows is the system's `GetCaretBlinkTime`, 530 ms
@@ -539,6 +567,8 @@ pub struct Editor {
     masked: bool,
     /// A form field: Enter reports `Submit` with no text and leaves the field as it is.
     keeps_text: bool,
+    /// A message box: the text a send empties it of comes back with undo (module 84046).
+    undoable_send: bool,
     /// Underlines misspelled words (the composer).
     spell: Option<Spell>,
     /// Styles the typed markdown while the preview setting is on (the composer).
@@ -630,6 +660,7 @@ impl Editor {
             reports_all_edits: false,
             masked: false,
             keeps_text: false,
+            undoable_send: false,
             align_end: false,
             single_line_scroll: None,
             scroll_box: None,
@@ -977,6 +1008,22 @@ impl Editor {
         self.keeps_text = on;
     }
 
+    /// A message box: undo brings back the text a send emptied it of, as the official box does (module 822555 records
+    /// the value before the clear in the editor's history). Other fields drop their history with the text.
+    pub fn set_undoable_send(&mut self, on: bool) {
+        self.undoable_send = on;
+    }
+
+    /// Empties the field after its text was sent.
+    pub fn clear_sent(&mut self) {
+        self.vertical = None;
+        if self.undoable_send {
+            self.buffer.clear_as_edit();
+        } else {
+            self.buffer.clear();
+        }
+    }
+
     pub fn set_enter_inserts_newline(&mut self, on: bool) {
         self.enter_inserts_newline = on;
     }
@@ -1105,7 +1152,7 @@ impl Editor {
     /// contents (`hugContents_CJLDJI`, whose hidden sizer holds the text or the placeholder) measures.
     pub fn hugged_width(&self, window: &Window) -> Pixels {
         let (shown, font, color) = if self.buffer.is_empty() {
-            let mut font = self.style.font.clone();
+            let mut font = self.style.resolved_font();
             if self.style.placeholder_italic {
                 font.style = gpui::FontStyle::Italic;
             }
@@ -1117,7 +1164,7 @@ impl Editor {
         } else {
             (
                 SharedString::from(self.buffer.text().replace('\n', " ")),
-                self.style.font.clone(),
+                self.style.resolved_font(),
                 self.style.text.resolve(),
             )
         };
@@ -1205,7 +1252,7 @@ impl Editor {
             return;
         }
         let text = self.buffer.text().trim().to_owned();
-        self.buffer.clear();
+        self.clear_sent();
         cx.emit(EditorEvent::Submit(text));
     }
 
@@ -1798,7 +1845,7 @@ fn styled_runs(
                 font.style = gpui::FontStyle::Italic;
             }
             if flag & mp::CODE != 0 {
-                font.family = crate::ui::MONO.into();
+                font.family = active_code_font();
             }
             if flag & mp::UNDERLINE != 0 {
                 underline = true;
@@ -1899,7 +1946,16 @@ fn shape(editor: &Editor, width: Option<Pixels>, window: &Window) -> Vec<(Line, 
     let text = editor.buffer.text();
     let marked = editor.buffer.marked();
     let voids = editor.atoms();
-    let style = &editor.style;
+    let resolved_style;
+    let font = editor.style.resolved_font();
+    let style: &EditorStyle = if font != editor.style.font {
+        let mut s = (*editor.style).clone();
+        s.font = font;
+        resolved_style = s;
+        &resolved_style
+    } else {
+        &editor.style
+    };
     let preview = !editor.masked && editor.markdown && mp::enabled();
     let token_spans = editor.token_spans();
     let line_styles = if preview {
@@ -2095,7 +2151,7 @@ impl Element for EditorElement {
                         None => editor.placeholder.clone(),
                     };
                     if !hint.is_empty() {
-                        let mut font = editor.style.font.clone();
+                        let mut font = editor.style.resolved_font();
                         if editor.style.placeholder_italic {
                             font.style = gpui::FontStyle::Italic;
                         }
@@ -2277,7 +2333,7 @@ impl Element for EditorElement {
         }
 
         if let Some(placeholder) = placeholder {
-            let mut placeholder_font = style.font.clone();
+            let mut placeholder_font = style.resolved_font();
             if style.placeholder_italic {
                 placeholder_font.style = gpui::FontStyle::Italic;
             }
@@ -2480,6 +2536,35 @@ mod scroll_tests {
 }
 
 #[cfg(test)]
+mod font_tests {
+    use super::follow_ui_font;
+    use gpui::{FontWeight, SharedString, font};
+
+    #[test]
+    fn the_box_takes_a_ui_font_with_no_theme_on() {
+        // FontLoader's Georgia, no theme: no weight of its own.
+        let georgia = SharedString::new_static("Georgia");
+        let resolved = follow_ui_font(font("gg sans"), georgia.clone(), None);
+        assert_eq!(resolved.family, georgia);
+        assert_eq!(resolved.weight, FontWeight::NORMAL);
+        // A theme's weight replaces the regular weight only.
+        let light = Some(FontWeight(300.));
+        let regular = follow_ui_font(font("gg sans"), georgia.clone(), light);
+        assert_eq!(regular.weight, FontWeight(300.));
+        let mut bold = font("gg sans");
+        bold.weight = FontWeight::BOLD;
+        assert_eq!(
+            follow_ui_font(bold, georgia.clone(), light).weight,
+            FontWeight::BOLD
+        );
+        // A box in another family keeps it.
+        let mono = follow_ui_font(font("gg sans mono"), georgia, light);
+        assert_eq!(mono.family.as_ref(), "gg sans mono");
+        assert_eq!(mono.weight, FontWeight::NORMAL);
+    }
+}
+
+#[cfg(test)]
 mod blink_tests {
     use super::*;
 
@@ -2674,6 +2759,55 @@ mod navigation_tests {
             selection: gpui::black().into(),
             caret: gpui::white().into(),
         }
+    }
+
+    #[gpui::test]
+    fn undo_after_a_send_brings_the_message_back(cx: &mut gpui::TestAppContext) {
+        let window = cx.add_window(|_, cx| {
+            let mut editor = Editor::new(style(), cx);
+            editor.set_undoable_send(true);
+            editor
+        });
+        let press = |key: &str, shift: bool| KeyDownEvent {
+            keystroke: gpui::Keystroke {
+                modifiers: gpui::Modifiers {
+                    control: true,
+                    shift,
+                    ..Default::default()
+                },
+                key: key.to_owned(),
+                key_char: None,
+            },
+            is_held: false,
+            prefer_character_input: false,
+        };
+        window
+            .update(cx, |editor, window, cx| {
+                editor.insert("hello", cx);
+                editor.submit(cx);
+                assert_eq!(editor.text(), "");
+                editor.on_key(&press("z", false), window, cx);
+                assert_eq!((editor.text(), editor.collapsed_caret()), ("hello", Some(5)));
+                // Redo shows the sent text again with the caret at its start, never the emptied box.
+                editor.on_key(&press("y", false), window, cx);
+                assert_eq!(
+                    (editor.text(), editor.collapsed_caret()),
+                    ("hello", Some(0))
+                );
+                editor.on_key(&press("z", false), window, cx);
+                editor.on_key(&press("z", true), window, cx);
+                assert_eq!(
+                    (editor.text(), editor.collapsed_caret()),
+                    ("hello", Some(0))
+                );
+                // Another field drops the text it submits with its history.
+                editor.set_undoable_send(false);
+                editor.insert("query", cx);
+                editor.submit(cx);
+                editor.on_key(&press("z", false), window, cx);
+                assert_eq!(editor.text(), "");
+            })
+            .unwrap();
     }
 
     #[gpui::test]

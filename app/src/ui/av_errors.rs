@@ -537,7 +537,7 @@ impl Root {
                 if owner == me {
                     window = OpeningWindow::candidate(
                         stream,
-                        started.as_ref().map(|s| s.info.id),
+                        started.as_ref().and_then(|s| s.screen_id()),
                         viewers,
                     );
                 }

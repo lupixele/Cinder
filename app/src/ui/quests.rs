@@ -5195,7 +5195,7 @@ impl Root {
                             .items_center()
                             .text_size(px(13.))
                             .font_weight(gpui::FontWeight(600.))
-                            .text_color(color("--white"))
+                            .text_color(color("--control-primary-text-default"))
                             .child(modal.cta_label.clone())
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 if !cta_link_footer.is_empty() {

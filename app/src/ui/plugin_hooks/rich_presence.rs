@@ -6,7 +6,8 @@ use super::action_chip;
 use crate::net::Request;
 use crate::plugins::State;
 use crate::plugins::rich_presence::{
-    ID, normalized_base_url, parse_abs_activity, parse_gensokyo_activity, parse_jellyfin_activity,
+    ID, jellyfin_auth_header, jellyfin_base_url, normalized_base_url, parse_abs_activity,
+    parse_gensokyo_activity, parse_jellyfin_activity,
     parse_navidrome_activity, parse_plex_activity, parse_statsfm_activity, parse_tosu_activity,
     percent_encode, set_status, status_snapshot, subsonic_now_playing_url,
 };
@@ -26,6 +27,24 @@ const KEY_JF: &str = "rp-hub:jf";
 const KEY_GR: &str = "rp-hub:gr";
 const KEY_ND: &str = "rp-hub:nd";
 const KEY_PX: &str = "rp-hub:px";
+
+/// Every service with its switch. Each publishes its own activity, as in the original, so an idle one leaves the
+/// others' alone.
+const SERVICES: [(&str, &str); 7] = [
+    (KEY_ABS, "abs_enabled"),
+    (KEY_TOSU, "tosu_enabled"),
+    (KEY_SFM, "sfm_enabled"),
+    (KEY_JF, "jf_enabled"),
+    (KEY_GR, "gr_enabled"),
+    (KEY_ND, "nd_enabled"),
+    (KEY_PX, "px_enabled"),
+];
+
+/// The local activity slot of a service.
+fn slot(key: &str) -> u64 {
+    let index = SERVICES.iter().position(|(known, _)| *known == key).unwrap_or(0);
+    u64::MAX - 100 - index as u64
+}
 
 thread_local! {
     static POLL_ACTIVE: Cell<bool> = const { Cell::new(false) };
@@ -224,7 +243,7 @@ impl Root {
         if !on() {
             if POLL_ACTIVE.with(|c| c.get()) {
                 POLL_ACTIVE.with(|c| c.set(false));
-                self.set_rich_presence_hub_activity(None);
+                self.clear_rich_presence_activities();
                 set_status(None, "Disabled", None);
             }
             return;
@@ -247,7 +266,7 @@ impl Root {
                 let keep_going = this.update(cx, |root, cx| {
                     if !on() {
                         POLL_ACTIVE.with(|c| c.set(false));
-                        root.set_rich_presence_hub_activity(None);
+                        root.clear_rich_presence_activities();
                         return false;
                     }
                     root.rich_presence_poll_now(cx);
@@ -262,12 +281,23 @@ impl Root {
         .detach();
     }
 
+    fn clear_rich_presence_activities(&mut self) {
+        for (key, _) in SERVICES {
+            self.set_rich_presence_activity(slot(key), None);
+        }
+    }
+
     pub(in crate::ui) fn rich_presence_poll_now(&mut self, cx: &mut Context<Self>) {
         if !on() {
-            self.set_rich_presence_hub_activity(None);
+            self.clear_rich_presence_activities();
             return;
         }
         let opts = crate::plugins::with(snapshot_options);
+        for (key, switch) in SERVICES {
+            if opts[switch].as_bool() != Some(true) {
+                self.set_rich_presence_activity(slot(key), None);
+            }
+        }
         let mut dispatched = false;
 
         if opts["abs_enabled"].as_bool() == Some(true)
@@ -316,13 +346,13 @@ impl Root {
         }
 
         if opts["jf_enabled"].as_bool() == Some(true)
-            && let Some(base) = normalized_base_url(opts["jf_serverUrl"].as_str().unwrap_or(""))
+            && let Some(base) = jellyfin_base_url(opts["jf_serverUrl"].as_str().unwrap_or(""))
         {
             let api_key = opts["jf_apiKey"].as_str().unwrap_or("").trim().to_owned();
             let headers = if api_key.is_empty() {
                 Vec::new()
             } else {
-                vec![("X-Emby-Token".to_owned(), api_key)]
+                vec![jellyfin_auth_header(&api_key)]
             };
             let _ = self.requests.send(Request::PluginRichPresenceHttp {
                 key: KEY_JF.to_owned(),
@@ -374,7 +404,7 @@ impl Root {
 
         if !dispatched {
             set_status(None, "No RichPresence service enabled", None);
-            self.set_rich_presence_hub_activity(None);
+            self.clear_rich_presence_activities();
         }
         cx.notify();
     }
@@ -399,7 +429,13 @@ impl Root {
                 .as_str()
                 .unwrap_or("RichPresence endpoint error")
                 .to_owned();
+            tracing::warn!(
+                "RichPresence request failed: service={key} status={}",
+                body["status"].as_u64().unwrap_or(0)
+            );
             set_status(Some(key), "Idle", Some(err));
+            self.set_rich_presence_activity(slot(key), None);
+            cx.notify();
             return true;
         }
 
@@ -475,9 +511,9 @@ impl Root {
                 act["details"].as_str().unwrap_or("")
             );
             set_status(Some(key), summary, None);
-            self.set_rich_presence_hub_activity(Some(act));
+            self.set_rich_presence_activity(slot(key), Some(act));
         } else {
-            self.set_rich_presence_hub_activity(None);
+            self.set_rich_presence_activity(slot(key), None);
         }
         cx.notify();
         true
@@ -591,5 +627,11 @@ mod tests {
     #[test]
     fn off_state_disables_rich_presence_hub() {
         assert!(!on());
+    }
+
+    #[test]
+    fn every_service_has_a_slot_of_its_own() {
+        let slots: std::collections::HashSet<u64> = SERVICES.iter().map(|(key, _)| slot(key)).collect();
+        assert_eq!(slots.len(), SERVICES.len());
     }
 }

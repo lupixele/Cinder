@@ -984,7 +984,7 @@ impl Root {
                                             .justify_center()
                                             .text_size(px(14.))
                                             .font_weight(FontWeight(600.))
-                                            .text_color(color("--white"))
+                                            .text_color(color("--control-primary-text-default"))
                                             .child(dc_intl::t("R3BPH+"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 let Some(snapshot) =
@@ -1030,6 +1030,22 @@ impl Root {
         self.send_favorites(&favorites, "Show Favorites server");
         if !on && self.favorites_view {
             self.favorites_view = false;
+        }
+    }
+
+    /// FavoriteManager (module 789105) on `CHANNEL_DELETE`: a deleted channel leaves the favourites, the channels of a
+    /// deleted favourite category move to the top (794412 `z`). Threads go only with their own `CHANNEL_DELETE`.
+    pub(super) fn forget_deleted_favorites(&mut self, deleted: &[dc_state::DeletedChannel]) {
+        if !self.stores.settings_loaded() {
+            return;
+        }
+        let mut favorites = self.stores.favorites();
+        let mut changed = false;
+        for gone in deleted.iter().filter(|gone| gone.parent.is_none()) {
+            changed |= favorites.remove_channel(gone.id);
+        }
+        if changed {
+            self.send_favorites(&favorites, "Remove deleted channel from favorites");
         }
     }
 
@@ -1264,15 +1280,7 @@ impl Root {
             .h_full()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .border_l_1()
-                    .border_t_1()
-                    .rounded_tl(px(12.))
-                    .border_color(color("--background-mod-subtle")),
-            )
+            .child(super::sidebar_list_edge(true, "--background-mod-subtle"))
             .child(div().flex_none().h(px(1.)))
             .child(
                 div()
@@ -2085,7 +2093,7 @@ impl Root {
                             .text_size(px(14.))
                             .font_weight(FontWeight(600.))
                             .text_color(color("--control-primary-text-default"))
-                            .child(icon("plus_small", 18., "--white"))
+                            .child(icon("plus_small", 18., "--control-primary-text-default"))
                             .child(dc_intl::t("6kk0gM"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.open_quick_switcher(window, cx);

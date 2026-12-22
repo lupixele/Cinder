@@ -94,7 +94,10 @@ impl Shell {
             window.on_close_request(hide);
         }
         match start {
-            Start::Token(token) => this.start_session(token, cached, session, window, cx),
+            Start::Token(token) => {
+                crate::ui::plugin_hooks::passcode_lock::lock_at_start();
+                this.start_session(token, cached, session, window, cx);
+            }
             Start::Login => this.show_login(false, window, cx),
             Start::Preview(state) => {
                 this.show_login(true, window, cx);
@@ -129,6 +132,7 @@ impl Shell {
     /// still starting: the caller tries again.
     pub fn open_link(&mut self, url: &str, cx: &mut Context<Self>) -> bool {
         match &self.screen {
+            Screen::Main(root) if root.update(cx, |root, _| root.passcode_hold_link(url)) => true,
             Screen::Main(root) if root.read(cx).ready_for_capture() => {
                 let root = root.clone();
                 root.update(cx, |root, cx| root.open_deep_link(url, cx));

@@ -1833,6 +1833,10 @@ impl Root {
                     .overflow_hidden()
                     .cursor_pointer()
                     .bg(color("--background-mod-subtle"))
+                    // `113658`: `.high-contrast-mode .result_H8nOze { border: 1px solid var(--border-strong) }`.
+                    .when(super::settings::client_theme::high_contrast_enabled(), |tile| {
+                        tile.border_1().border_color(color("--border-strong"))
+                    })
                     .hover(move |style| {
                         style.shadow(vec![
                             super::shadow_border_in(light),
@@ -2161,7 +2165,7 @@ impl Root {
                                                         .child(icon(
                                                             "select_check",
                                                             12.,
-                                                            "--white",
+                                                            "--control-primary-text-default",
                                                         )),
                                                 )
                                             })

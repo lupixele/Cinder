@@ -161,6 +161,7 @@ impl Root {
         }
         let me = self.stores.current_user.as_ref().map(|current| current.id);
         let other = Some(user) != me;
+        self.cover_profile_spoilers(user);
         self.clear_profile_popout();
         self.close_competing_popouts(super::keyboard::Layer::Profile);
         let mut route = format!(
@@ -470,14 +471,14 @@ impl Root {
             .child(
                 div()
                     .h(px(105.))
-                    .rounded_t(px(6.))
+                    .rounded_t(px((crate::ui::theme_radius(8.) - 2.).max(0.)))
                     .overflow_hidden()
                     .relative()
                     .bg(banner)
                     .children(banner_img.map(|image| {
                         img(image)
                             .size_full()
-                            .rounded_t(px(6.))
+                            .rounded_t(px((crate::ui::theme_radius(8.) - 2.).max(0.)))
                             .object_fit(gpui::ObjectFit::Cover)
                     }))
                     .children(live_banner),
@@ -489,12 +490,12 @@ impl Root {
                     .left(px(8.))
                     .top(px(53.))
                     .size(px(92.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radii().avatar_or(46.)))
                     .bg(palette.top)
                     .child(
                         div()
                             .size(px(92.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radii().avatar_or(46.)))
                             .bg(palette.overlay)
                             .flex()
                             .items_center()
@@ -510,7 +511,7 @@ impl Root {
                                     .group("self-popout-avatar")
                                     .relative()
                                     .size(px(80.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radii().avatar_or(40.)))
                                     .cursor_pointer()
                                     .child(self.profile_avatar_hoverable(
                                         &user,
@@ -529,7 +530,13 @@ impl Root {
             )
             .child({
                 let prompt = popout.prompt;
-                self.status_bubble(self.resolve_custom_status(user.id), prompt, &palette, cx)
+                self.status_bubble(
+                    self.resolve_custom_status(user.id),
+                    prompt,
+                    &palette,
+                    Some((user.id, crate::inline::PROFILE_POPOUT)),
+                    cx,
+                )
             });
         // The button on the banner is on the top layer, above the profile effect, so it is drawn after it.
         let more = div()
@@ -537,7 +544,7 @@ impl Root {
             .top(px(8.))
             .right(px(12.))
             .size(px(32.))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .border_1()
             .border_color(color("--opacity-white-8"))
             .bg(color("--control-overlay-secondary-background-default"))
@@ -571,7 +578,10 @@ impl Root {
                             .id("self-popout-display-name")
                             .cursor_pointer()
                             .hover(|style| style.underline())
-                            .on_click(cx.listener(move |this, _, window, cx| {
+                            .on_click(cx.listener(move |this, event, window, cx| {
+                                if this.profile_text_selected(event) {
+                                    return;
+                                }
                                 this.profile = None;
                                 this.open_full_profile(user.id, window, cx);
                             }))
@@ -579,15 +589,24 @@ impl Root {
                             .line_height(px(24.))
                             .font_weight(FontWeight(600.))
                             .text_color(strong)
-                            .child(super::name_styles::probed(
-                                super::name_styles::name(
-                                    format!("popout-name-{}", user.id),
-                                    self.guild_display_name(&user),
-                                    self.name_styles(&user, self.guild).as_ref(),
-                                    super::name_styles::Display::Animated,
-                                ),
-                                "profile-name-styled",
-                            )),
+                            .child({
+                                let display_name = self.guild_display_name(&user);
+                                self.profile_selectable(
+                                    (user.id, crate::inline::PROFILE_POPOUT),
+                                    crate::inline::PROFILE_NAME,
+                                    display_name.clone(),
+                                    super::name_styles::probed(
+                                        super::name_styles::name(
+                                            format!("popout-name-{}", user.id),
+                                            display_name,
+                                            self.name_styles(&user, self.guild).as_ref(),
+                                            super::name_styles::Display::Animated,
+                                        ),
+                                        "profile-name-styled",
+                                    ),
+                                    cx,
+                                )
+                            }),
                     )
                     // Not in the pinned client: MoreUserTags (`plugin_hooks/more_user_tags.rs`).
                     .children(self.more_user_tags_profile_tag(&user, self.guild))
@@ -615,11 +634,20 @@ impl Root {
                             .id("self-popout-username")
                             .cursor_pointer()
                             .hover(|style| style.underline())
-                            .on_click(cx.listener(move |this, _, window, cx| {
+                            .on_click(cx.listener(move |this, event, window, cx| {
+                                if this.profile_text_selected(event) {
+                                    return;
+                                }
                                 this.profile = None;
                                 this.open_full_profile(user.id, window, cx);
                             }))
-                            .child(shown);
+                            .child(self.profile_selectable(
+                                (user.id, crate::inline::PROFILE_POPOUT),
+                                crate::inline::PROFILE_USERNAME,
+                                shown.clone(),
+                                shown,
+                                cx,
+                            ));
                         // Module 297413: a concealed name carries "Streamer Mode Enabled".
                         if concealed {
                             self.with_tip(
@@ -645,13 +673,19 @@ impl Root {
                         let target = div()
                             .id(SharedString::from(format!("self-popout-pronouns-{}", user.id)))
                             .mr(px(2.))
-                            .child(pronouns);
+                            .child(self.profile_selectable(
+                                (user.id, crate::inline::PROFILE_POPOUT),
+                                crate::inline::PROFILE_PRONOUNS,
+                                pronouns.clone(),
+                                pronouns,
+                                cx,
+                            ));
                         this.child(
                             div()
                                 .mx(px(1.))
                                 .flex_none()
                                 .size(px(4.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(default),
                         )
                         .child(self.with_tip(
@@ -694,6 +728,7 @@ impl Root {
                         hide_personal_info: self.streamer_hides_personal(),
                         view_full_bio_disabled: false,
                         close_popout: true,
+                        surface: Some(crate::inline::PROFILE_POPOUT),
                     },
                     cx,
                 ))
@@ -714,6 +749,9 @@ impl Root {
                 cx,
             ))
             .children(self.profile_voice_card(user.id, &palette, false, cx))
+            // Module 395377 (`ex` CheckpointUserProfilePopoutCard): only in the own popout (`I=i.id===l.id`),
+            // after the activity cards and before the roles.
+            .children(self.checkpoint_user_profile_popout_card(&palette, cx))
             .children(
                 self.guild
                     .and_then(|guild| self.popout_roles(guild, user.id, cx)),
@@ -763,7 +801,7 @@ impl Root {
                     this.open_profile_editor(cx);
                 }))
                 .h(px(32.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(primary_border)
                 .bg(primary_bg)
@@ -830,7 +868,7 @@ impl Root {
             .max_h(window.viewport_size().height - px(20. + height_cut))
             .p(px(2.))
             .children(frame_back)
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(linear_gradient(
                 180.,
                 linear_color_stop(palette.top, 0.),
@@ -840,7 +878,7 @@ impl Root {
             .child(
                 div()
                     .relative()
-                    .rounded(px(6.))
+                    .rounded(px((crate::ui::theme_radius(8.) - 2.).max(0.)))
                     .overflow_hidden()
                     .max_h(window.viewport_size().height - px(24. + height_cut))
                     .bg(palette.overlay)
@@ -994,7 +1032,7 @@ fn upsell(premium: bool, modal: bool, cx: &mut Context<Root>) -> impl IntoElemen
                 .when(!modal, |button| button.flex_1())
                 .when(modal, |button| button.flex_none().px(px(11.)))
                 .h(px(32.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--control-secondary-border-default"))
                 .bg(color("--control-secondary-background-default"))
@@ -1024,7 +1062,7 @@ fn upsell(premium: bool, modal: bool, cx: &mut Context<Root>) -> impl IntoElemen
         };
     // The edge is two 2px gradient borders (#b377f3 to #3e70dd); gpui draws one color, so it takes the first.
     div()
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .border_2()
         .border_color(gpui::rgb(0xb377f3))
         .bg(color("--background-surface-highest"))

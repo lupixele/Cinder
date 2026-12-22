@@ -10,6 +10,8 @@
 //! REST API and checks that signature against the public key built into it (`app/src/release_key.rs`); the release
 //! carries no file but the setup. The private key is a seed in `%USERPROFILE%\gravecord-release-keys` (or
 //! `GRAVECORD_RELEASE_KEYS`), outside every repository; it is made once, never printed and never replaced.
+//! `--unsigned` packages without any key: the app keeps the public key of its commit and the setup carries no update
+//! manifest, so no installed copy takes it as an update. `.github/workflows/build.yml` packages this way.
 //!
 //! Provenance: a package is made only from a clean working tree whose HEAD is on `integration` or `main`; the build is
 //! stamped with that commit and a dirty flag (`app/build.rs`), which the app shows next to its version and writes into
@@ -175,12 +177,13 @@ pub fn check(repo: &Path) -> Result<()> {
     }
 }
 
-/// `cargo xtask package [--channel nightly] [--allow-dirty] [--portable-zip]`, or `cargo xtask package
+/// `cargo xtask package [--channel nightly] [--allow-dirty] [--portable-zip] [--unsigned]`, or `cargo xtask package
 /// --check-update <setup>`.
 pub fn run_args(repo: &Path, args: &[&str]) -> Result<()> {
     let mut nightly = false;
     let mut allow_dirty = false;
     let mut zip = false;
+    let mut unsigned = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match *arg {
@@ -190,17 +193,18 @@ pub fn run_args(repo: &Path, args: &[&str]) -> Result<()> {
             },
             "--allow-dirty" => allow_dirty = true,
             "--portable-zip" => zip = true,
+            "--unsigned" => unsigned = true,
             "--check-update" => match (rest.next(), rest.next()) {
                 (Some(setup), None) => return check_update(repo, Path::new(setup)),
                 _ => bail!("cargo xtask package --check-update <setup>"),
             },
             other => bail!(
                 "unknown argument {other}: cargo xtask package [--check | --channel nightly | --allow-dirty | \
-                 --portable-zip | --check-update <setup>]"
+                 --portable-zip | --unsigned | --check-update <setup>]"
             ),
         }
     }
-    run(repo, nightly, allow_dirty, zip)
+    run(repo, nightly, allow_dirty, zip, unsigned)
 }
 
 /// The public key the app is built with, read from `app/src/release_key.rs`.
@@ -322,7 +326,7 @@ fn write_replacing(path: &Path, data: &[u8]) -> std::io::Result<()> {
 
 const SEED_NAME: &str = "gravecord-release-ed25519.seed";
 const PUBLIC_NAME: &str = "gravecord-release-ed25519.pub";
-pub(crate) const KEY_SOURCE: &str = "app/src/release_key.rs";
+const KEY_SOURCE: &str = "app/src/release_key.rs";
 
 /// `GRAVECORD_RELEASE_KEYS`, else `gravecord-release-keys` in the user's folder (`%USERPROFILE%`, or `$HOME` on Linux).
 pub(crate) fn keys_dir() -> Result<PathBuf> {
@@ -353,7 +357,7 @@ fn unhex(text: &str) -> Option<[u8; 32]> {
 
 /// The release signing key: read from `dir`, or made there once. An existing seed is never replaced, and the seed is
 /// never printed.
-pub(crate) fn signing_key(dir: &Path) -> Result<ed25519_dalek::SigningKey> {
+fn signing_key(dir: &Path) -> Result<ed25519_dalek::SigningKey> {
     let seed_path = dir.join(SEED_NAME);
     if seed_path.exists() {
         let seed = unhex(&std::fs::read_to_string(&seed_path)?)
@@ -391,7 +395,7 @@ fn key_source(public: &[u8; 32]) -> String {
 
 /// Makes sure the app is built with this key's public half: rewrites the key source when it differs (a first key).
 /// Whether it was written.
-pub(crate) fn ensure_key_source(repo: &Path, key: &ed25519_dalek::SigningKey) -> Result<bool> {
+fn ensure_key_source(repo: &Path, key: &ed25519_dalek::SigningKey) -> Result<bool> {
     let path = repo.join(KEY_SOURCE);
     let wanted = key_source(key.verifying_key().as_bytes());
     // Compared without line ending differences: a checkout may turn the file into CRLF.
@@ -402,6 +406,25 @@ pub(crate) fn ensure_key_source(repo: &Path, key: &ed25519_dalek::SigningKey) ->
         return Ok(true);
     }
     Ok(false)
+}
+
+/// The key in `keys` that signs a package, and whether the key source was rewritten to match it: the tree then differs
+/// from its commit, which only `allow_dirty` lets through. Without `keys` (`--unsigned`) no key is read or made and the
+/// key source stays as committed.
+pub(crate) fn release_key(
+    repo: &Path,
+    keys: Option<&Path>,
+    allow_dirty: bool,
+) -> Result<(Option<ed25519_dalek::SigningKey>, bool)> {
+    let Some(keys) = keys else {
+        return Ok((None, false));
+    };
+    let key = signing_key(keys)?;
+    let rewritten = ensure_key_source(repo, &key)?;
+    if rewritten && !allow_dirty {
+        bail!("{KEY_SOURCE} was written: commit it, then package again");
+    }
+    Ok((Some(key), rewritten))
 }
 
 /// The update manifest for a setup body, as the app reads it (`updater::verify_signed`). Its SHA-256 reads the two
@@ -550,7 +573,7 @@ fn nightly_stamp(since_epoch: u64) -> String {
 /// `cargo xtask package` (stable) or `cargo xtask package --channel nightly` (a tester build: version
 /// `<app version>-nightly.<UTC stamp>`, written to `cinder-dist/nightly`). Publishing the nightly is copying its
 /// `cinder-setup.exe` and `update.json` to the `nightly` release of the update repository.
-pub fn run(repo: &Path, nightly: bool, allow_dirty: bool, zip: bool) -> Result<()> {
+pub fn run(repo: &Path, nightly: bool, allow_dirty: bool, zip: bool, unsigned: bool) -> Result<()> {
     // Before anything writes into the tree (the key source below): the tree must be the commit it says it is.
     let source = read_source(repo)?;
     let skip_build = std::env::var_os("GRAVECORD_PACKAGE_SKIP_BUILD").is_some();
@@ -567,14 +590,9 @@ pub fn run(repo: &Path, nightly: bool, allow_dirty: bool, zip: bool) -> Result<(
     } else {
         base
     };
-    let key = signing_key(&keys_dir()?)?;
-    if ensure_key_source(repo, &key)? {
-        // The tree now differs from the commit: a release waits for that commit.
-        if !allow_dirty {
-            bail!("{KEY_SOURCE} was written: commit it, then package again");
-        }
-        dirty = true;
-    }
+    let keys = if unsigned { None } else { Some(keys_dir()?) };
+    let (key, key_source_written) = release_key(repo, keys.as_deref(), allow_dirty)?;
+    dirty |= key_source_written;
     if !skip_build {
         build(
             repo,
@@ -604,21 +622,22 @@ pub fn run(repo: &Path, nightly: bool, allow_dirty: bool, zip: bool) -> Result<(
     let mut stub = std::fs::read(&stub_path)?;
     dc_release::authenticode::clear(&mut stub);
     let image = payload::append(&stub, &archive)?;
-    let image = sign(
-        &image,
-        &version,
-        if nightly { "nightly" } else { "stable" },
-        &key,
-    )?;
+    let channel = if nightly { "nightly" } else { "stable" };
+    let image = match &key {
+        Some(key) => sign(&image, &version, channel, key)?,
+        None => image,
+    };
     let setup = dist.join("cinder-setup.exe");
-    // Installed 0.3.0 copies must accept it as an update before it replaces anything.
-    let candidate = setup.with_extension("exe.check");
-    std::fs::write(&candidate, &image)
-        .with_context(|| format!("could not write {}", candidate.display()))?;
-    let accepted =
-        crate::legacy_v0_3_0::check(&candidate, &version, key.verifying_key().as_bytes());
-    let _ = std::fs::remove_file(&candidate);
-    accepted.context("the setup would not pass the update check of installed 0.3.0 copies")?;
+    if let Some(key) = &key {
+        // Installed 0.3.0 copies must accept it as an update before it replaces anything.
+        let candidate = setup.with_extension("exe.check");
+        std::fs::write(&candidate, &image)
+            .with_context(|| format!("could not write {}", candidate.display()))?;
+        let accepted =
+            crate::legacy_v0_3_0::check(&candidate, &version, key.verifying_key().as_bytes());
+        let _ = std::fs::remove_file(&candidate);
+        accepted.context("the setup would not pass the update check of installed 0.3.0 copies")?;
+    }
     write_replacing(&setup, &image)
         .with_context(|| format!("could not write {}", setup.display()))?;
     println!(
@@ -629,7 +648,9 @@ pub fn run(repo: &Path, nightly: bool, allow_dirty: bool, zip: bool) -> Result<(
         std::fs::metadata(&stub_path)?.len() as f64 / 1048576.0,
     );
 
-    if nightly {
+    if key.is_none() {
+        println!("{UNSIGNED}");
+    } else if nightly {
         println!("publish: cinder-setup.exe on the `nightly` pre-release named `{version}`");
     } else {
         println!("publish: cinder-setup.exe on the release tagged v{version}");
@@ -656,6 +677,10 @@ pub fn run(repo: &Path, nightly: bool, allow_dirty: bool, zip: bool) -> Result<(
     }
     Ok(())
 }
+
+/// What `--unsigned` prints for its packages.
+pub(crate) const UNSIGNED: &str =
+    "unsigned: for checking and testing, not a release; no installed copy takes it as an update";
 
 pub(crate) const PORTABLE_ZIP: &str = "cinder-portable.zip";
 
@@ -805,9 +830,11 @@ mod tests {
         let other = signing_key(&base.join("other-keys")).unwrap();
         std::fs::write(&setup, sign(&image, "0.3.1", "stable", &other).unwrap()).unwrap();
         assert!(crate::legacy_v0_3_0::check(&setup, "0.3.1", &public).is_err());
-        // Unsigned: 0.3.0 refuses it.
+        // Unsigned: 0.3.0 refuses it and it carries no update manifest, but the installer still reads its payload.
         std::fs::write(&setup, &image).unwrap();
         assert!(crate::legacy_v0_3_0::check(&setup, "0.3.1", &public).is_err());
+        assert!(signed_version(&image).is_err());
+        assert_eq!(payload::load(&setup).unwrap().archive.unwrap(), archive);
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -906,6 +933,25 @@ mod tests {
         let first = format!("0x{:02x}", key.verifying_key().as_bytes()[0]);
         assert!(source.contains("pub const PUBLIC_KEY: [u8; 32] = ["));
         assert!(source.contains(&first));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn an_unsigned_package_needs_no_key_and_keeps_the_committed_key_source() {
+        let base = scratch("unsigned");
+        let source = base.join(KEY_SOURCE);
+        std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+        std::fs::write(&source, "committed").unwrap();
+        let (key, rewritten) = release_key(&base, None, false).unwrap();
+        assert!(key.is_none() && !rewritten);
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), "committed");
+
+        // A signed one makes its key and stops until the rewritten source is committed.
+        let keys = base.join("keys");
+        assert!(release_key(&base, Some(keys.as_path()), false).is_err());
+        assert_ne!(std::fs::read_to_string(&source).unwrap(), "committed");
+        let (key, rewritten) = release_key(&base, Some(keys.as_path()), false).unwrap();
+        assert!(key.is_some() && !rewritten);
         let _ = std::fs::remove_dir_all(&base);
     }
 

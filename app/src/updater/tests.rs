@@ -1041,6 +1041,12 @@ fn only_a_setup_signed_with_the_release_key_for_the_offered_version_passes() {
         )
         .is_err()
     );
+    // A newer one: the next version's setup is up before the release is renamed.
+    let newer = check(&signed_setup(&body, "0.0.0-nightly.202611172100", &key), &public);
+    assert_eq!(
+        newer.unwrap_err().to_string(),
+        "0.0.0-nightly.202611172100 is being uploaded right now, try again in a few minutes"
+    );
     assert!(check(&body, &public).is_err());
     let mut changed = good.clone();
     changed[0] ^= 1;
@@ -1628,6 +1634,7 @@ fn the_appimage_is_replaced_whole_and_started_again_but_never_from_a_capture_run
             sha256: digest(b"new image"),
             prerelease: false,
             appimage: None,
+            body: None,
         },
         path: staged.clone(),
     };

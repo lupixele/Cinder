@@ -170,11 +170,28 @@ impl Profile {
         }
     }
 
+    /// What storage.json keeps: the en-US label in every interface language. The choices are read at start, before the
+    /// interface language is set, so a translated label did not read back and the profile fell to Custom.
+    pub fn stored_name(self) -> &'static str {
+        match self {
+            Profile::VoiceIsolation => "Voice Isolation",
+            Profile::Studio => "Studio",
+            Profile::Custom => "Custom",
+        }
+    }
+
+    /// The profile storage.json holds now.
+    pub fn stored() -> Self {
+        storage::get(PROFILE_STORED)
+            .and_then(|value| value.as_str().map(Profile::from_label))
+            .unwrap_or(Profile::Custom)
+    }
+
     /// `null` (nothing stored) is Custom, as `getActiveInputProfile() ?? CUSTOM` reads it.
     pub fn from_label(label: &str) -> Self {
         Profile::ALL
             .into_iter()
-            .find(|profile| profile.label() == label)
+            .find(|profile| profile.stored_name() == label || profile.label() == label)
             .unwrap_or(Profile::Custom)
     }
 }
@@ -356,7 +373,7 @@ impl Stored {
     /// What `save` writes: every choice under its storage.json key.
     fn values(&self) -> [(&'static str, serde_json::Value); 12] {
         [
-            (PROFILE_STORED, json!(self.profile.label())),
+            (PROFILE_STORED, json!(self.profile.stored_name())),
             (PUSH_TO_TALK_STORED, json!(self.push_to_talk)),
             (THRESHOLD_STORED, json!(self.threshold)),
             (AUTO_THRESHOLD_STORED, json!(self.auto_threshold)),
@@ -2363,7 +2380,7 @@ impl Root {
                     .size(px(grabber))
                     .rounded_full()
                     .border_1()
-                    .border_color(color("--border-normal"))
+                    .border_color(color(super::client_theme::slider_grabber_border_token()))
                     .bg(gpui::white())
                     .when(!disabled, |this| {
                         this.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -3752,6 +3769,37 @@ mod tests {
             assert_eq!(Profile::from_label(profile.label()), profile);
         }
         assert_eq!(Profile::from_label("something else"), Profile::Custom);
+    }
+
+    /// A profile picked in another interface language is saved so that the next start, which reads it before the
+    /// language is set, gets it back. The language is the whole process's, so the check runs in one of its own.
+    #[test]
+    fn a_profile_picked_in_another_language_is_there_at_the_next_start() {
+        const CHILD: &str = "GRAVECORD_TEST_PROFILE_LANGUAGE";
+        const NAME: &str = "a_profile_picked_in_another_language_is_there_at_the_next_start";
+        if std::env::var_os(CHILD).is_none() {
+            let path = module_path!().split_once("::").unwrap().1;
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &format!("{path}::{NAME}")])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success() && text.contains("1 passed"), "{text}");
+            return;
+        }
+        let key = dc_intl::keys_of("Voice Isolation").next().unwrap();
+        dc_intl::install("lt", &[&format!("{{\"{key}\":[\"Balso izoliavimas\"]}}")]).unwrap();
+        dc_intl::set_locale("lt");
+        assert_eq!(Profile::VoiceIsolation.label(), "Balso izoliavimas");
+        let stored = Stored {
+            profile: Profile::VoiceIsolation,
+            ..Stored::default()
+        };
+        let saved = std::collections::HashMap::from(stored.values());
+        dc_intl::set_locale(dc_intl::DEFAULT_LOCALE);
+        let read = Stored::read(|key| saved.get(key).cloned());
+        assert_eq!(read.profile, Profile::VoiceIsolation);
     }
 
     /// Hiding the push to talk mouse button is off on a first start, survives a save and a load, and only a lone

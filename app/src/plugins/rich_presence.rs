@@ -58,6 +58,21 @@ pub fn normalized_base_url(raw: &str) -> Option<String> {
     }
 }
 
+/// The Jellyfin server's address; one typed without a scheme is taken as https, as in the original.
+pub fn jellyfin_base_url(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.contains("://") {
+        return normalized_base_url(raw);
+    }
+    normalized_base_url(&format!("https://{raw}"))
+}
+
+/// The header Jellyfin reads an API key from. `X-Emby-Token` works only with its legacy authorization, which is off
+/// from Jellyfin 12.
+pub fn jellyfin_auth_header(api_key: &str) -> (String, String) {
+    ("Authorization".to_owned(), format!("MediaBrowser Token=\"{api_key}\""))
+}
+
 pub fn subsonic_now_playing_url(
     server_url: &str,
     username: &str,
@@ -503,7 +518,7 @@ pub fn parse_jellyfin_activity(
 
     let mut assets = serde_json::Map::new();
     if !opts["jf_privacyMode"].as_bool().unwrap_or(false)
-        && let Some(base) = normalized_base_url(server_url)
+        && let Some(base) = jellyfin_base_url(server_url)
     {
         let cover_id = if opts["jf_coverType"].as_str() == Some("series") {
             item["SeriesId"].as_str().or_else(|| item["Id"].as_str())
@@ -746,6 +761,23 @@ mod tests {
             subsonic_now_playing_url("https://music.example.com/", "alice", "sesame", "c19b2d")
                 .unwrap();
         assert!(url.contains("t=26719a1196d2a940705a59634eb18eab&s=c19b2d"));
+    }
+
+    #[test]
+    fn jellyfin_takes_a_bare_address_and_the_current_auth_header() {
+        for (typed, want) in [
+            ("https://media.example.com/jellyfin/", Some("https://media.example.com/jellyfin")),
+            ("http://192.168.1.5:8096", Some("http://192.168.1.5:8096")),
+            (" media.example.com ", Some("https://media.example.com")),
+            ("ftp://media.example.com", None),
+            ("", None),
+        ] {
+            assert_eq!(jellyfin_base_url(typed).as_deref(), want, "{typed:?}");
+        }
+        assert_eq!(
+            jellyfin_auth_header("abc"),
+            ("Authorization".to_owned(), "MediaBrowser Token=\"abc\"".to_owned())
+        );
     }
 
     #[test]

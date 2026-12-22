@@ -1926,6 +1926,15 @@ pub async fn fetch_verified(
     Ok(path)
 }
 
+/// Fails when a signed file is newer than the release that offers it: its version is going up and the release is not
+/// renamed yet. The file is not installed under the other name; the next check finds both the same.
+fn not_uploading(file: &Version, release: &Version) -> Result<()> {
+    if file > release {
+        bail!("{file} is being uploaded right now, try again in a few minutes");
+    }
+    Ok(())
+}
+
 /// Checks the update manifest a setup carries after its payload (`dc_release`), written and signed by
 /// `cargo xtask package` with the release key: the Ed25519 signature against `public_key`, then that the manifest
 /// names `version` and the SHA-256 and size of the bytes before it. An Authenticode signature after the manifest is
@@ -1951,6 +1960,7 @@ pub fn verify_signed(path: &Path, version: &Version, public_key: &[u8; 32]) -> R
         .as_str()
         .and_then(|text| Version::parse(text).ok())
         .context("the signed update manifest names no version")?;
+    not_uploading(&named, version)?;
     if &named != version {
         bail!("the setup is version {named}, not the {version} the release names");
     }
@@ -2025,6 +2035,7 @@ pub fn verify_appimage_manifest(
         .as_str()
         .and_then(|text| Version::parse(text).ok())
         .context("the signed update manifest names no version")?;
+    not_uploading(&named, &release.version)?;
     if named != release.version {
         bail!("the AppImage is version {named}, not the {} the release names", release.version);
     }

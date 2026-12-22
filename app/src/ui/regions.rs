@@ -472,7 +472,10 @@ pub(crate) fn style_of(kind: Kind) -> StyleRefinement {
         // The channel list and the direct message list, default 303 wide.
         Kind::Sidebar => style_of_sidebar(303.),
         // `.title_f75fb0`: 48 plus its 1px bottom border.
-        Kind::Header => style.flex_none().w_full().h(px(49.)),
+        Kind::Header => style
+            .flex_none()
+            .w_full()
+            .h(px(super::channel_header_height())),
         Kind::Messages => style.flex_1().min_h(px(0.)).w_full(),
         // The member list, density-dependent width (256 / 264 / 268).
         Kind::Members => style_of_members(264.),
@@ -487,7 +490,10 @@ pub(crate) fn style_of(kind: Kind) -> StyleRefinement {
         // Over the whole column: the panel places itself 8px from its left and bottom (`panels_pog62O`).
         Kind::UserPanel => style.absolute().inset_0(),
         // The Shop's bar: 48 and its 1px bottom border.
-        Kind::ShopHeader => style.flex_none().w_full().h(px(49.)),
+        Kind::ShopHeader => style
+            .flex_none()
+            .w_full()
+            .h(px(super::channel_header_height())),
     }
 }
 
@@ -653,8 +659,11 @@ impl Root {
                     .flex_1()
                     .min_h(px(0.))
                     .child(self.messages_entry(cx));
-                let chat = if let Some(cover) =
-                    super::settings::client_theme::fade_cover("--background-base-lower", solid_at)
+                let chat = if super::theme_chat_card().is_none()
+                    && let Some(cover) = super::settings::client_theme::fade_cover(
+                        "--background-base-lower",
+                        solid_at,
+                    )
                 {
                     // A built-in colour theme masks the scrollbar as well.
                     chat.child(rows).child(
@@ -672,6 +681,7 @@ impl Root {
                     let layout = super::theme_layout();
                     let fade_to = layout
                         .map(super::theme_panel_fill)
+                        .or_else(|| super::theme_chat_card().map(|c| gpui::rgba(c.background)))
                         .unwrap_or_else(|| super::color("--background-base-lower"));
                     if fade_to.a < 1. {
                         let detached = self.detached_input(layout).is_some();
@@ -713,6 +723,7 @@ impl Root {
                     .children(skeleton)
                     .children(self.messages_load_error(cx))
                     .children(self.new_messages_bar(cx))
+                    .children(self.messages_error_bar(cx))
                     .children(self.jump_to_present_bar(cx))
                     .into_any_element()
             }
@@ -793,6 +804,12 @@ impl Regions {
         let id = view.entity_id();
         MOUNTED.with(|mounted| mounted.borrow_mut().insert(id));
         Some(AnyView::from(view.clone()).cached(style).into_any_element())
+    }
+
+    /// The composer form's height at its last paint.
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn composer_measured(&self) -> f32 {
+        self.composer.measured.get()
     }
 
     /// Measures the composer form while it paints. A height that differs from the one the region was laid out at

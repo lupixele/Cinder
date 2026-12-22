@@ -49,6 +49,10 @@ use std::time::Instant;
 const CRASH_NOTICE_MS: f64 = 10_000.;
 /// The id the crash notice's toast answers to.
 const CRASH_TOAST: u64 = u64::MAX;
+/// A clicked toast's scale (`scale: e ? .975 : 1` of module 376113) and how long the override stays after its spring
+/// first rests (`setTimeout(..., 300)`).
+const TOAST_PRESSED: f64 = 0.975;
+const TOAST_PRESS_HOLD_MS: f64 = 300.;
 
 /// The harness's hidden desktop (`DESKTOP` of `xtask/src/headless.rs`).
 const HIDDEN_DESKTOP: &str = "gravecord-headless";
@@ -368,6 +372,46 @@ pub(super) enum Footer {
     Reply { channel: Id, message: Id },
 }
 
+/// Style flags for an inline markdown span in a text toast body (`847181` `ei`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct ToastSpanStyle {
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strike: bool,
+    pub code: bool,
+    pub spoiler: bool,
+    pub mention: bool,
+    pub link: bool,
+}
+
+impl ToastSpanStyle {
+    pub fn any(self) -> bool {
+        self.bold
+            || self.italic
+            || self.underline
+            || self.strike
+            || self.code
+            || self.spoiler
+            || self.mention
+            || self.link
+    }
+}
+
+/// Inline markdown body for a text toast (`847181` `ei`: `{ noStyleAndInteraction: true, formatInline: true }`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ToastMarkdown {
+    pub text: String,
+    pub spans: Vec<(std::ops::Range<usize>, ToastSpanStyle)>,
+}
+
+/// A clicked toast's `scaleOverride` (`P` of module 376113): a `{ mass: 1, friction: 8, tension: 300 }` spring to
+/// 0.975. When it first rests it heads back to 1 and the override goes 300 ms later (`onRest` with `setTimeout`).
+pub(super) struct ToastPress {
+    pub spring: Spring,
+    pub clear_at: Option<f64>,
+}
+
 /// One toast's content (the props of module 376113's `x`).
 #[derive(Clone, Debug, Default)]
 pub(super) struct Toast {
@@ -376,6 +420,7 @@ pub(super) struct Toast {
     pub icon: Option<String>,
     pub title: Option<Rich>,
     pub body: Option<Rich>,
+    pub body_markdown: Option<ToastMarkdown>,
     pub hint: Option<Rich>,
     /// The text toast's hint is drawn only while locked and not expanded (`hint(t, e)` of `MESSAGE_CREATE`).
     pub hint_locked_only: bool,
@@ -385,6 +430,7 @@ pub(super) struct Toast {
     pub cancel: Option<String>,
     pub click: Option<ToastAction>,
     pub channel: Option<Id>,
+    pub message: Option<Id>,
     /// `disableClickableRegions` of the toast itself.
     pub no_zone: bool,
     pub payload: Payload,
@@ -430,6 +476,10 @@ pub(super) struct Overlay {
     pub(super) bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     /// The click zones painted in the last frame.
     zone_bounds: Rc<RefCell<Vec<Bounds<Pixels>>>>,
+    /// The layout as last read, with the generation of its key then: a frame reads it without a copy.
+    layout_cache: RefCell<Option<(u64, Rc<Layout>)>>,
+    /// The friends whose invite button (module 907357 `ts`) was drawn in the frame being built.
+    pub(super) invite_rows: RefCell<std::collections::HashSet<Id>>,
     /// Live video sources painted in the overlay window's last frame.
     pub(super) video_keys: RefCell<Vec<super::video_tiles::Key>>,
     pub(super) notices: Queue<Toast>,
@@ -466,6 +516,8 @@ pub(super) struct Overlay {
     /// Toasts drawn in the last frame, and the dismissed ones still leaving with when they left.
     pub(super) toasts_drawn: Vec<super::overlay_widgets::DrawnToast>,
     pub(super) leaving: Vec<(super::overlay_widgets::DrawnToast, f64)>,
+    /// The toasts' click springs (`scaleOverride`), while they run.
+    pub(super) toast_press: HashMap<u64, ToastPress>,
     /// `disableClickableRegions` as last read: the cursor follower reads no storage.
     pub(super) clickable_disabled: bool,
     /// When the follower last looked at the game's window (ms on the clock).
@@ -474,6 +526,9 @@ pub(super) struct Overlay {
     pub(super) failed: bool,
     /// The chat experiment's variation as the harness sets it (`overlay chat <n>`).
     pub(super) chat_variant: Option<Option<i64>>,
+    /// A notification opened this channel in the Chat widget: its composer takes the keyboard on the next frame
+    /// (`TEXTAREA_FOCUS` in `requestAnimationFrame`).
+    pub(super) chat_focus: Option<Id>,
     /// The pointer in the window (logical px) at its last move: where a Settings menu opens.
     pub(super) pointer: (f32, f32),
     /// When drawing the overlay panicked (ms on the clock): the crash notice is up for ten seconds.
@@ -491,9 +546,11 @@ pub(super) struct Overlay {
     /// Module 911024 (`eM`): Shift+click crash notice toggles the monospace stack trace box.
     pub(super) crash_show_trace: bool,
     pub(super) crash_trace: Option<String>,
-    /// Module 907357 (`ts` invite button): timestamp (ms) when a play invite was sent to a user.
+    /// Module 907357 (`ts` invite button): timestamp (ms) when a play invite was sent to a user. Its `useState` goes
+    /// with the button, so an entry goes once the friend's button is not drawn.
     pub(super) activity_invite_sent: HashMap<Id, f64>,
-    /// `ey` of module 348639: when each friend's Now Playing toast was last sent or held back, per game.
+    /// `ey` of module 348639: when each friend's Now Playing toast was last sent or held back, per game. An entry
+    /// older than `NOW_PLAYING_RESEND_MS` decides nothing (`ev` sends as for none), so it goes.
     pub(super) now_playing_sent: HashMap<(String, Id), f64>,
     pub(super) now_playing_checked: f64,
     /// The Go Live and activity invite modals opened from a toast are drawn in the overlay while it is unlocked.
@@ -533,6 +590,8 @@ impl Default for Overlay {
             drag: None,
             bounds: Rc::default(),
             zone_bounds: Rc::default(),
+            layout_cache: RefCell::default(),
+            invite_rows: RefCell::default(),
             notices: Queue::default(),
             tick_at: None,
             mounted: None,
@@ -553,10 +612,12 @@ impl Default for Overlay {
             chat_rows: (None, 0),
             toasts_drawn: Vec::new(),
             leaving: Vec::new(),
+            toast_press: HashMap::new(),
             clickable_disabled: false,
             last_check: 0.,
             failed: false,
             chat_variant: None,
+            chat_focus: None,
             pointer: (0., 0.),
             wheel: None,
             wheel_played: None,
@@ -643,9 +704,12 @@ impl Root {
 
     /// `OverlayStoreV2` for the signed-in account (the defaults when it holds nothing).
     pub(in crate::ui) fn overlay_settings(&self) -> OverlaySettings {
-        let stored = crate::storage::get(store::OVERLAY_STORE).unwrap_or(Value::Null);
         self.overlay_user()
-            .map(|user| store::settings_for(&stored, &user))
+            .map(|user| {
+                crate::storage::read(store::OVERLAY_STORE, |stored| {
+                    store::settings_for(stored, &user)
+                })
+            })
             .unwrap_or_default()
     }
 
@@ -662,11 +726,20 @@ impl Root {
 
     /// `OverlayStore6`.
     pub(in crate::ui) fn overlay_global(&self) -> decision::Global {
-        store::enabled(&crate::storage::get(store::ENABLED_STORE).unwrap_or(Value::Null))
+        crate::storage::read(store::ENABLED_STORE, store::enabled)
     }
 
-    pub(in crate::ui) fn overlay_layout(&self) -> Layout {
-        Layout::from_json(&crate::storage::get(layout::STORE).unwrap_or(Value::Null))
+    /// `LayoutStore`, read again only after the storage changed.
+    pub(in crate::ui) fn overlay_layout(&self) -> Rc<Layout> {
+        let generation = crate::storage::generation(layout::STORE);
+        if let Some((read_at, layout)) = &*self.overlay.layout_cache.borrow()
+            && *read_at == generation
+        {
+            return layout.clone();
+        }
+        let layout = Rc::new(crate::storage::read(layout::STORE, Layout::from_json));
+        *self.overlay.layout_cache.borrow_mut() = Some((generation, layout.clone()));
+        layout
     }
 
     pub(in crate::ui) fn save_overlay_layout(&mut self, layout: &Layout) {
@@ -675,17 +748,16 @@ impl Root {
 
     /// A `LayoutStore` action on the overlay's layout, stored when it changed something.
     pub(super) fn overlay_change_layout(&mut self, change: impl FnOnce(&mut Layout) -> bool) {
-        let mut layout = self.overlay_layout();
+        let mut layout = Layout::clone(&self.overlay_layout());
         if change(&mut layout) {
             self.save_overlay_layout(&layout);
         }
     }
 
     pub(in crate::ui) fn overlay_notification_disabled(&self, setting: &str) -> bool {
-        store::notification_disabled(
-            &crate::storage::get(store::SETTINGS_STORE).unwrap_or(Value::Null),
-            setting,
-        )
+        crate::storage::read(store::SETTINGS_STORE, |stored| {
+            store::notification_disabled(stored, setting)
+        })
     }
 
     pub(in crate::ui) fn set_overlay_notification_disabled(
@@ -760,6 +832,17 @@ pub(super) fn new_widget_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
+/// Widget ids for a test's layout reset, the same on every reset: the tests share the stored layout, and a reset with
+/// new ids changed the element ids of the widgets a test running alongside was clicking.
+#[cfg(all(test, feature = "capture"))]
+pub(super) fn test_widget_ids() -> impl FnMut() -> String {
+    let mut next = 0;
+    move || {
+        next += 1;
+        format!("test-widget-{next}")
+    }
+}
+
 // ----- the decision and the window -----
 
 impl Root {
@@ -779,6 +862,59 @@ impl Root {
             .find(|game| game.pid == Some(focused.pid))?
             .clone();
         Some((focused, game))
+    }
+
+    /// `u` (`qv`, `b4`) of module 243612: `(id, altId)` of the focused game, `id` from `RunningGameStore.getGameForPID`
+    /// and else the RPC activity's `application_id` (`LocalActivityStore.getActivityForPID`), which is also `altId`.
+    /// Nothing when neither a named running game with an id nor an RPC activity is there.
+    pub(super) fn overlay_focused_game_ids(&self) -> Option<(Option<String>, Option<String>)> {
+        let focused = self.overlay.focused?;
+        let game = self.overlay_focused_game().map(|(_, game)| game);
+        let alt_id = self
+            .detect
+            .local
+            .activity_for_pid(focused.pid as i64)
+            .and_then(|activity| activity["application_id"].as_str())
+            .map(str::to_owned);
+        let named = game
+            .as_ref()
+            .is_some_and(|game| game.id.is_some() && game.name.is_some());
+        if !named && alt_id.is_none() {
+            return None;
+        }
+        let id = game.and_then(|game| game.id).or_else(|| alt_id.clone());
+        Some((id, alt_id))
+    }
+
+    /// `907357` `tm`: `altId ?? id` for the focused game.
+    pub(super) fn overlay_focused_gaming_id(&self) -> Option<String> {
+        let (id, alt_id) = self.overlay_focused_game_ids()?;
+        alt_id.or(id)
+    }
+
+    /// `xl` of module 243612: `SelfPresenceStore.getApplicationActivity(id, true) ?? LocalActivityStore
+    /// .getApplicationActivity(id)`. The local list is not filtered by status or sharing, so the own card still shows
+    /// while invisible or with the game's activity sharing off.
+    pub(super) fn overlay_own_application_activity(&self, application_id: &str) -> Option<Value> {
+        if let Some(activity) = self
+            .overlay_own_activities()
+            .into_iter()
+            .find(|activity| activity["application_id"].as_str() == Some(application_id))
+        {
+            return Some(activity);
+        }
+        let local = self
+            .detect
+            .local
+            .activities(None, self.detect.store.activity());
+        dc_state::local_activity::LocalActivityStore::application_activity(&local, application_id)
+            .cloned()
+    }
+
+    /// `_` (`tg`, `JH`) of module 243612: the joinable activity of `application_id`, else any joinable one, from
+    /// `SelfPresenceStore.getActivities(true)` only (nothing while invisible).
+    pub(super) fn overlay_joinable_activity(&self, application_id: Option<&str>) -> Option<Value> {
+        nudge::joinable_activity(&self.overlay_own_activities(), application_id).cloned()
     }
 
     /// The running game shown on the Game Overlay page's Current Game row: the focused one, else the first running
@@ -876,6 +1012,9 @@ impl Root {
 
     /// Where the window is shown now and how, or none: `dc_overlay::decision::visible`.
     pub(super) fn overlay_target(&self) -> Option<(OverlayMethod, Rect)> {
+        if crate::plugins::passcode_lock::locked() {
+            return None;
+        }
         let (inputs, rect) = self.overlay_inputs();
         let method = decision::visible(&inputs)?;
         Some((method, rect?))
@@ -910,7 +1049,9 @@ impl Root {
             self.overlay.window = None;
             self.overlay.hwnd = None;
             self.overlay.capture_excluded = None;
-            self.overlay.shown = None;
+            if self.overlay.shown.take().is_some() {
+                self.kb_sync_hooks();
+            }
             self.overlay.video_keys.borrow_mut().clear();
             return None;
         }
@@ -968,7 +1109,7 @@ impl Root {
                                 }
                             }),
                         )
-                        .child(self.overlay_toast(CRASH_TOAST, &toast, cx))
+                        .child(self.overlay_toast(CRASH_TOAST, &toast, 1., false, false, cx))
                         .child(self.overlay_zone_probe()),
                 )
                 .when(show_trace, |root| {
@@ -1170,7 +1311,7 @@ impl Root {
             super::memory_release::set_overlay_window(None);
             self.overlay.hwnd = None;
             self.overlay.capture_excluded = None;
-            self.overlay.shown = None;
+            let was_shown = self.overlay.shown.take().is_some();
             self.overlay.through = None;
             self.overlay.video_keys.borrow_mut().clear();
             super::lottie_icon::release_overlay_wave(cx);
@@ -1179,6 +1320,9 @@ impl Root {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
             });
             tracing::info!("overlay switched off: its window is closed");
+            if was_shown {
+                self.kb_sync_hooks();
+            }
         }
     }
 
@@ -1189,7 +1333,7 @@ impl Root {
             return false;
         }
         let window_stream = self.own_started().is_some_and(|started| {
-            matches!(started.info.id, dc_media::screen::SourceId::Window(_))
+            matches!(started.screen_id(), Some(dc_media::screen::SourceId::Window(_)))
         });
         decision::capture_excluded(window_stream, self.streamer_content_protection())
     }
@@ -1277,6 +1421,7 @@ impl Root {
                 );
                 if first {
                     self.overlay_mounted(cx);
+                    self.kb_sync_hooks();
                 }
                 cx.notify();
             }
@@ -1305,6 +1450,7 @@ impl Root {
                         Self::overlay_window_op(cx, move || dc_overlay::platform::hide(hwnd));
                     }
                     tracing::info!("overlay hidden: {}", self.overlay_hidden_reason());
+                    self.kb_sync_hooks();
                     self.overlay_schedule_tick(cx);
                     cx.notify();
                 }
@@ -1318,7 +1464,7 @@ impl Root {
     /// The overlay came up over a game (module 427830 `tf`): the layout exists at version 4 (module 237984), the
     /// cursor follower starts, and a second later the welcome nudge (`overlayMounted`, `OVERLAY_MOUNTED`).
     fn overlay_mounted(&mut self, cx: &mut Context<Self>) {
-        let mut layout = self.overlay_layout();
+        let mut layout = Layout::clone(&self.overlay_layout());
         let before = layout.to_json();
         layout.ensure(&mut new_widget_id);
         if layout.to_json() != before {
@@ -1610,7 +1756,9 @@ impl Root {
         {
             let (logical_w, logical_h) = self.overlay.size;
             let point = (x / width * logical_w, y / height * logical_h);
-            let through = self.overlay_hit(point.0, point.1) == zones::Hit::Through;
+            // A cursor the game hides or pins can rest over a zone; the game's clicks there stay the game's.
+            let through = !dc_overlay::platform::cursor_free()
+                || self.overlay_hit(point.0, point.1) == zones::Hit::Through;
             if self.overlay.through != Some(through) {
                 self.overlay.through = Some(through);
                 dc_overlay::platform::set_click_through(hwnd, through);
@@ -1669,14 +1817,6 @@ impl Root {
     ) -> notify::Pose {
         let (tension, friction, mass) = notify::SPRING;
         let config = SpringConfig::new(tension, friction).mass(mass);
-        // Not measured yet: drawn at rest, unseen, until its height is known.
-        if rest.height == 0. && !self.overlay.springs.contains_key(&(id, 0)) {
-            self.overlay.animating = true;
-            return notify::Pose {
-                opacity: 0.,
-                ..rest
-            };
-        }
         notify::Pose {
             opacity: self.overlay_spring((id, 0), start.opacity, rest.opacity, config, now),
             scale: self.overlay_spring((id, 1), start.scale, rest.scale, config, now),
@@ -1690,6 +1830,61 @@ impl Root {
             ),
             height: self.overlay_spring((id, 4), start.height, rest.height, config, now),
         }
+    }
+
+    /// The target a toast spring is heading for, if it runs.
+    pub(super) fn overlay_spring_target(&self, key: (u64, u8)) -> Option<f32> {
+        self.overlay
+            .springs
+            .get(&key)
+            .map(|spring| spring.target() as f32)
+    }
+
+    /// A click on a toast (`handleMouseClick` of module 376113): its scale springs to 0.975 from where it is.
+    pub(super) fn overlay_toast_press_start(&mut self, id: u64, now: f64) {
+        // No press under reduced motion: its spring would only snap, and the same card would be drawn again every
+        // frame until the override went 300 ms later.
+        if super::motion::reduced() {
+            return;
+        }
+        let config = SpringConfig::new(300., 8.).mass(1.);
+        let mut spring = self
+            .overlay
+            .toast_press
+            .remove(&id)
+            .map_or_else(|| Spring::new(config, 1., now), |press| press.spring);
+        spring.retarget(TOAST_PRESSED, now);
+        self.overlay.toast_press.insert(
+            id,
+            ToastPress {
+                spring,
+                clear_at: None,
+            },
+        );
+        self.overlay.animating = true;
+    }
+
+    /// A toast's `scaleOverride` at `now`, while it has one: at its first rest the spring heads back to 1 and the
+    /// override goes 300 ms later, wherever the spring is then.
+    pub(super) fn overlay_toast_press_scale(&mut self, id: u64, now: f64) -> Option<f32> {
+        // A press from before motion was reduced goes at once.
+        if super::motion::reduced() {
+            self.overlay.toast_press.remove(&id);
+            return None;
+        }
+        let press = self.overlay.toast_press.get_mut(&id)?;
+        press.spring.step_to(now);
+        if press.clear_at.is_none() && press.spring.is_done() {
+            press.spring.retarget(1., now);
+            press.clear_at = Some(now + TOAST_PRESS_HOLD_MS);
+        }
+        if press.clear_at.is_some_and(|at| now >= at) {
+            self.overlay.toast_press.remove(&id);
+            return None;
+        }
+        let scale = press.spring.position() as f32;
+        self.overlay.animating = true;
+        Some(scale)
     }
 
     /// The joined pill of a row (`eI` and `eS` of module 502812).
@@ -1931,13 +2126,11 @@ impl Root {
         if nudges.is_empty() {
             return;
         }
-        let game = self.overlay_focused_game().map(|(_, game)| game);
-        let game_id = game.as_ref().and_then(|game| game.id.clone());
+        let game_id = self.overlay_focused_gaming_id();
         if let Some(id) = &game_id {
             self.overlay_fetch_application(id);
         }
-        let activities = self.overlay_own_activities();
-        let joinable = nudge::joinable_activity(&activities, game_id.as_deref()).cloned();
+        let joinable = self.overlay_joinable_activity(game_id.as_deref());
         let parts = nudge::welcome(&nudges, joinable.is_some());
         let gaming_id = game_id.clone();
         let toast = Toast {
@@ -2023,13 +2216,14 @@ impl Root {
             self.overlay_push_activity(toast, kind, sender.id, channel, None, cx);
             return true;
         }
-        let Some((_, game)) = self.overlay_focused_game() else {
+        let Some((id, alt_id)) = self.overlay_focused_game_ids() else {
             return false;
         };
-        let Some(game_id) = game.id.clone() else {
+        let Some(game_id) = id else {
             return false;
         };
         let party = message["activity"]["party_id"].as_str();
+        // JOIN_REQUEST and STREAM_REQUEST read the own activity from `SelfPresenceStore` (`b.A.getApplicationActivity`).
         let own = self.overlay_own_activities();
         let theirs = self
             .stores
@@ -2037,7 +2231,7 @@ impl Root {
             .get(sender.id, None)
             .map(|presence| presence.activities.to_vec())
             .unwrap_or_default();
-        let candidates = nudge::candidate_applications(&game_id, None, &[]);
+        let candidates = nudge::candidate_applications(&game_id, alt_id.as_deref(), &[]);
         let found = candidates.iter().find_map(|application| {
             let pool = if kind == nudge::JOIN { &theirs } else { &own };
             pool.iter()
@@ -2053,7 +2247,7 @@ impl Root {
         let game_name = activity["name"]
             .as_str()
             .map(str::to_owned)
-            .or(game.name.clone())
+            .or_else(|| self.overlay_focused_game().and_then(|(_, game)| game.name))
             .unwrap_or_default();
         let toast = match kind {
             nudge::JOIN => {
@@ -2229,6 +2423,10 @@ impl Root {
     /// minutes and is not in this account's voice channel raises "{username} started playing {gameName}", at most
     /// once per 30 minutes for each friend and game.
     pub(in crate::ui) fn overlay_now_playing(&mut self, cx: &mut Context<Self>) {
+        let now = chrono::Utc::now().timestamp_millis() as f64;
+        self.overlay
+            .now_playing_sent
+            .retain(|_, at| now - *at <= nudge::NOW_PLAYING_RESEND_MS);
         if self.overlay.shown.is_none() || self.overlay_notification_disabled(store::NOW_PLAYING) {
             return;
         }
@@ -2256,7 +2454,6 @@ impl Root {
             .into_iter()
             .filter_map(|game| game.id)
             .collect();
-        let now = chrono::Utc::now().timestamp_millis() as f64;
         let friends: Vec<Id> = self
             .stores
             .relationships
@@ -2384,34 +2581,33 @@ impl Root {
 
     /// `tm` of module 907357 (`container_DKsPd0`): unlocked, the own activity of the focused game (`xl(altId ?? id)`)
     /// as the profile's activity card with Invite Friends (`6Qgrev`) when it is joinable, then the friends playing it
-    /// without the header, at most 12. Without content inventory entries the widget needs the own activity.
+    /// without the header, at most 12. Nothing while locked or without the own activity.
     fn overlay_activity_content(&self, locked: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         if locked {
             return None;
         }
-        let gaming_id = self.overlay_focused_game().and_then(|(_, game)| game.id)?;
+        let gaming_id = self.overlay_focused_gaming_id()?;
         let me = self.stores.current_user.as_ref()?.id;
-        let own = self.overlay_own_activities();
-        let index = own
-            .iter()
-            .position(|activity| activity["application_id"].as_str() == Some(gaming_id.as_str()))?;
-        let joinable = nudge::joinable_activity(&own, Some(&gaming_id)).cloned();
-        // `activityCard_DKsPd0`: transparent, no padding, filling the row.
-        let card = self
-            .live_activity_cards_picked(
-                me,
-                super::live_activity::Surface::Popout,
-                onyx("--text-strong").into(),
-                onyx("--text-muted").into(),
-                Some(&[(index, false)]),
-                cx,
-            )
-            .into_iter()
-            .next();
+        // Without content inventory entries the widget needs the own activity (`0 === r.length && null == u`).
+        let own_activity = self.overlay_own_application_activity(&gaming_id)?;
+        let joinable = own_activity["application_id"]
+            .as_str()
+            .and_then(|id| self.overlay_joinable_activity(Some(id)));
+        // `activityCard_DKsPd0`: transparent, no padding, filling the row. `ty` hands the activity itself to the card,
+        // so a custom status or a filtered presence never shifts it onto another activity.
+        let card = self.live_activity_card_for(
+            me,
+            &own_activity,
+            super::live_activity::Surface::Popout,
+            onyx("--text-strong").into(),
+            onyx("--text-muted").into(),
+            cx,
+        );
         // `inviteFriendsButton_DKsPd0`: 12 px above, 68 px in; a small secondary button opening the invite popout.
         let invite = joinable.map(|activity| {
             div()
                 .id("overlay-activity-invite")
+                .debug_selector(|| "overlay-activity-invite".to_owned())
                 .mt(px(12.))
                 .ml(px(68.))
                 .h(px(32.))
@@ -2439,6 +2635,7 @@ impl Root {
         Some(
             div()
                 .id("overlay-activity-widget")
+                .debug_selector(|| "overlay-activity-widget".to_owned())
                 .flex_1()
                 .size_full()
                 .max_w(px(300.))
@@ -2449,7 +2646,12 @@ impl Root {
                 .border_color(onyx("--border-subtle"))
                 .flex()
                 .flex_col()
-                .children(card.map(|card| div().flex_1().child(card)))
+                .children(card.map(|card| {
+                    div()
+                        .debug_selector(|| "overlay-activity-card".to_owned())
+                        .flex_1()
+                        .child(card)
+                }))
                 .children(invite)
                 // `contentInventoryContainer_DKsPd0`: a line above, 12 px either side.
                 .children(list.map(|list| {
@@ -2489,11 +2691,11 @@ impl Root {
     /// managed (it only times out), with "Click here or {keybind} to reply". Off with Text Chat Notifications.
     pub(super) fn overlay_text_notice(
         &mut self,
-        channel: Id,
-        message: Option<Id>,
+        (channel, message): (Id, Option<Id>),
         author: &dc_state::User,
         title: String,
         body: String,
+        body_markdown: Option<ToastMarkdown>,
         cx: &mut Context<Self>,
     ) {
         if self.overlay.shown.is_none() || self.overlay_notification_disabled(store::TEXT_CHAT) {
@@ -2524,11 +2726,13 @@ impl Root {
             icon: Some(key),
             title: Some(title.into()),
             body: Some(body.into()),
+            body_markdown,
             hint: Some(hint),
             hint_locked_only: true,
             max_lines: Some(2),
             click: Some(ToastAction::Click),
             channel: Some(channel),
+            message,
             footer,
             ..Toast::default()
         };
@@ -2758,6 +2962,44 @@ impl Root {
     }
 
     /// A toast was clicked, confirmed, declined or dismissed.
+    /// A mouse click on a toast. While locked it only counts with a free cursor: the window can still take a click in
+    /// the moment before the cursor follow turns click-through back on, and a game that hides or pins the cursor
+    /// would otherwise unlock the overlay (or answer a call) with its own click.
+    pub(super) fn overlay_toast_click(&mut self, id: u64, action: ToastAction, cx: &mut Context<Self>) {
+        if self.overlay_toast_click_allowed() {
+            self.overlay_toast_action(id, action, cx);
+        }
+    }
+
+    /// A click on a toast's card (`b` of module 376113): its own click, if it has one, then the press spring every
+    /// card has.
+    pub(super) fn overlay_toast_card_click(
+        &mut self,
+        id: u64,
+        click: Option<ToastAction>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.overlay_toast_click_allowed() {
+            return;
+        }
+        if let Some(action) = click {
+            self.overlay_toast_action(id, action, cx);
+        }
+        let now = self.overlay_now();
+        self.overlay_toast_press_start(id, now);
+        cx.notify();
+    }
+
+    /// False for a click on a locked notification while the game holds the cursor.
+    fn overlay_toast_click_allowed(&self) -> bool {
+        #[cfg(all(windows, not(test)))]
+        if self.overlay.locked && !dc_overlay::platform::cursor_free() {
+            tracing::info!("overlay: a click on a locked notification while the game holds the cursor, ignored");
+            return false;
+        }
+        true
+    }
+
     pub(super) fn overlay_toast_action(
         &mut self,
         id: u64,
@@ -2806,15 +3048,33 @@ impl Root {
                     self.stop_ringing(channel, None);
                 }
             }
-            // A text toast: a locked overlay unlocks, an unlocked one opens the channel in the app.
+            // Module 847181 `MESSAGE_CREATE` `onNotificationClick`: always ack up to the message. With the overlay chat
+            // the message opens there (`D$`), a locked overlay unlocks, the composer takes the keyboard and the toast
+            // goes. Without it, locked (unless in Limited Interaction) unlocks into the inline reply, unlocked jumps
+            // to the message and brings the main window to the front (`tX.Ay.focus`).
             (ToastAction::Click, ToastKind::Text) => {
-                if self.overlay.locked {
+                if let (Some(channel), Some(message)) = (toast.channel, toast.message) {
+                    self.ack_channel(channel, message);
+                }
+                let limited = self.overlay_current_method()
+                    == Some(OverlayMethod::OutOfProcessLimitedInteraction);
+                if self.overlay_chat_config().has_chat {
+                    if let Some(channel) = toast.channel {
+                        self.overlay_chat_select_at(channel, toast.message, cx);
+                        self.overlay.chat_focus = Some(channel);
+                    }
+                    if self.overlay.locked {
+                        self.overlay_toggle_lock(cx);
+                    }
+                    dismiss(self);
+                } else if self.overlay.locked && !limited {
                     self.overlay_toggle_lock(cx);
                 } else if let Some(channel) = toast.channel {
-                    self.open_notification_channel(channel, cx);
+                    self.open_notification_message(channel, toast.message, cx);
+                    self.overlay_focus_main_window(cx);
                 }
             }
-            (action, _) => self.overlay_payload_action(&toast.payload, action, cx, dismiss),
+            (action, _) => self.overlay_payload_action(id, &toast.payload, action, cx, dismiss),
         }
         self.overlay_schedule_tick(cx);
         cx.notify();
@@ -2823,6 +3083,7 @@ impl Root {
     /// The buttons and click of the welcome nudge, the activity toasts and the Now Playing pill (module 348639).
     fn overlay_payload_action(
         &mut self,
+        id: u64,
         payload: &Payload,
         action: ToastAction,
         cx: &mut Context<Self>,
@@ -2863,16 +3124,48 @@ impl Root {
                 self.ack_channel(channel, message);
                 dismiss(self);
             }
-            Intent::OpenDm(user) => {
-                self.open_dm_with(user, cx);
-                if self.overlay.locked {
-                    self.overlay_toggle_lock(cx);
-                }
-                dismiss(self);
-            }
+            // Module 847181 `onNotificationClick` with `hasChat`: `await D$` (DM_USER) first, then unlock and dismiss.
+            Intent::OpenDm(user) => self.open_dm_in_overlay_chat(user, id, cx),
             Intent::Unlock => self.overlay_toggle_lock(cx),
             Intent::Nothing => {}
         }
+    }
+
+    /// The rest of a Now Playing click once `D$` has opened the DM in the Chat widget, or found none to open (module
+    /// 847181): a locked overlay unlocks and the notification goes.
+    pub(in crate::ui) fn overlay_dm_click_done(&mut self, notice: u64, cx: &mut Context<Self>) {
+        if self.overlay.locked {
+            self.overlay_toggle_lock(cx);
+        }
+        let now = self.overlay_now();
+        self.overlay
+            .notices
+            .update_status(notice, notify::Status::Dismissed, now);
+        self.overlay_schedule_tick(cx);
+        cx.notify();
+    }
+
+    /// Brings the main application window to the front over the game (module 253400 `window.focus`), keeping the
+    /// overlay's foreground permission while unlocked so Windows grants `SetForegroundWindow`.
+    pub(super) fn overlay_focus_main_window(&self, cx: &mut Context<Self>) {
+        let main_id = super::memory_release::main_window_id();
+        let Some(handle) = cx
+            .windows()
+            .into_iter()
+            .find(|window| window.window_id().as_u64() == main_id)
+        else {
+            return;
+        };
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, _| {
+                // A capture run's windows sit on the hidden desktop: activate them there instead of raising them.
+                if crate::storage::is_capture_run() {
+                    window.activate_window();
+                } else {
+                    crate::notifications::restore_window(window);
+                }
+            });
+        });
     }
 
     /// `ts` of module 907357 without a joinable activity: the DM with the friend opens and "Want to play {gameName}?"
@@ -3080,7 +3373,7 @@ pub(super) enum Intent {
         channel: Id,
         message: Id,
     },
-    /// The DM with the friend opens; a locked overlay unlocks.
+    /// The DM with the friend opens in the overlay's Chat widget; a locked overlay unlocks.
     OpenDm(Id),
     Unlock,
     Nothing,
@@ -3840,6 +4133,11 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // An invite button not drawn in the last frame is gone, and its state with it.
+        let invite_rows = std::mem::take(self.overlay.invite_rows.get_mut());
+        self.overlay
+            .activity_invite_sent
+            .retain(|user, _| invite_rows.contains(user));
         // The game's client area the window was placed over is the overlay's size (`windowSize`), whatever the
         // window reported last.
         let scale = self.overlay.scale.max(0.1);
@@ -3852,6 +4150,11 @@ impl Root {
         self.overlay.zone_bounds.borrow_mut().clear();
         self.overlay.video_keys.borrow_mut().clear();
         self.overlay_sync_reply(window, cx);
+        if let Some(channel) = self.overlay.chat_focus.take()
+            && self.channel == Some(channel)
+        {
+            self.focus_composer(window, cx);
+        }
         // Selecting a conversation can release held messages between frames,
         // even when there was no running timer in the focused stack.
         if self.overlay.tick_at.is_none() && !self.overlay.notices.is_empty() {
@@ -3938,14 +4241,13 @@ impl Root {
                     self.overlay_go_live_content(&widget, locked, show_empty, (width, height), cx)
                         .unwrap_or_else(|| div().into_any_element()),
                 ),
-                // Module 907357 (`OverlayActivityWidget` `Ay`): hidden while locked or when empty.
-                layout::ACTIVITY => {
-                    let Some(content) = self.overlay_activity_content(locked, cx) else {
-                        gated_out += 1;
-                        continue;
-                    };
-                    (dc_intl::tr("Activity"), content)
-                }
+                // Module 192692 `eP`: ACTIVITY has no containerRenderGate; unlocked with nothing to draw, the empty
+                // 320x100 dashed frame still shows (hidden while locked by `widget.pinned == false`).
+                layout::ACTIVITY => (
+                    dc_intl::tr("Activity"),
+                    self.overlay_activity_content(locked, cx)
+                        .unwrap_or_else(|| div().into_any_element()),
+                ),
                 _ => continue,
             };
             widgets.push(self.overlay_widget_frame(&widget, title, content, &frame, cx));
@@ -4469,6 +4771,7 @@ impl Root {
                             hint: Some(self.overlay_keybind_hint("ykjOAJ")),
                             hint_locked_only: true,
                             channel: Some(channel),
+                            message: Some(1),
                             footer: Some(Footer::Reply {
                                 channel,
                                 message: 1,

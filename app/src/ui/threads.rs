@@ -1533,7 +1533,7 @@ impl Root {
                         .items_center()
                         .line_height(px(20.))
                         .font_weight(FontWeight(500.))
-                        .text_color(color("--white"))
+                        .text_color(color("--control-primary-text-default"))
                         .on_click(cx.listener(|this, _, window, cx| this.open_new_thread(window, cx)))
                         .child(dc_intl::tr("Create Thread"))
                 }))
@@ -1668,7 +1668,7 @@ impl Root {
                             .text_size(px(14.))
                             .line_height(px(18.))
                             .font_weight(FontWeight(500.))
-                            .text_color(color("--white"))
+                            .text_color(color("--control-primary-text-default"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.open_new_thread(window, cx)),
                             )
@@ -1809,7 +1809,7 @@ impl Root {
                             .text_size(px(16.))
                             .line_height(px(20.))
                             .font_weight(FontWeight(500.))
-                            .text_color(color("--white"))
+                            .text_color(color("--control-primary-text-default"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.thread_modal = false;
                                 cx.notify();

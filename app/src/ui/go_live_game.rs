@@ -546,7 +546,7 @@ impl Root {
             #[cfg(target_os = "linux")]
             _pick: None,
             name: game.name.clone(),
-            info: source,
+            source: super::voice_video::StartedSource::from_screen(&source),
             quality: (resolution_used, fps_used),
             icon: picture,
         };

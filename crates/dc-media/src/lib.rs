@@ -30,6 +30,8 @@ mod band_pool;
 mod bench;
 mod convert;
 mod encode;
+#[cfg(target_os = "linux")]
+mod gst_state;
 #[cfg(windows)]
 mod mfrt;
 mod picture;
@@ -105,6 +107,9 @@ pub enum Error {
         "Windows blocked screen capture. Check screen capture access in Windows privacy settings."
     )]
     WindowsCaptureDenied,
+    /// The capture device was disconnected while streaming.
+    #[error("{0}")]
+    DeviceDisconnected(String),
     /// The device or source is gone, busy, or blocked by the system.
     #[error("{0}")]
     Unavailable(String),
@@ -122,6 +127,10 @@ impl From<&'static str> for Error {
 }
 
 impl Error {
+    pub fn device_disconnected(message: impl Into<String>) -> Self {
+        Self::DeviceDisconnected(message.into())
+    }
+
     pub(crate) fn unavailable(message: impl Into<String>) -> Self {
         Self::Unavailable(message.into())
     }

@@ -297,7 +297,7 @@ impl Root {
                 .flex_none()
                 .h(px(32.))
                 .px(px(12.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .flex()
                 .items_center()
@@ -546,7 +546,7 @@ impl Root {
             .parity("shop-sl-promo")
             .relative()
             .w(px(section))
-            .rounded(px(16.))
+            .rounded(px(crate::ui::theme_radius(16.)))
             .border(px(border))
             .border_color(dark("--border-normal"))
             .bg(dark("--background-base-lowest"))
@@ -996,7 +996,7 @@ impl Root {
                 .flex_col()
                 .when(with_background, |shelf| {
                     shelf
-                        .rounded(px(16.))
+                        .rounded(px(crate::ui::theme_radius(16.)))
                         .overflow_hidden()
                         .bg(color("--background-base-lowest"))
                         .p(px(24.))
@@ -1118,8 +1118,9 @@ impl Root {
                 .when(at_left, |arrow| arrow.left(px(inset + 8.)))
                 .when(!at_left, |arrow| arrow.right(px(inset + 8.)))
                 .size(px(40.))
-                .rounded(px(8.))
-                .bg(gpui::rgba(0x0000008f))
+                .rounded(px(crate::ui::theme_radius(8.)))
+                // `overlay-secondary_F7qvhY`.
+                .bg(color("--control-overlay-secondary-background-default"))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1127,6 +1128,9 @@ impl Root {
                 .when(enabled, |arrow| {
                     arrow
                         .cursor_pointer()
+                        .hover(|style| {
+                            style.bg(color("--control-overlay-secondary-background-hover"))
+                        })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let scroll = -f32::from(handle.offset().x);
                             let max = f32::from(handle.max_offset().x);
@@ -1266,7 +1270,7 @@ impl Root {
                     .relative()
                     .w(px(width))
                     .h(px(TILE))
-                    .rounded(px(16.))
+                    .rounded(px(crate::ui::theme_radius(16.)))
                     .overflow_hidden()
                     .cursor_pointer()
                     .hover(|tile| {
@@ -1343,7 +1347,7 @@ impl Root {
             .relative()
             .w(px(section))
             .h(px(141.))
-            .rounded(px(16.))
+            .rounded(px(crate::ui::theme_radius(16.)))
             .overflow_hidden()
             .bg(color("--background-base-lowest"))
             .children(art)
@@ -1602,7 +1606,7 @@ impl Root {
                             .id("shop-end-of-feed")
                             .w_full()
                             .h(px(40.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--background-brand"))
                             .flex()
                             .items_center()
@@ -1650,7 +1654,7 @@ impl Root {
                         .id(SharedString::from(format!("{id}-{name}")))
                         .h(px(36.))
                         .px(px(8.))
-                        .rounded(px(2.))
+                        .rounded(px(crate::ui::theme_radius(2.)))
                         .flex()
                         .items_center()
                         .cursor_pointer()
@@ -1673,7 +1677,7 @@ impl Root {
                     .w(px(width))
                     .occlude()
                     .p(px(8.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--background-surface-high"))
                     .border(px(1.))
                     .border_color(color("--border-subtle"))
@@ -1700,7 +1704,7 @@ impl Root {
             .flex_none()
             .w(px(width))
             .h(px(40.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border(px(1.))
             .border_color(color("--input-border-default"))
             .bg(color("--input-background-default"))
@@ -1778,17 +1782,18 @@ pub(super) fn content_width_for(
     }
 }
 
-/// The `overlay-primary` button: white with black text, 40 tall (explicit colors so System24's dark `--white`
-/// remap never renders black text on a dark button).
+/// The `overlay-primary` button (`overlay-primary_F7qvhY`): 40 tall, white with black text (explicit colors so
+/// System24's dark `--white` remap never renders black text on a dark button).
 fn overlay_button(id: impl Into<gpui::ElementId>, label: &str) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .flex_none()
         .h(px(40.))
         .px(px(16.))
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .bg(gpui::rgba(0xffffffff))
         .hover(|button| button.bg(gpui::rgba(0xe3e5e8ff)))
+        .active(|button| button.bg(gpui::rgba(0xd0d3d8ff)))
         .flex()
         .items_center()
         .justify_center()
@@ -1807,7 +1812,7 @@ fn secondary_button(id: impl Into<gpui::ElementId>, label: &str) -> gpui::Statef
         .flex_none()
         .h(px(40.))
         .px(px(16.))
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .bg(color("--background-mod-subtle"))
         .flex()
         .items_center()
@@ -1821,7 +1826,7 @@ pub(super) fn pill(label: &str) -> AnyElement {
     div()
         .h(px(16.))
         .px(px(4.))
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .bg(gpui::rgba(0xffffffff))
         .flex()
         .items_center()
@@ -1861,7 +1866,7 @@ pub(super) fn skeleton_card(index: usize, width: Option<f32>, window: &mut Windo
         div()
             .w(gpui::relative(share))
             .h(px(24.))
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .bg(color("--icon-muted"))
             .opacity(0.1)
     };
@@ -1871,7 +1876,7 @@ pub(super) fn skeleton_card(index: usize, width: Option<f32>, window: &mut Windo
         .when_some(width, |card, width| card.w(px(width)))
         .when(width.is_none(), |card| card.w_full())
         .h(px(CARD))
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .border(px(2.))
         .border_color(color("--border-muted"))
         .bg(pulse(index, window))
@@ -1890,7 +1895,7 @@ fn skeleton_tile(width: f32, index: usize, window: &mut Window) -> AnyElement {
     div()
         .w(px(width))
         .h(px(TILE))
-        .rounded(px(16.))
+        .rounded(px(crate::ui::theme_radius(16.)))
         .border(px(2.))
         .border_color(color("--border-muted"))
         .bg(pulse(index, window))
@@ -1901,7 +1906,7 @@ fn skeleton_tile(width: f32, index: usize, window: &mut Window) -> AnyElement {
             div()
                 .w(gpui::relative(0.5))
                 .h(px(48.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .bg(color("--icon-muted"))
                 .opacity(0.1),
         )

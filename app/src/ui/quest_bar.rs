@@ -2018,7 +2018,7 @@ impl Root {
                                     .justify_center()
                                     .text_size(px(13.))
                                     .font_weight(FontWeight(600.))
-                                    .text_color(color("--white"))
+                                    .text_color(color("--control-primary-text-default"))
                                     .child(watch_label)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.quest_bar_bounty = None;
@@ -2117,7 +2117,7 @@ impl Root {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(icon("bot_game_controller", 22., "--white")),
+                            .child(icon("bot_game_controller", 22., "--control-primary-text-default")),
                     )
                     .child(
                         div()
@@ -2221,7 +2221,7 @@ impl Root {
                             .justify_center()
                             .text_size(px(13.))
                             .font_weight(FontWeight(600.))
-                            .text_color(color("--white"))
+                            .text_color(color("--control-primary-text-default"))
                             .child(primary_label)
                             .when(!card.enrolling, |btn| {
                                 btn.on_click(cx.listener(move |this, _, _, cx| {

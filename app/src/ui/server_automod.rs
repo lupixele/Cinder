@@ -2560,7 +2560,7 @@ impl Root {
                     .text_size(px(14.))
                     .line_height(px(18.))
                     .font_weight(FontWeight(500.))
-                    .text_color(gpui::white())
+                    .text_color(color("--control-primary-text-default"))
                     .child(if kind == KEYWORD { "Create" } else { "Set Up" })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();

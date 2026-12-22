@@ -567,6 +567,27 @@ impl Root {
         }
     }
 
+    /// RecentMentionsStore (module 849171 `H`) on `CHANNEL_DELETE` and `THREAD_DELETE`: the mentions in the channel
+    /// leave the list.
+    pub(super) fn mentions_of_deleted_channels(
+        &mut self,
+        deleted: &[dc_state::DeletedChannel],
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(Value::Array(list)) = self.fetched.get_mut(MENTIONS_KEY) {
+            let before = list.len();
+            list.retain(|message| {
+                let channel = message["channel_id"]
+                    .as_str()
+                    .and_then(|id| id.parse::<Id>().ok());
+                !deleted.iter().any(|gone| Some(gone.id) == channel)
+            });
+            if list.len() != before {
+                cx.notify();
+            }
+        }
+    }
+
     /// `deleteRecentMention` (module 378939): `DELETE /users/@me/mentions/{id}` and `RECENT_MENTION_DELETE`, which
     /// drops the message from the list at once.
     pub(super) fn delete_recent_mention(&mut self, message: Id, cx: &mut Context<Self>) {
@@ -1870,7 +1891,7 @@ impl Root {
                                 .text_size(px(14.))
                                 .line_height(px(18.))
                                 .font_weight(FontWeight(500.))
-                                .text_color(color("--white"))
+                                .text_color(color("--control-primary-text-default"))
                                 .on_click(cx.listener(|_, _, _, cx| {
                                     crate::storage::set(TUTORIAL_SEEN, serde_json::json!(true));
                                     cx.notify();

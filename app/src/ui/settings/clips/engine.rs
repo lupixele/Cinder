@@ -386,6 +386,7 @@ impl Root {
     }
 
     fn clips_mic_situation(&self) -> ClipMicSituation {
+        #[cfg(windows)]
         let own_stream = self.own_stream_active() && dc_clips::recorder().is_stream_attached();
         #[cfg(windows)]
         let game_capture_running = !own_stream
@@ -769,11 +770,11 @@ impl Root {
     pub(in crate::ui) fn clips_stream_starting(
         &mut self,
         source_name: &str,
-        source_id: dc_media::screen::SourceId,
+        source_id: Option<dc_media::screen::SourceId>,
     ) {
         self.clips_sync_engine();
         let application_id = match source_id {
-            dc_media::screen::SourceId::Window(hwnd) => {
+            Some(dc_media::screen::SourceId::Window(hwnd)) => {
                 #[cfg(windows)]
                 {
                     self.clips
@@ -815,7 +816,7 @@ impl Root {
                         .and_then(|game| game.id.clone())
                 }
             }
-            dc_media::screen::SourceId::Display(_) => None,
+            Some(dc_media::screen::SourceId::Display(_)) | None => None,
         };
         dc_clips::recorder().announce_source(SourceInfo {
             name: source_name.to_owned(),
@@ -922,7 +923,10 @@ impl Root {
 
     /// The keybind went down (`[H.hCu.SAVE_CLIP]`): ignored unless `T()` is true, then the manual signal and the save.
     pub(in crate::ui) fn clips_save_key(&mut self, cx: &mut Context<Self>) {
-        if self.clips.recording || !self.clips_enabled() {
+        if self.clips.recording
+            || !self.clips_enabled()
+            || crate::plugins::passcode_lock::locked()
+        {
             return;
         }
         self.clips_save(cx);

@@ -105,6 +105,16 @@ impl Root {
         cx.notify();
     }
 
+    /// The player's view goes out of sight until the box is drawn again.
+    pub(super) fn provider_player_hide(&mut self) {
+        if let Some(player) = self.provider_player.as_mut()
+            && let Some(web) = player.web.as_ref()
+        {
+            web.set_visible(false);
+            player.visible = false;
+        }
+    }
+
     pub(super) fn provider_playing(&self, key: &str) -> bool {
         self.provider_player
             .as_ref()

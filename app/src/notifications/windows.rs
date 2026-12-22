@@ -125,6 +125,14 @@ pub(super) fn run(
                         }
                     }
                 }
+                Command::ClearAll => {
+                    let Some(notifier) = &notifier else {
+                        continue;
+                    };
+                    for toast in shown.drain().flat_map(|(_, queue)| queue) {
+                        let _ = notifier.Hide(&toast);
+                    }
+                }
             }
         }
     }

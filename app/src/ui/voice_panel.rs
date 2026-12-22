@@ -1330,7 +1330,7 @@ impl Root {
             });
         let switch: AnyElement = match self.voice_profile_label().filter(|_| locked) {
             Some(profile) => {
-                let input_profile_id = if profile == "Studio" {
+                let input_profile_id = if profile == super::settings::Profile::Studio.label() {
                     "STUDIO"
                 } else {
                     "VOICE_ISOLATION"

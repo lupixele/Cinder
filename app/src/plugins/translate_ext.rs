@@ -23,6 +23,151 @@ impl TranslateService {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum TranslateProvider {
+    Google,
+    DeeplFree,
+    DeeplPro,
+    Kagi,
+    Toki,
+    Dictionary,
+}
+
+impl TranslateProvider {
+    pub(crate) fn from_service(service: TranslateService) -> Self {
+        match service {
+            TranslateService::Google => Self::Google,
+            TranslateService::DeeplFree => Self::DeeplFree,
+            TranslateService::DeeplPro => Self::DeeplPro,
+            TranslateService::Kagi => Self::Kagi,
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Google => "google",
+            Self::DeeplFree => "deepl",
+            Self::DeeplPro => "deepl-pro",
+            Self::Kagi => "kagi",
+            Self::Toki => "toki",
+            Self::Dictionary => "dictionary",
+        }
+    }
+
+    pub(crate) fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "google" => Some(Self::Google),
+            "deepl" => Some(Self::DeeplFree),
+            "deepl-pro" => Some(Self::DeeplPro),
+            "kagi" => Some(Self::Kagi),
+            "toki" => Some(Self::Toki),
+            "dictionary" => Some(Self::Dictionary),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) const MIN_RETRY_AFTER_SECS: u64 = 1;
+pub(crate) const DEFAULT_RETRY_AFTER_SECS: u64 = 60;
+pub(crate) const MAX_RETRY_AFTER_SECS: u64 = 300;
+
+pub(crate) fn clamp_retry_after_secs(secs: u64) -> u64 {
+    secs.clamp(MIN_RETRY_AFTER_SECS, MAX_RETRY_AFTER_SECS)
+}
+
+/// Parses an HTTP `Retry-After` header (delta-seconds or HTTP-date) bounded to `[1s, 300s]`,
+/// falling back to `DEFAULT_RETRY_AFTER_SECS` when absent or unparseable.
+pub(crate) fn parse_retry_after_secs(raw: Option<&str>, now_utc_ms: i64) -> u64 {
+    let Some(trimmed) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return DEFAULT_RETRY_AFTER_SECS;
+    };
+    if let Ok(seconds) = trimmed.parse::<f64>()
+        && seconds.is_finite()
+    {
+        if seconds <= 0.0 {
+            return MIN_RETRY_AFTER_SECS;
+        }
+        let capped = seconds.ceil().min(MAX_RETRY_AFTER_SECS as f64) as u64;
+        return clamp_retry_after_secs(capped);
+    }
+    if let Ok(target) = chrono::DateTime::parse_from_rfc2822(trimmed) {
+        let delta_ms = target.timestamp_millis().saturating_sub(now_utc_ms);
+        if delta_ms <= 0 {
+            return MIN_RETRY_AFTER_SECS;
+        }
+        let secs = ((delta_ms as u64).saturating_add(999)) / 1000;
+        return clamp_retry_after_secs(secs);
+    }
+    DEFAULT_RETRY_AFTER_SECS
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TranslateFailureKind {
+    RateLimited,
+    CredentialsConfig,
+    AuthRejected,
+    Network,
+    InvalidReply,
+    ServerError,
+    BadRequest,
+    Unknown,
+}
+
+pub(crate) fn classify_failure(body: &Value) -> TranslateFailureKind {
+    let reason = body["reason"].as_str();
+    let status = body["status"].as_u64().unwrap_or(0);
+    if matches!(reason, Some("rate_limited" | "quota_exceeded")) || status == 429 {
+        return TranslateFailureKind::RateLimited;
+    }
+    if matches!(reason, Some("missing_credentials" | "invalid_credentials")) {
+        return TranslateFailureKind::CredentialsConfig;
+    }
+    if reason == Some("auth") || status == 401 || status == 403 {
+        return TranslateFailureKind::AuthRejected;
+    }
+    if reason == Some("network") {
+        return TranslateFailureKind::Network;
+    }
+    if matches!(reason, Some("invalid_response" | "empty_translation"))
+        || body["ok"].as_bool() == Some(true)
+    {
+        return TranslateFailureKind::InvalidReply;
+    }
+    if status >= 500 {
+        return TranslateFailureKind::ServerError;
+    }
+    if (400..500).contains(&status) {
+        return TranslateFailureKind::BadRequest;
+    }
+    TranslateFailureKind::Unknown
+}
+
+/// Maps a translation failure payload to a localized catalog message (`dc_intl`).
+pub(crate) fn failure_toast_text(body: &Value) -> &'static str {
+    match classify_failure(body) {
+        TranslateFailureKind::RateLimited => dc_intl::t("Whhv4w"),
+        TranslateFailureKind::CredentialsConfig => dc_intl::t("pzCe7h"),
+        TranslateFailureKind::AuthRejected => dc_intl::t("hsLIsW"),
+        TranslateFailureKind::Network => dc_intl::t("fb3n+4"),
+        TranslateFailureKind::InvalidReply => dc_intl::t("dpFK4M"),
+        TranslateFailureKind::ServerError => dc_intl::t("Bm7DFg"),
+        TranslateFailureKind::BadRequest => dc_intl::t("D7ofAd"),
+        TranslateFailureKind::Unknown => dc_intl::t("fEptJP"),
+    }
+}
+
+pub(crate) fn retry_after_from_body(body: &Value) -> Option<u64> {
+    if classify_failure(body) != TranslateFailureKind::RateLimited {
+        return None;
+    }
+    Some(
+        body["retry_after_secs"]
+            .as_u64()
+            .map(clamp_retry_after_secs)
+            .unwrap_or(DEFAULT_RETRY_AFTER_SECS),
+    )
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ShowOriginalMode {
     NoOrig,
@@ -80,146 +225,64 @@ pub(crate) fn parse_csv_set(raw: &str) -> HashSet<String> {
         .collect()
 }
 
-/// Resolves either a language code (`"es"`, `"zh-CN"`, `"auto"`) or a human-readable
-/// English language name (`"Spanish"`, `"Japanese"`, `"Automatic"`) to a canonical code.
-pub(crate) fn resolve_lang_code(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    for (code, name) in LANGUAGES {
-        if code.eq_ignore_ascii_case(trimmed) || name.eq_ignore_ascii_case(trimmed) {
-            return (*code).to_owned();
-        }
-    }
-    match lower.as_str() {
-        "automatic" | "detect" | "auto detect" | "auto-detect" => return "auto".to_owned(),
-        "chinese" | "simplified chinese" | "mandarin" => return "zh-CN".to_owned(),
-        "traditional chinese" => return "zh-TW".to_owned(),
-        _ => {}
-    }
-    for (code, name) in LANGUAGES {
-        if let Some(base) = name.split('(').next().map(str::trim)
-            && !base.is_empty()
-            && base.eq_ignore_ascii_case(trimmed)
-        {
-            return (*code).to_owned();
-        }
-    }
-    trimmed.to_owned()
-}
-
-fn encode_lang_pair(source: &str, target: &str) -> (String, String) {
-    let src_resolved = resolve_lang_code(source);
-    let tgt_resolved = resolve_lang_code(target);
-    let sl = if src_resolved.is_empty() {
+/// Google's address for the Translate plugins. The older `translate_a/single?client=gtx` answers HTTP 429 to every
+/// request.
+pub(crate) fn google_translate_url(source: &str, target: &str, text: &str) -> String {
+    let sl = if source.trim().is_empty() {
         "auto"
     } else {
-        src_resolved.as_str()
+        source.trim()
     };
-    let tl = if tgt_resolved.is_empty() {
+    let tl = if target.trim().is_empty() {
         "en"
     } else {
-        tgt_resolved.as_str()
+        target.trim()
     };
-    (
+    format!(
+        "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl={}&tl={}&q={}",
         crate::plugins::encode_query_component(sl),
         crate::plugins::encode_query_component(tl),
-    )
-}
-
-/// Official Vencord Google Translate endpoint (`translate-pa.googleapis.com/v1/translate`).
-/// Uses the same public browser client key as `Vendicated/Vencord/src/plugins/translate/utils.ts`.
-pub(crate) fn google_pa_url(source: &str, target: &str, text: &str) -> String {
-    let (sl, tl) = encode_lang_pair(source, target);
-    format!(
-        "https://translate-pa.googleapis.com/v1/translate?params.client=gtx&dataTypes=TRANSLATION&key=AIzaSyDLEeFI5OtFBwYBIoK_jj5m32rZK5CkCXA&query.sourceLanguage={sl}&query.targetLanguage={tl}&query.text={}",
         crate::plugins::encode_query_component(text)
     )
 }
 
-pub(crate) fn parse_google_pa_answer(body: &Value) -> Option<(String, String, f64)> {
-    let translated = body["translation"].as_str()?;
-    if translated.is_empty() {
-        return None;
-    }
-    let src = body["sourceLanguage"]
-        .as_str()
-        .or_else(|| body["detectedLanguages"]["srclangs"][0].as_str())
-        .unwrap_or("en")
-        .to_owned();
-    let confidence = body["detectedLanguages"]["srclangsConfidences"][0]
-        .as_f64()
-        .unwrap_or(1.0);
-    Some((src, translated.to_owned(), confidence))
+pub(crate) fn google_gtx_has_translation_shape(body: &Value) -> bool {
+    body[0].is_array() || body[0].is_string() || body["sentences"].is_array()
 }
 
-pub(crate) fn google_translate_url(source: &str, target: &str, text: &str) -> String {
-    let (sl, tl) = encode_lang_pair(source, target);
-    format!(
-        "https://translate.googleapis.com/translate_a/single?client=gtx&sl={sl}&tl={tl}&dt=t&q={}",
-        crate::plugins::encode_query_component(text)
-    )
-}
-
-/// Alternate Google Translate endpoint (`dict-chrome-ex`), used when `translate.googleapis.com` rate-limits (`429`).
-pub(crate) fn google_chrome_ex_url(source: &str, target: &str, text: &str) -> String {
-    let (sl, tl) = encode_lang_pair(source, target);
-    format!(
-        "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl={sl}&tl={tl}&q={}",
-        crate::plugins::encode_query_component(text)
-    )
-}
-
-pub(crate) fn parse_google_chrome_ex_answer(
-    body: &Value,
-    fallback_source: &str,
-) -> Option<(String, String)> {
-    let items = body.as_array()?;
-    let mut out = String::new();
-    let mut detected: Option<String> = None;
-    for item in items {
-        if let Some(pair) = item.as_array() {
-            if let Some(text) = pair.first().and_then(Value::as_str) {
-                out.push_str(text);
-            }
-            if detected.is_none()
-                && let Some(src) = pair.get(1).and_then(Value::as_str)
-                && !src.is_empty()
-            {
-                detected = Some(src.to_owned());
-            }
-        } else if let Some(text) = item.as_str() {
-            out.push_str(text);
-        }
-    }
-    if out.is_empty() {
-        return None;
-    }
-    let fallback = if fallback_source.trim().is_empty() || fallback_source.eq_ignore_ascii_case("auto") {
-        "en"
-    } else {
-        fallback_source.trim()
-    };
-    Some((detected.unwrap_or_else(|| fallback.to_owned()), out))
-}
-
+/// The language Google found, the translation and its confidence. `translate_a/t` answers `[["text", "fr"]]`, or
+/// `["text"]` when the request named the source language; the language is empty then.
 pub(crate) fn parse_google_gtx_answer(body: &Value) -> Option<(String, String, f64)> {
-    let translated: String = body[0]
-        .as_array()?
+    let short = body[0]
+        .as_str()
+        .map(|text| (text, ""))
+        .or_else(|| Some((body[0][0].as_str()?, body[0][1].as_str().unwrap_or("en"))));
+    if let Some((text, src)) = short {
+        return (!text.trim().is_empty()).then(|| (src.to_owned(), text.to_owned(), 1.0));
+    }
+    if let Some(parts) = body[0].as_array() {
+        let translated: String = parts.iter().filter_map(|part| part[0].as_str()).collect();
+        if translated.trim().is_empty() {
+            return None;
+        }
+        let src = body[2]
+            .as_str()
+            .or_else(|| body[8][0][0].as_str())
+            .unwrap_or("en")
+            .to_owned();
+        let confidence = body[6].as_f64().unwrap_or(1.0);
+        return Some((src, translated, confidence));
+    }
+    let sentences = body["sentences"].as_array()?;
+    let translated: String = sentences
         .iter()
-        .filter_map(|part| part[0].as_str())
+        .filter_map(|sentence| sentence["trans"].as_str())
         .collect();
-    if translated.is_empty() {
+    if translated.trim().is_empty() {
         return None;
     }
-    let src = body[2]
-        .as_str()
-        .or_else(|| body[8][0][0].as_str())
-        .unwrap_or("en")
-        .to_owned();
-    let confidence = body[6].as_f64().unwrap_or(1.0);
+    let src = body["src"].as_str().unwrap_or("en").to_owned();
+    let confidence = body["confidence"].as_f64().unwrap_or(1.0);
     Some((src, translated, confidence))
 }
 
@@ -234,13 +297,12 @@ pub(crate) fn deepl_request(
     } else {
         "https://api-free.deepl.com/v2/translate"
     };
-    let tgt = resolve_lang_code(target);
-    let tgt = if tgt.is_empty() { "EN".to_owned() } else { tgt.to_ascii_uppercase() };
     let mut obj = serde_json::Map::new();
     obj.insert("text".into(), json!([text]));
-    obj.insert("target_lang".into(), json!(tgt));
-    let src_resolved = resolve_lang_code(source);
-    let src_clean = src_resolved.split('-').next().unwrap_or("").trim();
+    let tgt_clean = target.trim();
+    let tgt_clean = if tgt_clean.is_empty() { "en" } else { tgt_clean };
+    obj.insert("target_lang".into(), json!(tgt_clean.to_ascii_uppercase()));
+    let src_clean = source.split('-').next().unwrap_or("").trim();
     if !src_clean.is_empty() && !src_clean.eq_ignore_ascii_case("auto") {
         obj.insert("source_lang".into(), json!(src_clean.to_ascii_uppercase()));
     }
@@ -250,6 +312,9 @@ pub(crate) fn deepl_request(
 pub(crate) fn parse_deepl_answer(body: &Value) -> Option<(String, String)> {
     let entry = body["translations"].as_array()?.first()?;
     let text = entry["text"].as_str()?.to_owned();
+    if text.trim().is_empty() {
+        return None;
+    }
     let src = entry["detected_source_language"]
         .as_str()
         .unwrap_or("en")
@@ -258,17 +323,15 @@ pub(crate) fn parse_deepl_answer(body: &Value) -> Option<(String, String)> {
 }
 
 pub(crate) fn kagi_request(source: &str, target: &str, text: &str) -> (&'static str, Value) {
-    let src_resolved = resolve_lang_code(source);
-    let tgt_resolved = resolve_lang_code(target);
-    let from = if src_resolved.is_empty() {
-        "auto".to_owned()
+    let from = if source.trim().is_empty() {
+        "auto"
     } else {
-        src_resolved
+        source.trim()
     };
-    let to = if tgt_resolved.is_empty() {
-        "en".to_owned()
+    let to = if target.trim().is_empty() {
+        "en"
     } else {
-        tgt_resolved
+        target.trim()
     };
     (
         "https://translate.kagi.com/api/translate",
@@ -282,6 +345,9 @@ pub(crate) fn kagi_request(source: &str, target: &str, text: &str) -> (&'static 
 
 pub(crate) fn parse_kagi_answer(body: &Value) -> Option<(String, String)> {
     let text = body["translation"].as_str()?.to_owned();
+    if text.trim().is_empty() {
+        return None;
+    }
     let src = body["detected_language"]["label"]
         .as_str()
         .or_else(|| body["detected_language"].as_str())
@@ -302,8 +368,19 @@ mod tests {
     #[test]
     fn builds_and_parses_google_deepl_kagi_payloads() {
         let url = google_translate_url("auto", "es", "hello world");
-        assert!(url.contains("sl=auto"));
-        assert!(url.contains("tl=es"));
+        assert_eq!(
+            url,
+            "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=es&q=hello%20world"
+        );
+        assert_eq!(
+            parse_google_gtx_answer(&json!([["hello everyone\nthank you", "fr"]])),
+            Some(("fr".to_owned(), "hello everyone\nthank you".to_owned(), 1.0))
+        );
+        assert_eq!(
+            parse_google_gtx_answer(&json!(["hello everyone"])),
+            Some((String::new(), "hello everyone".to_owned(), 1.0))
+        );
+        assert!(parse_google_gtx_answer(&json!([["", "en"]])).is_none());
         let g = parse_google_gtx_answer(&json!([
             [["hola mundo", "hello world"]],
             null,
@@ -328,44 +405,111 @@ mod tests {
         .unwrap();
         assert_eq!(parsed, ("en".to_owned(), "Hallo".to_owned()));
         assert_eq!(normalize_lang("en-US"), "en");
-
-        let cx_url = google_chrome_ex_url("auto", "en", "hola");
-        assert!(cx_url.starts_with("https://clients5.google.com/translate_a/t?client=dict-chrome-ex"));
-        assert_eq!(
-            parse_google_chrome_ex_answer(&json!([["hello\ngoodbye", "es"]]), "auto"),
-            Some(("es".to_owned(), "hello\ngoodbye".to_owned()))
-        );
-        assert_eq!(
-            parse_google_chrome_ex_answer(&json!(["hello"]), "fr"),
-            Some(("fr".to_owned(), "hello".to_owned()))
-        );
-
-        let pa_url = google_pa_url("auto", "en", "hola mundo");
-        assert!(pa_url.starts_with("https://translate-pa.googleapis.com/v1/translate?"));
-        assert!(pa_url.contains("query.sourceLanguage=auto"));
-        assert!(pa_url.contains("query.targetLanguage=en"));
-        assert_eq!(
-            parse_google_pa_answer(&json!({
-                "translation": "hello world",
-                "sourceLanguage": "es",
-                "detectedLanguages": {
-                    "srclangs": ["es"],
-                    "srclangsConfidences": [0.98]
-                }
-            })),
-            Some(("es".to_owned(), "hello world".to_owned(), 0.98))
-        );
     }
 
     #[test]
-    fn resolves_language_names_and_codes() {
-        assert_eq!(resolve_lang_code(" Spanish "), "es");
-        assert_eq!(resolve_lang_code("JA"), "ja");
-        assert_eq!(resolve_lang_code("Chinese"), "zh-CN");
-        assert_eq!(resolve_lang_code("Traditional Chinese"), "zh-TW");
-        assert_eq!(resolve_lang_code("Automatic"), "auto");
-        let name_url = google_translate_url("Automatic", "Japanese", "hello");
-        assert!(name_url.contains("sl=auto"));
-        assert!(name_url.contains("tl=ja"));
+    fn parses_dj1_google_answers_and_rejects_empty_results() {
+        let dj = parse_google_gtx_answer(&json!({
+            "sentences": [
+                {"trans": "Hello ", "orig": "Bonjour "},
+                {"trans": "world", "orig": "monde"}
+            ],
+            "src": "fr",
+            "confidence": 0.91
+        }))
+        .expect("dj=1 response");
+        assert_eq!(dj.0, "fr");
+        assert_eq!(dj.1, "Hello world");
+        assert!((dj.2 - 0.91).abs() < 1e-6);
+
+        assert!(parse_google_gtx_answer(&json!([[["   ", "x"]], null, "fr"])).is_none());
+        assert!(parse_google_gtx_answer(&json!({"sentences": []})).is_none());
+        assert!(parse_google_gtx_answer(&Value::Null).is_none());
+
+        assert!(
+            parse_deepl_answer(&json!({"translations": [{"detected_source_language": "EN", "text": "  "}]}))
+                .is_none()
+        );
+        assert!(parse_kagi_answer(&json!({"translation": "   "})).is_none());
+
+        let (_, dl_body) = deepl_request(true, "auto", "  ", "hi");
+        assert_eq!(dl_body["target_lang"], "EN");
+        let (_, kagi_body) = kagi_request(" ", " ", "hi");
+        assert_eq!(kagi_body["from"], "auto");
+        assert_eq!(kagi_body["to"], "en");
+    }
+
+    #[test]
+    fn parses_bounded_retry_after_and_classifies_provider_failures() {
+        assert_eq!(parse_retry_after_secs(None, 0), DEFAULT_RETRY_AFTER_SECS);
+        assert_eq!(parse_retry_after_secs(Some("   "), 0), DEFAULT_RETRY_AFTER_SECS);
+        assert_eq!(parse_retry_after_secs(Some("not-a-date"), 0), DEFAULT_RETRY_AFTER_SECS);
+        assert_eq!(parse_retry_after_secs(Some("0"), 0), MIN_RETRY_AFTER_SECS);
+        assert_eq!(parse_retry_after_secs(Some("-5"), 0), MIN_RETRY_AFTER_SECS);
+        assert_eq!(parse_retry_after_secs(Some("12.2"), 0), 13);
+        assert_eq!(parse_retry_after_secs(Some("99999"), 0), MAX_RETRY_AFTER_SECS);
+        // Sun, 06 Nov 1994 08:49:37 GMT == 784_111_777_000 ms
+        assert_eq!(
+            parse_retry_after_secs(Some("Sun, 06 Nov 1994 08:49:37 GMT"), 784_111_765_000),
+            12
+        );
+        assert_eq!(
+            parse_retry_after_secs(Some("Sun, 06 Nov 1994 08:49:37 GMT"), 784_111_900_000),
+            MIN_RETRY_AFTER_SECS
+        );
+        assert_eq!(
+            parse_retry_after_secs(Some("Sun, 06 Nov 1994 08:49:37 GMT"), 784_110_000_000),
+            MAX_RETRY_AFTER_SECS
+        );
+
+        assert_eq!(
+            classify_failure(&json!({"ok": false, "status": 429, "reason": "rate_limited"})),
+            TranslateFailureKind::RateLimited
+        );
+        assert_eq!(
+            failure_toast_text(&json!({"ok": false, "status": 429, "reason": "http"})),
+            dc_intl::t("Whhv4w")
+        );
+        assert_eq!(
+            failure_toast_text(&json!({"ok": false, "status": 401, "reason": "missing_credentials"})),
+            dc_intl::t("pzCe7h")
+        );
+        assert_eq!(
+            failure_toast_text(&json!({"ok": false, "status": 0, "reason": "invalid_credentials"})),
+            dc_intl::t("pzCe7h")
+        );
+        assert_eq!(
+            failure_toast_text(&json!({"ok": false, "status": 403, "reason": "auth"})),
+            dc_intl::t("hsLIsW")
+        );
+        assert_eq!(
+            failure_toast_text(&json!({"ok": false, "status": 0, "reason": "network"})),
+            dc_intl::t("fb3n+4")
+        );
+        assert_eq!(
+            failure_toast_text(&json!({"ok": false, "status": 200, "reason": "invalid_response"})),
+            dc_intl::t("dpFK4M")
+        );
+        assert_eq!(
+            failure_toast_text(&json!({"ok": false, "status": 200, "reason": "empty_translation"})),
+            dc_intl::t("dpFK4M")
+        );
+        assert_eq!(
+            failure_toast_text(&json!({"ok": false, "status": 502, "reason": "http"})),
+            dc_intl::t("Bm7DFg")
+        );
+        assert_eq!(
+            failure_toast_text(&json!({"ok": false, "status": 400, "reason": "http"})),
+            dc_intl::t("D7ofAd")
+        );
+        assert_eq!(failure_toast_text(&Value::Null), dc_intl::t("fEptJP"));
+        assert_eq!(
+            retry_after_from_body(&json!({"ok": false, "status": 429, "reason": "rate_limited", "retry_after_secs": 9999})),
+            Some(MAX_RETRY_AFTER_SECS)
+        );
+        assert_eq!(
+            retry_after_from_body(&json!({"ok": false, "status": 500, "reason": "http"})),
+            None
+        );
     }
 }
