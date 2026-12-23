@@ -245,7 +245,7 @@ impl Root {
                             .min_h(px(3. * 21. + 1. + 24. + 2.))
                             .px(px(10.))
                             .py(px(12.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--input-background-default"))

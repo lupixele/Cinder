@@ -239,7 +239,7 @@ impl Root {
                 .min_h(px(48.))
                 .mx(px(-8.))
                 .px(px(8.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .flex()
                 .items_center()
                 .justify_between()
@@ -303,7 +303,7 @@ impl Root {
                         .ml(px(16.))
                         .size(px(20.))
                         .when(disabled, |this| this.opacity(0.5))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .border_1()
                         .border_color(if selected {
                             color("--background-mod-subtle")

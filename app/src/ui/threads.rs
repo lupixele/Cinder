@@ -488,8 +488,8 @@ impl Root {
                             }))
                             // One rule in the official: only its two ends are rounded, so the rows' pieces meet
                             // without a seam.
-                            .when(index == 0, |this| this.rounded_t(px(2.)))
-                            .when(index + 1 == count, |this| this.rounded_b(px(2.)))
+                            .when(index == 0, |this| this.rounded_t(px(crate::ui::theme_radius(2.))))
+                            .when(index + 1 == count, |this| this.rounded_b(px(crate::ui::theme_radius(2.))))
                             .bg(color("--spine-default")),
                     )
                     .child(
@@ -510,7 +510,7 @@ impl Root {
                             div()
                                 .h(px(row_h - 2.))
                                 .px(px(space_xs))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .cursor_pointer()
                                 .flex()
                                 .items_center()
@@ -1260,7 +1260,7 @@ impl Root {
             .flex_none()
             .mb(px(8.))
             .p(px(15.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-surface-higher"))
@@ -1524,7 +1524,7 @@ impl Root {
                         .mt(px(24.))
                         .h(px(40.))
                         .px(px(15.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--control-primary-border-default"))
                         .bg(color("--control-primary-background-default"))
@@ -1576,7 +1576,7 @@ impl Root {
             .id("thread-browser")
             .occlude()
             .w(px(width))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(super::settings::client_theme::solid(
                 "--background-surface-high",
             ))
@@ -1625,7 +1625,7 @@ impl Root {
                             .h(px(32.))
                             .when(search_focused, |this| this.pl(px(3.)).border_2())
                             .when(!search_focused, |this| this.pl(px(4.)).border_1())
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_color(color(if search_focused {
                                 "--input-border-active"
                             } else {
@@ -1658,7 +1658,7 @@ impl Root {
                             .ml(px(8.))
                             .h(px(32.))
                             .px(px(11.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--control-primary-border-default"))
                             .bg(color("--control-primary-background-default"))
@@ -1726,7 +1726,7 @@ impl Root {
             .w(px(480_f32.min((self.viewport.0 - 48.).max(300.))))
             .h(px(modal_h))
             .overflow_hidden()
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(divider)
             .bg(color("--background-surface-high"))
@@ -1756,7 +1756,7 @@ impl Root {
                             .top(px(8.5))
                             .right(px(8.))
                             .size(px(40.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .cursor_pointer()
                             .flex()
                             .items_center()
@@ -1800,7 +1800,7 @@ impl Root {
                             .id("active-threads-done")
                             .h(px(40.))
                             .w_full()
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--control-primary-background-default"))
                             .cursor_pointer()
                             .flex()
@@ -1897,7 +1897,7 @@ impl Root {
                 // `container_FrbQJp`: the same border colour as the chat column's and the channel list's, over the
                 // page behind it (the capture's border pixels are the colour over the page, not over the panel).
                 .when(!themed, |panel| {
-                    panel.rounded_tl(px(12.)).border_t_1().border_l_1()
+                    panel.rounded_tl(px(crate::ui::theme_radius(12.))).border_t_1().border_l_1()
                 })
                 .border_color(color("--background-mod-subtle"))
                 .relative()
@@ -1918,7 +1918,7 @@ impl Root {
                             div()
                                 .absolute()
                                 .inset_0()
-                                .rounded_tl(px(12.))
+                                .rounded_tl(px(crate::ui::theme_radius(12.)))
                                 .border_t_1()
                                 .border_l_1()
                                 .border_color(color("--background-mod-subtle")),
@@ -1931,7 +1931,7 @@ impl Root {
                             .top_0()
                             .left_0()
                             .size_full()
-                            .rounded_tl(px(11.))
+                            .rounded_tl(px(crate::ui::theme_radius(11.)))
                             .bg(color("--background-base-lower")),
                     )
                 })
@@ -1998,7 +1998,7 @@ impl Root {
                             div()
                                 .h(px(40.))
                                 .px(px(12.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .border_1()
                                 .border_color(color("--input-border-default"))
                                 .bg(color("--input-background-default"))
@@ -2041,7 +2041,7 @@ impl Root {
                                     .child(
                                         div()
                                             .size(px(20.))
-                                            .rounded(px(4.))
+                                            .rounded(px(crate::ui::theme_radius(4.)))
                                             .border_1()
                                             .border_color(if private {
                                                 color("--checkbox-border-selected-default")
@@ -2075,7 +2075,7 @@ impl Root {
                     div().px(px(8.)).pb(px(8.)).child(
                         div()
                             .min_h(px(56.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))

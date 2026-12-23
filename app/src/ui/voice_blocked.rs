@@ -618,7 +618,7 @@ impl Root {
         };
         let body = div()
             .w_full()
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .flex()
             .flex_col()
             .child(Self::warning_row(
@@ -687,7 +687,7 @@ impl Root {
         };
         let body = div()
             .w_full()
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .flex()
             .flex_col()
             .child(Self::warning_row(
@@ -742,7 +742,7 @@ impl Root {
         let guild = self.guild_of_channel(channel);
         let body = div()
             .w_full()
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .flex()
             .flex_col()
             .child(Self::warning_row(

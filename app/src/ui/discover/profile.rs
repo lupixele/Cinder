@@ -595,12 +595,12 @@ impl Root {
             .flex_none()
             .w_full()
             .h(px(120.))
-            .rounded_t(px(15.))
+            .rounded_t(px(crate::ui::theme_radius(15.)))
             .overflow_hidden()
             .children(picture.map(|image| {
                 img(image)
                     .size_full()
-                    .rounded_t(px(15.))
+                    .rounded_t(px(crate::ui::theme_radius(15.)))
                     .object_fit(ObjectFit::Cover)
             }))
             .into_any_element()
@@ -620,13 +620,13 @@ impl Root {
             .child(
                 div()
                     .size(px(70.))
-                    .rounded(px(21.))
+                    .rounded(px(crate::ui::theme_radius(21.)))
                     .p(px(3.))
                     .bg(color("--background-surface-highest"))
                     .child(
                         div()
                             .size(px(64.))
-                            .rounded(px(19.))
+                            .rounded(px(crate::ui::theme_radius(19.)))
                             .overflow_hidden()
                             .bg(color("--background-base-lowest"))
                             .flex()
@@ -635,7 +635,7 @@ impl Root {
                             .child(match picture {
                                 Some(image) => img(image)
                                     .size_full()
-                                    .rounded(px(19.))
+                                    .rounded(px(crate::ui::theme_radius(19.)))
                                     .object_fit(ObjectFit::Cover)
                                     .into_any_element(),
                                 None => text(16., 20., 600., "--text-strong")
@@ -715,11 +715,11 @@ impl Root {
                 .child(
                     div()
                         .size(px(26.))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .border_1()
                         .border_color(color("--border-subtle"))
                         .overflow_hidden()
-                        .children(picture.map(|image| img(image).size_full().rounded(px(3.)))),
+                        .children(picture.map(|image| img(image).size_full().rounded(px(crate::ui::theme_radius(3.))))),
                 )
                 .when(busy, |this| {
                     this.child(
@@ -785,7 +785,7 @@ impl Root {
                 .flex_none()
                 .px(px(8.))
                 .py(px(4.))
-                .rounded(px(16.))
+                .rounded(px(crate::ui::theme_radius(16.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .child(label)
@@ -997,7 +997,7 @@ impl Root {
             .parity("discover-profile-cta")
             .w_full()
             .h(px(32.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--control-connected-border-default"))
             .bg(color("--control-connected-background-default"))
@@ -1045,7 +1045,7 @@ fn shell() -> gpui::Div {
         .flex()
         .flex_col()
         .overflow_hidden()
-        .rounded(px(16.))
+        .rounded(px(crate::ui::theme_radius(16.)))
         .border_1()
         .border_color(color("--border-subtle"))
         .bg(color("--background-surface-highest"))

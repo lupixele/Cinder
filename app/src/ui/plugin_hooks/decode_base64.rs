@@ -107,7 +107,7 @@ impl Root {
             list = list.child(
                 div()
                     .p(px(10.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(color("--background-base-lower"))
@@ -134,7 +134,7 @@ impl Root {
                                     .id(SharedString::from(format!("decode-b64-copy-{idx}")))
                                     .px(px(8.))
                                     .py(px(3.))
-                                    .rounded(px(4.))
+                                    .rounded(px(crate::ui::theme_radius(4.)))
                                     .border_1()
                                     .border_color(color("--control-secondary-border-default"))
                                     .bg(color("--control-secondary-background-default"))

@@ -42,7 +42,7 @@ impl Render for Ghost {
             .flex()
             .items_center()
             .gap(px(8.))
-            .rounded(px(6.))
+            .rounded(px(crate::ui::theme_radius(6.)))
             .opacity(0.85)
             .bg(color("--background-surface-high"))
             .border_1()
@@ -250,7 +250,7 @@ impl Root {
                     .bottom_0()
                     .left(px(8.))
                     .right(px(9.))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .bg(fill_color)
                     .border_2()
                     .border_color(border_color),

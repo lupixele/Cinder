@@ -901,10 +901,10 @@ impl Root {
             .when(first, |d| d.parity("inventory-thumbnail"))
             .size(px(48.))
             .flex_none()
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .overflow_hidden()
             .child(match art {
-                Some(image) => img(image).size(px(48.)).rounded(px(4.)).into_any_element(),
+                Some(image) => img(image).size(px(48.)).rounded(px(crate::ui::theme_radius(4.))).into_any_element(),
                 None => icon("inventory_unknown_game", 48., "--white").into_any_element(),
             });
         // `.thumbnailButton_NJVMoP`: on a game with a profile the cover is a button (pointer, the picture at 0.85 on
@@ -915,7 +915,7 @@ impl Root {
                 div()
                     .id(SharedString::from(format!("inventory-thumbnail-{id}")))
                     .flex_none()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .cursor_pointer()
                     .group(group.clone())
                     .child(thumbnail.group_hover(group, |style| style.opacity(0.85)))
@@ -942,7 +942,7 @@ impl Root {
             .h(px(70.))
             .flex_none()
             .p(px(8.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(if selected {
                 color("--interactive-background-selected")
             } else if themed {

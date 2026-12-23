@@ -81,7 +81,7 @@ impl Root {
             .id(SharedString::from(format!("alt-{key}")))
             .px(px(8.))
             .py(px(7.))
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             // `.mediaMosaicAltText`: rgba(0,0,0,.6), .8 on hover, white 14px semibold on 18px lines.
             .bg(gpui::rgba(0x0000_0099))
             .hover(|style| style.bg(gpui::rgba(0x0000_00cc)))
@@ -113,7 +113,7 @@ impl Root {
                 .flex_col()
                 .px(px(12.))
                 .py(px(13.5))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color("--background-surface-high"))
                 .text_color(color("--text-default"))
                 .shadow(vec![BoxShadow {

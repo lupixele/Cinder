@@ -232,7 +232,7 @@ pub(super) fn shell() -> gpui::Div {
     background.a *= 0.9;
     div()
         .w(px(WIDTH))
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .overflow_hidden()
         .bg(background)
         // `backdrop-filter: blur(8px)` of `popoutContainer_j9Vvzj`: what shows through the 90% background is blurred.
@@ -267,7 +267,7 @@ pub(super) fn loader() -> AnyElement {
             .top(px(top))
             .w(px(width))
             .h(px(height))
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .bg(color("--primary-600"))
     };
     shell()
@@ -918,7 +918,7 @@ impl Root {
                 div()
                     .size(px(32.))
                     .flex_none()
-                    .rounded(px(10.))
+                    .rounded(px(crate::ui::theme_radius(10.)))
                     .overflow_hidden()
                     .flex()
                     .items_center()
@@ -933,7 +933,7 @@ impl Root {
                     .children(
                         icon_image
                             .filter(|_| has_icon)
-                            .map(|picture| img(picture).size(px(32.)).rounded(px(10.))),
+                            .map(|picture| img(picture).size(px(32.)).rounded(px(crate::ui::theme_radius(10.)))),
                     ),
             )
             .child(

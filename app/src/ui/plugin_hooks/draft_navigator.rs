@@ -107,7 +107,7 @@ impl Root {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .text_color(color("--interactive-text-default"))
             .hover(|style| {
                 style
@@ -289,7 +289,7 @@ impl Root {
                 let available = entry.available;
                 div()
                     .p(px(10.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--background-base-lower"))
                     .border_1()
                     .border_color(color("--border-subtle"))
@@ -362,7 +362,7 @@ impl Root {
                 div()
                     .h(px(38.))
                     .px(px(12.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--input-background-default"))
                     .border_1()
                     .border_color(color("--input-border-default"))

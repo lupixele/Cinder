@@ -980,7 +980,7 @@ impl Root {
         let field = |editor: Entity<Editor>, height: f32| {
             div()
                 .h(px(height))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--input-border-default"))
                 .bg(color("--input-background-default"))
@@ -1019,7 +1019,7 @@ impl Root {
                     .id("server-settings-icon")
                     .h(px(32.))
                     .px(px(11.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--control-primary-border-default"))
                     .bg(color("--control-primary-background-default"))
@@ -1039,7 +1039,7 @@ impl Root {
                         .id("server-settings-remove-icon")
                         .h(px(32.))
                         .px(px(11.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--control-critical-secondary-border-default"))
                         .bg(color("--control-critical-secondary-background-default"))
@@ -1078,11 +1078,11 @@ impl Root {
                     .relative()
                     .w(px(133.))
                     .h(px(64.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .cursor_pointer()
-                    .child(img(picture).w(px(131.)).h(px(62.)).rounded(px(7.)))
+                    .child(img(picture).w(px(131.)).h(px(62.)).rounded(px(crate::ui::theme_radius(7.))))
                     .when(selected, |this| {
                         this.child(
                             div()
@@ -1091,7 +1091,7 @@ impl Root {
                                 .left(px(-4.))
                                 .w(px(139.))
                                 .h(px(70.))
-                                .rounded(px(10.))
+                                .rounded(px(crate::ui::theme_radius(10.)))
                                 .border_1()
                                 .border_color(color("--brand-400")),
                         )
@@ -1129,7 +1129,7 @@ impl Root {
                     div()
                         .w(px(204.))
                         .h(px(40.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--input-border-default"))
                         .bg(color("--input-background-default"))
@@ -1144,7 +1144,7 @@ impl Root {
                                 .relative()
                                 .child(self.anchor_probe(probe.clone()))
                                 .size(px(30.))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .cursor_pointer()
                                 .flex()
                                 .items_center()
@@ -1314,14 +1314,14 @@ impl Root {
         let acronym = "?".to_owned();
         div()
             .w(px(width))
-            .rounded(px(16.))
+            .rounded(px(crate::ui::theme_radius(16.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-surface-highest"))
             .overflow_hidden()
             .flex()
             .flex_col()
-            .child(img(banner).w(px(width - 2.)).h(px(120.)).rounded_t(px(15.)))
+            .child(img(banner).w(px(width - 2.)).h(px(120.)).rounded_t(px(crate::ui::theme_radius(15.))))
             .child(
                 div()
                     .mt(px(-34.))
@@ -1567,7 +1567,7 @@ impl Root {
                         .h(px(54.))
                         .pl(px(16.))
                         .pr(px(10.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(if pose.shaking {
                             color("--status-danger")
@@ -1602,7 +1602,7 @@ impl Root {
                                 .id("server-settings-reset")
                                 .w(px(60.))
                                 .h(px(32.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .when(!is_saving && pose.interactive, |this| {
                                     this.cursor_pointer().hover(|style| {
                                         style.text_decoration_1()
@@ -1662,7 +1662,7 @@ impl Root {
                                 .min_w(px(60.))
                                 .justify_center()
                                 .px(px(11.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(color("--control-connected-background-default"))
                                 .when(!save_blocked, |this| {
                                     this.cursor_pointer().hover(|style| {
@@ -1904,7 +1904,7 @@ impl Root {
             .child(
                 div()
                     .h(px(40.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(if wrong {
                         color("--text-feedback-critical")

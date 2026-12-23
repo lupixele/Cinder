@@ -1331,7 +1331,7 @@ impl Root {
                 div()
                     .px(px(8.))
                     .py(px(height_pad))
-                    .rounded(px(3.))
+                    .rounded(px(crate::ui::theme_radius(3.)))
                     .when(selected, |this| {
                         this.bg(color("--interactive-background-hover"))
                     })
@@ -1443,7 +1443,7 @@ impl Root {
             .debug_selector(|| "autocomplete-popup".into())
             .occlude()
             .overflow_hidden()
-            .rounded(px(5.))
+            .rounded(px(crate::ui::theme_radius(5.)))
             .bg(color("--background-surface-high"))
             .when_some(
                 super::theme_interactions::Popup::Autocomplete.surface(),
@@ -1641,7 +1641,7 @@ impl Root {
                             .occlude()
                             .on_click(|_, _, cx| cx.stop_propagation())
                             .w(px(480.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))
@@ -1686,7 +1686,7 @@ impl Root {
                                         .id("legacy-chat-turn-off")
                                         .h(px(38.))
                                         .px(px(20.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .bg(color("--control-primary-background-default"))
                                         .hover(|s| {
                                             s.bg(color("--control-primary-background-hover"))

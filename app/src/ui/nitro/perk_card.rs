@@ -344,7 +344,7 @@ impl Root {
                         .id(SharedString::from(format!("nitro-perk-cta-{id}")))
                         .w_full()
                         .h(px(BUTTON))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--control-overlay-primary-border-default"))
                         .bg(color("--control-overlay-primary-background-default"))
@@ -372,7 +372,7 @@ impl Root {
             .flex_none()
             .w(px(width))
             .h(px(CARD_HEIGHT))
-            .rounded(px(16.))
+            .rounded(px(crate::ui::theme_radius(16.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--card-background-default"))
@@ -395,7 +395,7 @@ impl Root {
                     .top_0()
                     .left_0()
                     .size_full()
-                    .rounded(px(15.))
+                    .rounded(px(crate::ui::theme_radius(15.)))
                     .border_1()
                     .border_color(color("--border-subtle")),
             )
@@ -436,7 +436,7 @@ impl Root {
                     img(image)
                         .max_h(px(max_height * scale))
                         .max_w(px(room * scale))
-                        .rounded(px(16.))
+                        .rounded(px(crate::ui::theme_radius(16.)))
                         .object_fit(ObjectFit::Contain)
                         .into_any_element()
                 }
@@ -510,13 +510,13 @@ impl Root {
         div()
             .w_full()
             .h(px(4.))
-            .rounded(px(5.))
+            .rounded(px(crate::ui::theme_radius(5.)))
             .bg(color("--background-mod-normal"))
             .child(
                 div()
                     .w(px(filled))
                     .h_full()
-                    .rounded(px(5.))
+                    .rounded(px(crate::ui::theme_radius(5.)))
                     .when(empty, |bar| bar.bg(color(end)))
                     .when(!empty, |bar| {
                         bar.bg(linear_gradient(
@@ -569,7 +569,7 @@ impl Root {
         let divider = (drop.is_some() && earned.is_some())
             .then(|| div().h(px(1.)).bg(color("--border-muted")));
         div()
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .overflow_hidden()
             .bg(color("--background-mod-normal"))
             .flex()

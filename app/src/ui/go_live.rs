@@ -2284,7 +2284,7 @@ impl Root {
                 .when(PORTAL_PICKER, |this| this.flex_1())
                 .when(!PORTAL_PICKER, |this| this.w(px(298.)))
                 .h(px(32.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -2327,7 +2327,7 @@ impl Root {
             .h(px(40.))
             .p(px(4.))
             .gap(px(4.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(color("--background-base-lowest"))
             .flex()
             .child(tab(
@@ -2509,7 +2509,7 @@ impl Root {
                 .w(px(if label == "SD" { 49.234375 } else { 50.84375 }))
                 .h(px(32.))
                 .px(px(16.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .flex()
                 .items_center()
                 .text_size(px(14.))
@@ -2535,7 +2535,7 @@ impl Root {
                 .h(px(40.))
                 .p(px(4.))
                 .gap(px(4.))
-                .rounded(px(12.))
+                .rounded(px(crate::ui::theme_radius(12.)))
                 .bg(color("--background-base-lowest"))
                 .flex()
                 .child(div().id("golive-sd").child(pill_item("SD", true, false)))
@@ -2552,7 +2552,7 @@ impl Root {
         let gear = div()
             .id("golive-gear")
             .size(px(40.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(rgba(0x97979f29))
             .flex()
             .items_center()
@@ -2584,7 +2584,7 @@ impl Root {
                     .min_w(px(100.))
                     .h(px(40.))
                     .px(px(16.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -2638,7 +2638,7 @@ impl Root {
                 .items_center()
                 .justify_center()
                 .when_some(picture.clone(), |element, picture| {
-                    element.child(gpui::img(picture).size_full().rounded(px(8.)))
+                    element.child(gpui::img(picture).size_full().rounded(px(crate::ui::theme_radius(8.))))
                 })
                 .when(picture.is_none(), |element| {
                     element.child(icon("inventory_unknown_game", 40., "--text-strong"))
@@ -2760,7 +2760,7 @@ impl Root {
             .h(px(modal_height))
             .pt(px(8.))
             .pb(px(16.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-surface-high"))
@@ -2854,7 +2854,7 @@ impl Root {
                 .w(px(203.))
                 .h(px(165.))
                 .px(px(24.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(rgba(0x000000ff))
@@ -2959,7 +2959,7 @@ impl Root {
                         div()
                             .w_full()
                             .h(px(preview_height))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .overflow_hidden()
                             .bg(rgba(0x000000ff))
                             .flex()
@@ -2969,7 +2969,7 @@ impl Root {
                                 this.child(
                                     gpui::img(image)
                                         .size_full()
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .object_fit(gpui::ObjectFit::Contain),
                                 )
                             })
@@ -3047,7 +3047,7 @@ impl Root {
                 .id(SharedString::from(format!("stream-audio-mode-{mode:?}")))
                 .flex_1()
                 .h(px(32.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -3095,7 +3095,7 @@ impl Root {
                 .h(px(48.))
                 .flex_none()
                 .px(px(12.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .flex()
                 .items_center()
                 .gap(px(12.))
@@ -3240,7 +3240,7 @@ impl Root {
                         .flex_none()
                         .p(px(4.))
                         .gap(px(4.))
-                        .rounded(px(12.))
+                        .rounded(px(crate::ui::theme_radius(12.)))
                         .bg(color("--background-base-lowest"))
                         .flex()
                         .children(pills),
@@ -3295,7 +3295,7 @@ impl Root {
             .h(px(560f32.min(
                 (f32::from(window.viewport_size().height) - 112.).max(0.),
             )))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-surface-high"))
@@ -3327,7 +3327,7 @@ impl Root {
                             .min_w(px(96.))
                             .h(px(40.))
                             .px(px(16.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -3460,7 +3460,7 @@ impl Root {
                     .relative()
                     .w_full()
                     .h(px(246.94))
-                    .rounded(px(12.))
+                    .rounded(px(crate::ui::theme_radius(12.)))
                     .when(hovered || selected, |this| {
                         this.child(
                             div()
@@ -3469,7 +3469,7 @@ impl Root {
                                 .left(px(-4.))
                                 .right(px(-4.))
                                 .bottom(px(-4.))
-                                .rounded(px(12.))
+                                .rounded(px(crate::ui::theme_radius(12.)))
                                 .border_2()
                                 .border_color(if selected {
                                     color("--brand-500")
@@ -3482,14 +3482,14 @@ impl Root {
                         div()
                             .relative()
                             .size_full()
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .overflow_hidden()
                             .bg(rgba(0x000000ff))
                             .children(match thumb {
                                 Some(image) => Some(
                                     gpui::img(image)
                                         .size_full()
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .object_fit(gpui::ObjectFit::Contain)
                                         .into_any_element(),
                                 ),
@@ -3502,7 +3502,7 @@ impl Root {
                                         .child(match icon_image.clone() {
                                             Some(image) => gpui::img(image)
                                                 .size(px(48.))
-                                                .rounded(px(8.))
+                                                .rounded(px(crate::ui::theme_radius(8.)))
                                                 .opacity(0.85)
                                                 .into_any_element(),
                                             None => icon(
@@ -3521,7 +3521,7 @@ impl Root {
                                     div()
                                         .absolute()
                                         .inset_0()
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .bg(color("--opacity-black-40"))
                                         .flex()
                                         .items_center()
@@ -3530,7 +3530,7 @@ impl Root {
                                             div()
                                                 .px(px(24.))
                                                 .py(px(12.))
-                                                .rounded(px(8.))
+                                                .rounded(px(crate::ui::theme_radius(8.)))
                                                 .bg(rgba(0xffffffff))
                                                 .text_color(rgba(0x000000ff))
                                                 .text_size(px(14.))
@@ -3554,7 +3554,7 @@ impl Root {
                     .child(match icon_image {
                         Some(image) => gpui::img(image)
                             .size(px(16.))
-                            .rounded(px(2.))
+                            .rounded(px(crate::ui::theme_radius(2.)))
                             .flex_none()
                             .into_any_element(),
                         None => icon(fallback_icon, 16., "--interactive-icon-default")
@@ -3587,7 +3587,7 @@ impl Root {
             .h(px(40.))
             .px(px(16.))
             .py(px(8.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .relative()
             .flex()
             .items_center()
@@ -3602,7 +3602,7 @@ impl Root {
                     .top_0()
                     .bottom_0()
                     .w(relative(0.5))
-                    .rounded_l(px(8.))
+                    .rounded_l(px(crate::ui::theme_radius(8.)))
                     .bg(gpui::linear_gradient(
                         90.,
                         gpui::linear_color_stop(rgba(0x8547c6ff), 0.),
@@ -3616,7 +3616,7 @@ impl Root {
                     .top_0()
                     .bottom_0()
                     .w(relative(0.5))
-                    .rounded_r(px(8.))
+                    .rounded_r(px(crate::ui::theme_radius(8.)))
                     .bg(gpui::linear_gradient(
                         90.,
                         gpui::linear_color_stop(rgba(0xb845c1ff), 0.),
@@ -3652,7 +3652,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(24.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(rgba(0x0000008f))
                             .flex()
                             .items_center()
@@ -3664,7 +3664,7 @@ impl Root {
                             .id("golive-get-nitro")
                             .h(px(24.))
                             .px(px(12.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(rgba(0xffffffff))
                             .text_color(rgba(0x8547c6ff))
                             .text_size(px(12.))
@@ -4264,7 +4264,7 @@ pub(super) fn menu_frame(id: impl Into<gpui::ElementId>, tint: Tint) -> gpui::St
         .id(id)
         .occlude()
         .p(px(8.))
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .border_1()
         .border_color(tint("--border-subtle"))
         .bg(tint("--background-surface-higher"))
@@ -4321,11 +4321,11 @@ fn item_with_hover(
         .h(px(height))
         .flex_none()
         .p(px(8.))
-        .rounded(px(2.))
+        .rounded(px(crate::ui::theme_radius(2.)))
         .cursor_pointer()
         .flex()
         .items_center()
-        .hover(move |style| style.bg(hover).rounded(px(4.)))
+        .hover(move |style| style.bg(hover).rounded(px(crate::ui::theme_radius(4.))))
 }
 
 /// The label column of an item: `body-sm/medium` in the strong text colour, and the subtext (`body-xs/normal`).
@@ -4495,7 +4495,7 @@ pub(super) fn caret_row(
     item(id, 36., tint)
         .when(open, |this| {
             this.bg(tint("--interactive-background-hover"))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
         })
         .on_hover(cx.listener(move |this, inside: &bool, _, cx| {
             if *inside {

@@ -198,7 +198,7 @@ impl Root {
                 .id(id)
                 .flex_none()
                 .size(px(40.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -255,12 +255,12 @@ impl Root {
                 .child(match game_icon {
                     Some(picture) => img(picture)
                         .size(px(32.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .object_fit(ObjectFit::Cover)
                         .into_any_element(),
                     None => div()
                         .size(px(32.))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .bg(color("--background-mod-strong"))
                         .flex()
                         .items_center()
@@ -562,7 +562,7 @@ impl Root {
                 .flex_none()
                 .h(px(32.))
                 .px(px(11.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(gpui::rgba(0x97979f29))
                 .bg(color("--control-overlay-secondary-background-default"))
@@ -589,7 +589,7 @@ impl Root {
             .w(px(tile))
             .h(px(height))
             .relative()
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .overflow_hidden()
@@ -625,7 +625,7 @@ impl Root {
                     .absolute()
                     .inset_0()
                     .size_full()
-                    .rounded(px(11.))
+                    .rounded(px(crate::ui::theme_radius(11.)))
                     .object_fit(ObjectFit::Cover)
             }))
             // `footerScrim_PupK8L` (`ab2505b2ddc0c71f.css`): 8px backdrop blur masked to fade upward over 60% of the
@@ -681,7 +681,7 @@ impl Root {
                             .gap(px(6.))
                             .children(is_new.then(|| {
                                 div()
-                                    .rounded(px(100.))
+                                    .rounded(px(crate::ui::theme_radius(100.)))
                                     .px(px(8.))
                                     .py(px(4.))
                                     .bg(color("--badge-notification-background"))
@@ -694,7 +694,7 @@ impl Root {
                             }))
                             .children(auto_badge.map(|badge| {
                                 div()
-                                    .rounded(px(100.))
+                                    .rounded(px(crate::ui::theme_radius(100.)))
                                     .px(px(8.))
                                     .py(px(4.))
                                     .bg(gpui::rgba(0x131318cc))
@@ -796,7 +796,7 @@ impl Root {
                                                 // The game's icon, or the screen glyph when there is none.
                                                 div()
                                                     .size(px(16.))
-                                                    .rounded(px(4.))
+                                                    .rounded(px(crate::ui::theme_radius(4.)))
                                                     .flex()
                                                     .items_center()
                                                     .justify_center()
@@ -881,7 +881,7 @@ impl Root {
                 .h(px(36.))
                 .flex_none()
                 .p(px(8.))
-                .rounded(px(2.))
+                .rounded(px(crate::ui::theme_radius(2.)))
                 .flex()
                 .items_center()
                 .cursor_pointer()
@@ -892,7 +892,7 @@ impl Root {
                         } else {
                             "--interactive-background-hover"
                         }))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                 })
                 .child(div().mr(px(8.)).child(icon(
                     glyph,
@@ -939,7 +939,7 @@ impl Root {
             .p(px(8.))
             .flex()
             .flex_col()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-surface-higher"))
             .border_1()
             .border_color(color("--border-subtle"))

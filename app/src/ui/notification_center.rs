@@ -120,7 +120,7 @@ impl Root {
 
                         div()
                         .p(px(12.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--border-subtle"))
                         .bg(color("--background-base-lower"))
@@ -167,7 +167,7 @@ impl Root {
                                                 .id(SharedString::from(format!("notif-bm-{idx}")))
                                                 .px(px(6.))
                                                 .py(px(3.))
-                                                .rounded(px(6.))
+                                                .rounded(px(crate::ui::theme_radius(6.)))
                                                 .bg(color("--control-secondary-background-default"))
                                                 .hover(|s| {
                                                     s.bg(color(
@@ -202,7 +202,7 @@ impl Root {
                                                 .id(SharedString::from(format!("notif-rem-{idx}")))
                                                 .px(px(6.))
                                                 .py(px(3.))
-                                                .rounded(px(6.))
+                                                .rounded(px(crate::ui::theme_radius(6.)))
                                                 .bg(color("--control-secondary-background-default"))
                                                 .hover(|s| {
                                                     s.bg(color(
@@ -233,7 +233,7 @@ impl Root {
                                             div()
                                                 .id(SharedString::from(format!("notif-act-{idx}")))
                                                 .size(px(24.))
-                                                .rounded(px(6.))
+                                                .rounded(px(crate::ui::theme_radius(6.)))
                                                 .hover(|s| s.bg(color("--background-mod-subtle")))
                                                 .cursor_pointer()
                                                 .flex()
@@ -255,7 +255,7 @@ impl Root {
                                             div()
                                                 .id(SharedString::from(format!("notif-read-{idx}")))
                                                 .size(px(24.))
-                                                .rounded(px(6.))
+                                                .rounded(px(crate::ui::theme_radius(6.)))
                                                 .hover(|s| s.bg(color("--background-mod-subtle")))
                                                 .cursor_pointer()
                                                 .flex()
@@ -312,7 +312,7 @@ impl Root {
             .id("notif-center-modal")
             .occlude()
             .w(px(560.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(super::settings::client_theme::solid(
@@ -353,7 +353,7 @@ impl Root {
                                     .id("notif-center-settings")
                                     .px(px(10.))
                                     .py(px(5.))
-                                    .rounded(px(6.))
+                                    .rounded(px(crate::ui::theme_radius(6.)))
                                     .bg(color("--control-secondary-background-default"))
                                     .hover(|s| s.bg(color("--control-secondary-background-hover")))
                                     .cursor_pointer()
@@ -371,7 +371,7 @@ impl Root {
                                 div()
                                     .id("notif-center-close")
                                     .size(px(28.))
-                                    .rounded(px(6.))
+                                    .rounded(px(crate::ui::theme_radius(6.)))
                                     .cursor_pointer()
                                     .hover(|s| s.bg(color("--background-mod-subtle")))
                                     .flex()

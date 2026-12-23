@@ -96,7 +96,7 @@ fn pager(id: &'static str, page: usize, pages: usize, cx: &mut Context<Root>) ->
             nav.child(
                 control(format!("{id}-{label}"))
                     .size(px(30.))
-                    .rounded(px(7.))
+                    .rounded(px(crate::ui::theme_radius(7.)))
                     .bg(color("--background-mod-subtle"))
                     .hover(|s| s.bg(color("--background-mod-strong")))
                     .child(icon(symbol, 18., "--interactive-icon-default"))
@@ -159,8 +159,8 @@ impl Root {
             .h(px(height))
             .flex_none()
             .overflow_hidden()
-            .rounded_t(px(10.))
-            .when(detail, |el| el.rounded_b(px(10.)))
+            .rounded_t(px(crate::ui::theme_radius(10.)))
+            .when(detail, |el| el.rounded_b(px(crate::ui::theme_radius(10.))))
             .bg(solid("--background-base-lowest"));
         // The existing art loader downsizes off the UI thread and shares the
         // image cache. Never instantiate a theme to draw its thumbnail.
@@ -170,8 +170,8 @@ impl Root {
             return frame.child(
                 gpui::img(art)
                     .size_full()
-                    .rounded_t(px(10.))
-                    .when(detail, |el| el.rounded_b(px(10.)))
+                    .rounded_t(px(crate::ui::theme_radius(10.)))
+                    .when(detail, |el| el.rounded_b(px(crate::ui::theme_radius(10.))))
                     .object_fit(if detail {
                         gpui::ObjectFit::Contain
                     } else {
@@ -295,7 +295,7 @@ impl Root {
         column()
             .gap(px(0.))
             .flex_1()
-            .rounded(px(11.))
+            .rounded(px(crate::ui::theme_radius(11.)))
             .overflow_hidden()
             .border_1()
             .border_color(color("--border-subtle"))
@@ -334,7 +334,7 @@ impl Root {
             .child(row().child(back))
             .child(
                 div()
-                    .rounded(px(12.))
+                    .rounded(px(crate::ui::theme_radius(12.)))
                     .overflow_hidden()
                     .child(self.store_art(entry, width, true)),
             )
@@ -443,7 +443,7 @@ impl Root {
             bar = bar.child(subtle("Loading…").flex_none().text_size(px(13.)));
         } else {
             let reload = control("themes-store-refresh")
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .h(px(36.))
                 .px(px(8.))
                 .hover(|s| s.bg(color("--background-mod-subtle")))

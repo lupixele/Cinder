@@ -322,7 +322,7 @@ impl Root {
                     .w(px(110.))
                     .px(px(10.))
                     .py(px(10.))
-                    .rounded(px(10.))
+                    .rounded(px(crate::ui::theme_radius(10.)))
                     .border_1()
                     .border_color(color(if selected {
                         "--border-strong"
@@ -390,7 +390,7 @@ impl Root {
                             .id("rdms-overlay-card")
                             .occlude()
                             .p(px(14.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-highest"))
@@ -420,7 +420,7 @@ impl Root {
             .id("rdms-clear-history")
             .h(px(36.))
             .px(px(14.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .flex()
             .items_center()
             .justify_center()

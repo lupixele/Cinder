@@ -231,12 +231,12 @@ impl Root {
         let icon_box = div()
             .flex_none()
             .size(px(48.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_4()
             .border_color(color("--background-surface-high"))
             .bg(color("--background-mod-normal"))
             .overflow_hidden()
-            .children(icon.map(|icon| img(icon).size_full().rounded(px(4.))));
+            .children(icon.map(|icon| img(icon).size_full().rounded(px(crate::ui::theme_radius(4.)))));
         // `guildNameContainer`: the badge at 16, 4px before the name.
         let badge = dc_state::Guild::from_value(&community.raw)
             .as_ref()
@@ -306,7 +306,7 @@ impl Root {
             .bg(color("--background-surface-high"))
             .border_1()
             .border_color(color("--border-subtle"))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .hover(|style| style.bg(color("--background-surface-higher")))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.game_profile = None;
@@ -368,14 +368,14 @@ impl Root {
             div()
                 .w(w)
                 .h(px(h))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .bg(color("--background-mod-normal"))
         };
         let frame = div()
             .bg(color("--background-surface-high"))
             .border_1()
             .border_color(color("--border-subtle"))
-            .rounded(px(12.));
+            .rounded(px(crate::ui::theme_radius(12.)));
         match layout {
             Layout::Grid => frame
                 .p(px(16.))
@@ -385,7 +385,7 @@ impl Root {
                     div()
                         .flex_none()
                         .size(px(48.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--background-mod-normal")),
                 )
                 .child(
@@ -410,7 +410,7 @@ impl Root {
                     div()
                         .flex_none()
                         .size(px(48.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--background-mod-normal")),
                 )
                 .child(
@@ -440,7 +440,7 @@ impl Root {
         div()
             .id(id)
             .size(px(32.))
-            .rounded(px(6.))
+            .rounded(px(crate::ui::theme_radius(6.)))
             .flex()
             .items_center()
             .justify_center()
@@ -520,7 +520,7 @@ impl Root {
                             .flex()
                             .gap(px(4.))
                             .p(px(4.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-base-lowest"))
@@ -588,7 +588,7 @@ impl Root {
         let button = div()
             .id("game-communities-languages")
             .size(px(32.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .flex()
             .items_center()
             .justify_center()
@@ -620,7 +620,7 @@ impl Root {
                     )))
                     .h(px(32.))
                     .px(px(8.))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .flex()
                     .items_center()
                     .when(disabled, |this| this.opacity(0.5))
@@ -647,7 +647,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(20.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .border_1()
                             .border_color(if on {
                                 color("--checkbox-border-selected-default")
@@ -681,7 +681,7 @@ impl Root {
                             .right_0()
                             .w(px(220.))
                             .p(px(8.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-higher"))

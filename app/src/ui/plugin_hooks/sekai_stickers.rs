@@ -231,7 +231,7 @@ impl Root {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .text_color(color("--interactive-text-default"))
             .hover(|s| {
                 s.text_color(color("--interactive-text-active"))
@@ -494,7 +494,7 @@ impl Root {
                                 .flex_1()
                                 .h(px(32.))
                                 .px(px(10.))
-                                .rounded(px(6.))
+                                .rounded(px(crate::ui::theme_radius(6.)))
                                 .bg(color("--input-background-default"))
                                 .border_1()
                                 .border_color(color("--border-subtle"))
@@ -530,7 +530,7 @@ impl Root {
                                                 )))
                                                 .flex_1()
                                                 .p(px(8.))
-                                                .rounded(px(6.))
+                                                .rounded(px(crate::ui::theme_radius(6.)))
                                                 .bg(color(if sel {
                                                     "--brand-500"
                                                 } else {
@@ -598,7 +598,7 @@ impl Root {
                             div()
                                 .w(px(CANVAS_W as f32))
                                 .h(px(CANVAS_H as f32))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(color("--background-base-lowest"))
                                 .border_1()
                                 .border_color(color("--border-subtle"))
@@ -656,7 +656,7 @@ impl Root {
                             div()
                                 .h(px(64.))
                                 .p(px(8.))
-                                .rounded(px(6.))
+                                .rounded(px(crate::ui::theme_radius(6.)))
                                 .bg(color("--input-background-default"))
                                 .border_1()
                                 .border_color(color("--border-subtle"))

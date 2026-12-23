@@ -111,7 +111,7 @@ fn excluded(id: &str) -> bool {
 pub(super) fn checkbox(checked: bool) -> impl IntoElement {
     div()
         .size(px(20.))
-        .rounded(px(4.))
+        .rounded(px(crate::ui::theme_radius(4.)))
         .border_1()
         .when(checked, |this| {
             this.border_color(gpui::rgba(0x97979f1f))
@@ -320,7 +320,7 @@ impl Root {
                     .relative()
                     .h(px(182.))
                     .mb(px(8.))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .overflow_hidden()
                     .bg(solid("--background-base-lowest"))
                     .when_some(cover, |this, cover| {
@@ -328,7 +328,7 @@ impl Root {
                             img(cover)
                                 .w(px(133.))
                                 .h(px(177.))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .object_fit(gpui::ObjectFit::Contain),
                         )
                     })
@@ -429,7 +429,7 @@ impl Root {
                             .relative()
                             .child(self.anchor_probe(FIELD_PROBE))
                             .h(px(40.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(if focused {
                                 color("--input-border-active")
@@ -536,7 +536,7 @@ impl Root {
                 .id(SharedString::from(format!("server-games-option-{id}")))
                 .flex_none()
                 .h(px(40.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .cursor_pointer()
                 .hover(|style| style.bg(color("--background-mod-normal")))
                 .flex()
@@ -572,7 +572,7 @@ impl Root {
                     .top(field.bottom() + px(4.))
                     .w(field.size.width)
                     .h(px(height))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(color("--background-surface-higher"))
@@ -657,12 +657,12 @@ impl Root {
             div()
                 .size(px(26.))
                 .flex_none()
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .border_1()
                 .border_color(color("--border-muted"))
                 .overflow_hidden()
                 .when_some(picture, |this, picture| {
-                    this.child(img(picture).size(px(24.)).rounded(px(3.)))
+                    this.child(img(picture).size(px(24.)).rounded(px(crate::ui::theme_radius(3.))))
                 })
         };
         let games_row = (!games.is_empty()).then(|| {
@@ -698,7 +698,7 @@ impl Root {
                                 div()
                                     .absolute()
                                     .inset_0()
-                                    .rounded(px(4.))
+                                    .rounded(px(crate::ui::theme_radius(4.)))
                                     .bg(color("--background-scrim"))
                                     .flex()
                                     .items_center()
@@ -732,7 +732,7 @@ impl Root {
                         .max_w(px(268.))
                         .px(px(8.))
                         .py(px(4.))
-                        .rounded(px(16.))
+                        .rounded(px(crate::ui::theme_radius(16.)))
                         .border_1()
                         .border_color(color("--border-subtle"))
                         .when_some(picture, |this, picture| {

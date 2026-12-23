@@ -421,7 +421,7 @@ impl Root {
         let ringed = self.keyboard_mode() && self.keys.stops.has_focus(&handle);
         // These controls have no background, so the ring is a hollow frame, not a shadow.
         let element = tab_stop(
-            element.relative().rounded(px(4.)),
+            element.relative().rounded(px(crate::ui::theme_radius(4.))),
             &handle,
             self.modal_open() == 0,
         );

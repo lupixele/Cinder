@@ -554,7 +554,7 @@ impl Root {
                 .min_h(px(if tall { 80. } else { 40. }))
                 .px(px(12.))
                 .py(px(10.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--input-border-default"))
                 .bg(color("--input-background-default"))
@@ -604,7 +604,7 @@ impl Root {
         .then(|| {
             div()
                 .p(px(12.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color("--background-feedback-mod-critical"))
                 .text_color(color("--text-default"))
                 .text_size(px(14.))
@@ -614,7 +614,7 @@ impl Root {
             .id("clip-upload-select")
             .h(px(32.))
             .px(px(16.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .flex()
             .items_center()
             .text_size(px(14.))
@@ -668,7 +668,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .text_size(px(14.))
                 .text_color(color(if chosen {
                     "--text-strong"

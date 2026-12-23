@@ -669,7 +669,7 @@ impl Root {
                                 .min_h(px(48.))
                                 .mx(px(-12.))
                                 .p(px(12.))
-                                .rounded(px(16.))
+                                .rounded(px(crate::ui::theme_radius(16.)))
                                 .cursor_pointer()
                                 .hover(|style| {
                                     style.bg(color("--interactive-background-hover"))
@@ -721,7 +721,7 @@ impl Root {
                                 .flex()
                                 .items_center()
                                 .gap(px(8.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .border_1()
                                 .border_color(color(if focused {
                                     "--input-border-active"
@@ -740,7 +740,7 @@ impl Root {
                                             .flex()
                                             .items_center()
                                             .justify_center()
-                                            .rounded(px(4.))
+                                            .rounded(px(crate::ui::theme_radius(4.)))
                                             .cursor_pointer()
                                             .hover(|s| s.bg(color("--background-mod-normal")))
                                             .child(mask_icon("settings_close", 14., "--icon-default"))
@@ -796,7 +796,7 @@ impl Root {
                         .flex_1()
                         .min_w(px(0.))
                         .h(px(40.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(if tags_open || tag_focused {
                             color("--text-brand")
@@ -830,7 +830,7 @@ impl Root {
                                     .flex_none()
                                     .px(px(6.))
                                     .h(px(20.))
-                                    .rounded(px(10.))
+                                    .rounded(px(crate::ui::theme_radius(10.)))
                                     .bg(color("--brand-500"))
                                     .flex()
                                     .items_center()
@@ -847,7 +847,7 @@ impl Root {
                                     .id("plugins-tags-clear")
                                     .size(px(24.))
                                     .flex_none()
-                                    .rounded(px(4.))
+                                    .rounded(px(crate::ui::theme_radius(4.)))
                                     .cursor_pointer()
                                     .flex()
                                     .items_center()
@@ -873,7 +873,7 @@ impl Root {
                                 .flex_none()
                                 .w(px(28.))
                                 .h(px(32.))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .cursor_pointer()
                                 .flex()
                                 .items_center()
@@ -934,7 +934,7 @@ impl Root {
                                         )))
                                         .h(px(24.))
                                         .px(px(8.))
-                                        .rounded(px(6.))
+                                        .rounded(px(crate::ui::theme_radius(6.)))
                                         .bg(color("--background-mod-normal"))
                                         .hover(|s| s.bg(color("--background-mod-strong")))
                                         .cursor_pointer()
@@ -955,7 +955,7 @@ impl Root {
                                             .id("plugin-tags-chip-clear-all")
                                             .h(px(24.))
                                             .px(px(8.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .cursor_pointer()
                                             .flex()
                                             .items_center()
@@ -1055,7 +1055,7 @@ impl Root {
                             .flex_none()
                             .h(px(38.))
                             .px(px(10.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .cursor_pointer()
                             .hover(|s| s.bg(color("--background-mod-normal")))
                             .flex()
@@ -1113,7 +1113,7 @@ impl Root {
                                 .flex_none()
                                 .h(px(36.))
                                 .px(px(10.))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .cursor_pointer()
                                 .hover(|s| s.bg(color("--background-mod-normal")))
                                 .flex()
@@ -1130,7 +1130,7 @@ impl Root {
                                     div()
                                         .size(px(18.))
                                         .flex_none()
-                                        .rounded(px(4.))
+                                        .rounded(px(crate::ui::theme_radius(4.)))
                                         .border_1()
                                         .border_color(color(if checked {
                                             "--brand-500"
@@ -1191,7 +1191,7 @@ impl Root {
             .occlude()
             .w(anchor.size.width)
             .p(px(4.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-surface-higher"))
@@ -1262,7 +1262,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .cursor_pointer()
                 .hover(|style| style.bg(color("--control-icon-only-background-hover")))
                 .on_click(cx.listener(move |_, _, _, cx| {
@@ -1305,7 +1305,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .cursor_pointer()
                 .hover(|style| style.bg(color("--control-icon-only-background-hover")))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -1347,7 +1347,7 @@ impl Root {
                             .child(
                                 div()
                                     .px(px(6.))
-                                    .rounded(px(4.))
+                                    .rounded(px(crate::ui::theme_radius(4.)))
                                     .bg(color("--background-mod-normal"))
                                     .text_size(px(12.))
                                     .line_height(px(16.))
@@ -1358,7 +1358,7 @@ impl Root {
                                 hdr.child(
                                     div()
                                         .px(px(6.))
-                                        .rounded(px(4.))
+                                        .rounded(px(crate::ui::theme_radius(4.)))
                                         .bg(color("--status-positive"))
                                         .text_size(px(10.))
                                         .font_weight(FontWeight(700.))
@@ -1396,7 +1396,7 @@ impl Root {
         div()
             .id(SharedString::from(format!("plugin-card-{id}")))
             .p(px(16.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(solid("--background-base-lower"))
@@ -1470,7 +1470,7 @@ impl Root {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--control-secondary-border-default"))
                         .bg(color("--control-secondary-background-default"))
@@ -1529,7 +1529,7 @@ impl Root {
                             .items_center()
                             .gap(px(8.))
                             .p(px(8.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .cursor_pointer()
                             .when(selected, |this| this.bg(color("--background-mod-normal")))
                             .hover(|style| style.bg(color("--background-mod-muted")))
@@ -1564,7 +1564,7 @@ impl Root {
                             .min_h(px(40.))
                             .px(px(12.))
                             .py(px(10.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--input-border-default"))
                             .bg(color("--input-background-default"))
@@ -1695,7 +1695,7 @@ impl Root {
             let row_title = list_row_title(fields, object_key, entry, row_index, is_trailing_empty);
             let mut card = div()
                 .p(px(12.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(solid("--background-base-low"))
@@ -1725,7 +1725,7 @@ impl Root {
                                     )))
                                     .flex_none()
                                     .size(px(28.))
-                                    .rounded(px(6.))
+                                    .rounded(px(crate::ui::theme_radius(6.)))
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -1806,7 +1806,7 @@ impl Root {
                                         .min_h(px(36.))
                                         .px(px(10.))
                                         .py(px(8.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .border_1()
                                         .border_color(color("--input-border-default"))
                                         .bg(color("--input-background-default"))
@@ -1852,7 +1852,7 @@ impl Root {
                                             .items_center()
                                             .gap(px(8.))
                                             .p(px(6.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .cursor_pointer()
                                             .when(selected, |this| {
                                                 this.bg(color("--background-mod-normal"))
@@ -2017,7 +2017,7 @@ impl Root {
                     div()
                         .id("mods-import-press")
                         .flex_none()
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .child(button("mods-import", "Import", ButtonKind::Primary)),
                     "mods-import",
                     8.,
@@ -2029,7 +2029,7 @@ impl Root {
                 .when_some(outcome, |this, lines| {
                     this.mt(px(16.))
                         .p(px(12.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color(if failed {
                             "--background-feedback-mod-critical"
                         } else {
@@ -2056,7 +2056,7 @@ impl Root {
                     div()
                         .id("mods-export-press")
                         .flex_none()
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .child(button("mods-export", "Export", ButtonKind::Secondary)),
                     "mods-export",
                     8.,

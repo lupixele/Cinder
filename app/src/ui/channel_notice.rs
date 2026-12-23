@@ -152,7 +152,7 @@ impl Root {
                 .pt(px(3.))
                 .pb(px(4.))
                 .px(px(6.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(color("--control-overlay-primary-background-default"))

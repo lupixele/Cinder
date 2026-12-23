@@ -444,7 +444,7 @@ impl Render for Ghost {
             .px(px(16.))
             .flex()
             .items_center()
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .opacity(0.7)
             .bg(color("--background-mod-subtle"))
             .text_size(px(16.))
@@ -655,7 +655,7 @@ impl Root {
                 .left(px(8.))
                 .right(px(9.))
                 .h(px(4.))
-                .rounded(px(2.))
+                .rounded(px(crate::ui::theme_radius(2.)))
                 .bg(color("--green-360"))
                 .shadow(vec![gpui::BoxShadow {
                     color: color("--opacity-black-40").into(),

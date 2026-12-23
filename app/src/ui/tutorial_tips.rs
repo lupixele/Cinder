@@ -1082,7 +1082,7 @@ impl Root {
                         div()
                             .w(px(2.))
                             .h(px(6.))
-                            .rounded(px(1.))
+                            .rounded(px(crate::ui::theme_radius(1.)))
                             .bg(color("--white"))
                             .mt(px(exclaim_y * 0.25)),
                     )
@@ -1323,7 +1323,7 @@ impl Root {
             .relative()
             .w(px(width))
             .p(px(16.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(fill)
             .shadow(vec![gpui::BoxShadow {
                 color: gpui::hsla(0., 0., 0., 0.24),
@@ -1445,7 +1445,7 @@ impl Root {
             .relative()
             .w(px(240.))
             .p(px(16.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-surface-high"))
@@ -1470,7 +1470,7 @@ impl Root {
                     .top(px(4.))
                     .right(px(4.))
                     .size(px(24.))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .cursor_pointer()
                     .flex()
                     .items_center()

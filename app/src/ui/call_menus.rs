@@ -1883,14 +1883,14 @@ impl Root {
         .min_h(px(line.height()))
         .px(px(8.))
         .py(px(self.ui_density().menu_item_padding_y()))
-        .rounded(px(2.))
+        .rounded(px(crate::ui::theme_radius(2.)))
         .flex()
         .items_center()
         // `disabled_M3qk4j`: half opacity, no pointer events.
         .when(disabled, |this| this.opacity(0.5))
         .when(!disabled, |this| {
             this.cursor_pointer()
-                .hover(move |style| style.bg(focus_bg).rounded(px(4.)))
+                .hover(move |style| style.bg(focus_bg).rounded(px(crate::ui::theme_radius(4.))))
         })
         .when(!in_sub, |this| {
             this.on_hover(cx.listener(move |this, inside: &bool, _, cx| {
@@ -1968,7 +1968,7 @@ impl Root {
                 .ml(px(8.))
                 .flex_none()
                 .size(px(20.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .border_1()
                 .border_color(if on {
                     color("--checkbox-border-selected-default")
@@ -2159,7 +2159,7 @@ fn menu_frame(width: Option<f32>) -> gpui::Div {
     frame
         .relative()
         .occlude()
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .border_1()
         .border_color(color("--border-subtle"))
         .bg(color("--background-surface-higher"))

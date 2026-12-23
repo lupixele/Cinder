@@ -175,23 +175,24 @@ impl Root {
         // `pob/cL`: "No Boosts", "1 Boost", "{n} Boosts".
         let count = dc_intl::t!("pob/cL", subscriptions = boosts);
         at(0., top)
-            .w(px(696.))
+            .right(px(0.))
+            .max_w(px(696.))
             .h(px(66.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(solid("--background-surface-high"))
             .child(
                 at(13., 12.)
                     .size(px(40.))
-                    .rounded(px(12.))
+                    .rounded(px(crate::ui::theme_radius(12.)))
                     .overflow_hidden()
                     .bg(color("--background-surface-higher"))
                     .flex()
                     .items_center()
                     .justify_center()
                     .when_some(icon_image.clone(), |this, picture| {
-                        this.child(img(picture).size(px(40.)).rounded(px(12.)))
+                        this.child(img(picture).size(px(40.)).rounded(px(crate::ui::theme_radius(12.))))
                     })
                     .when(icon_image.is_none(), |this| {
                         this.child(text(acronym(name), 14., 40., 400., "--text-default"))
@@ -207,7 +208,12 @@ impl Root {
                     .child(icon("boost_gem", 12., "--guild-boosting-pink-refresh"))
                     .child(text(count, 12., 16., 600., "--text-muted"))
                     .when(tier > 0, |this| {
-                        this.child(div().size(px(4.)).rounded_full().bg(color("--text-muted")))
+                        this.child(
+                            div()
+                                .size(px(4.))
+                                .rounded(px(crate::ui::theme_radius(9999.)))
+                                .bg(color("--text-muted")),
+                        )
                             .child(text(
                                 format!("Level {tier}"),
                                 12.,
@@ -230,7 +236,7 @@ impl Root {
                     }))
                     .h(px(32.))
                     .px(px(12.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(rgba(0x97979f1f))
@@ -289,7 +295,7 @@ impl Root {
                     .id("boost-how-it-works")
                     .w(px(300.))
                     .h(px(170.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .overflow_hidden()
@@ -355,7 +361,7 @@ impl Root {
                 at(0., 211.)
                     .w(px(696.))
                     .h(px(66.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(linear_gradient(
                         90.,
                         linear_color_stop(oklab(0.35, 0.12, -0.1, 0.9), 0.),
@@ -364,7 +370,7 @@ impl Root {
                     .child(
                         at(14., 13.)
                             .size(px(40.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(rgb(88, 40, 150))
                             .flex()
                             .items_center()
@@ -412,7 +418,7 @@ impl Root {
                             .id("boost-get-nitro")
                             .h(px(32.))
                             .px(px(12.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(rgba(0xffffffff))
                             .cursor_pointer()
                             .flex()
@@ -509,14 +515,14 @@ impl Root {
                     at(0., 211.)
                         .w(px(696.))
                         .h(px(66.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--border-subtle"))
                         .bg(solid("--background-surface-high"))
                         .child(
                             at(14., 13.)
                                 .size(px(40.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(rgb(88, 40, 150))
                                 .flex()
                                 .items_center()
@@ -550,7 +556,7 @@ impl Root {
                                 .id("boost-buy-more")
                                 .h(px(32.))
                                 .px(px(14.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .border_1()
                                 .border_color(color("--border-subtle"))
                                 .bg(color("--control-primary-background-default"))
@@ -583,14 +589,14 @@ impl Root {
                         .and_then(|gid| self.images.get(&format!("guild:{gid}")).cloned());
                     let badge = div()
                         .size(px(40.))
-                        .rounded(px(10.))
+                        .rounded(px(crate::ui::theme_radius(10.)))
                         .overflow_hidden()
                         .bg(rgb(88, 40, 150))
                         .flex()
                         .items_center()
                         .justify_center()
                         .when_some(icon_image.clone(), |this, pic| {
-                            this.child(img(pic).size(px(40.)).rounded(px(10.)))
+                            this.child(img(pic).size(px(40.)).rounded(px(crate::ui::theme_radius(10.))))
                         })
                         .when(icon_image.is_none(), |this| {
                             this.child(
@@ -605,7 +611,7 @@ impl Root {
                             .id(SharedString::from(format!("boost-slot-uncancel-{idx}")))
                             .h(px(32.))
                             .px(px(12.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--control-secondary-background-default"))
@@ -629,7 +635,7 @@ impl Root {
                             .id(SharedString::from(format!("boost-slot-cancel-{idx}")))
                             .h(px(32.))
                             .px(px(12.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--control-critical-secondary-border-default"))
                             .bg(color("--control-critical-secondary-background-default"))
@@ -653,7 +659,7 @@ impl Root {
                             .w(px(696.))
                             .h(px(66.))
                             .px(px(14.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(solid("--background-surface-high"))
@@ -788,7 +794,7 @@ impl Root {
                 at(x, y)
                     .w(px(340.))
                     .h(px(94.))
-                    .rounded(px(16.))
+                    .rounded(px(crate::ui::theme_radius(16.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(solid("--background-surface-high"))
@@ -825,7 +831,7 @@ impl Root {
                     .id(group.clone())
                     .group(group.clone())
                     .w(px(696.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color(if expanded {
                         "--border-strong"

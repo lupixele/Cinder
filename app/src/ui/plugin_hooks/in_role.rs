@@ -188,7 +188,7 @@ impl Root {
                         .id(SharedString::from(format!("in-role-member-{ix}")))
                         .px(px(8.))
                         .py(px(6.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .flex()
                         .items_center()
                         .gap(px(10.))

@@ -1087,9 +1087,9 @@ impl Root {
             .w(px(72.))
             .min_h(px(72.))
             .flex_none()
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .overflow_hidden()
-            .children(art.map(|image| img(image).w(px(72.)).h(px(open.art_height)).rounded(px(4.))))
+            .children(art.map(|image| img(image).w(px(72.)).h(px(open.art_height)).rounded(px(crate::ui::theme_radius(4.)))))
             // `.clickable_1AI0dL`: pointer.
             .when_some(link, |d, link| d.cursor_pointer().on_click(follow(link)));
         let hero_inner = div()
@@ -1164,7 +1164,7 @@ impl Root {
         let hero = div()
             .parity("inventory-popout-hero")
             .p(px(8.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .flex()
             .flex_col()
             .gap(px(8.))
@@ -1180,7 +1180,7 @@ impl Root {
                         .id("inventory-steam")
                         .h(px(32.))
                         .w_full()
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--control-overlay-primary-border-default"))
                         .bg(color("--control-overlay-primary-background-default"))
@@ -1313,7 +1313,7 @@ impl Root {
             .parity("inventory-popout-replies")
             .relative()
             .p(px(16.))
-            .rounded_b(px(12.))
+            .rounded_b(px(crate::ui::theme_radius(12.)))
             .bg(color("--background-surface-high"))
             .child(
                 div()
@@ -1341,7 +1341,7 @@ impl Root {
                     .id("inventory-popout-input")
                     .min_h(px(38.))
                     .border_1()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_color(color(if focused {
                         "--input-border-active"
                     } else {
@@ -1424,7 +1424,7 @@ impl Root {
             .child(
                 div()
                     .p(px(16.))
-                    .rounded_t(px(12.))
+                    .rounded_t(px(crate::ui::theme_radius(12.)))
                     .bg(color("--background-surface-high"))
                     .child(header)
                     .child(hero),

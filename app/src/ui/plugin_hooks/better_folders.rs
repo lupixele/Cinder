@@ -307,7 +307,7 @@ impl Root {
                     .top(px(0.))
                     .w(px(FOLDER))
                     .h(px(FOLDER + guilds.len() as f32 * FOLDER))
-                    .rounded(px(16.))
+                    .rounded(px(crate::ui::theme_radius(16.)))
                     .border_1()
                     .border_color(color("--border-muted"))
                     .bg(tint.map_or(color("--background-mod-subtle"), |tint| {
@@ -318,7 +318,7 @@ impl Root {
             let button = div()
                 .id(SharedString::from(format!("better-folders-icon-{id}")))
                 .size(px(FOLDER))
-                .rounded(px(12.))
+                .rounded(px(crate::ui::theme_radius(12.)))
                 .cursor_pointer()
                 .flex()
                 .items_center()
@@ -326,7 +326,7 @@ impl Root {
                 .child(
                     div()
                         .size(px(AVATAR))
-                        .rounded(px(12.))
+                        .rounded(px(crate::ui::theme_radius(12.)))
                         .flex()
                         .items_center()
                         .justify_center()

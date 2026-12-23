@@ -217,7 +217,7 @@ impl Root {
             .child(
                 div()
                     .p(px(10.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .bg(color("--background-base-low"))
                     .flex()
                     .flex_col()
@@ -788,7 +788,7 @@ impl Root {
             div()
                 .id(SharedString::from(format!("{id}-{suffix}")))
                 .size(px(24.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .cursor_pointer()
                 .flex()
                 .items_center()
@@ -860,7 +860,7 @@ impl Root {
                         div()
                             .id(SharedString::from(format!("{id}-open")))
                             .size(px(32.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .overflow_hidden()
                             .bg(color("--background-mod-subtle"))
                             .flex()
@@ -872,7 +872,7 @@ impl Root {
                                     cx.open_url(&url);
                                 })
                             })
-                            .children(art.map(|pic| img(pic).size(px(32.)).rounded(px(4.)))),
+                            .children(art.map(|pic| img(pic).size(px(32.)).rounded(px(crate::ui::theme_radius(4.))))),
                     )
                     .child(
                         div()
@@ -900,7 +900,7 @@ impl Root {
                                     .mt(px(2.))
                                     .px(px(5.))
                                     .py(px(1.))
-                                    .rounded(px(4.))
+                                    .rounded(px(crate::ui::theme_radius(4.)))
                                     .bg(gpui::rgba(0x1db95424))
                                     .text_size(px(10.))
                                     .line_height(px(12.))
@@ -924,7 +924,7 @@ impl Root {
                         div()
                             .w_full()
                             .h(px(4.))
-                            .rounded(px(2.))
+                            .rounded(px(crate::ui::theme_radius(2.)))
                             .bg(color("--background-mod-normal"))
                             .overflow_hidden()
                             .child(

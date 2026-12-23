@@ -92,7 +92,7 @@ impl Root {
                 .flex_1()
                 .min_w(px(0.))
                 .p(px(20.))
-                .rounded(px(12.))
+                .rounded(px(crate::ui::theme_radius(12.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(color("--background-surface-higher"))

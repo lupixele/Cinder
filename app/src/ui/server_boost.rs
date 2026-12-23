@@ -377,7 +377,7 @@ impl Root {
             .w(px(202.))
             .h(px(40.))
             .pl(px(16.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(gpui::rgb(0xffffff))
             .shadow(vec![gpui::BoxShadow {
                 color: gpui::hsla(250. / 360., 0.9, 0.7, 0.45),
@@ -422,7 +422,7 @@ impl Root {
             .h(px(18.))
             .pl(px(2.))
             .pr(px(6.))
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .bg(color("--background-mod-subtle"))
             .cursor_pointer()
             .flex()
@@ -463,7 +463,7 @@ impl Root {
             })
             .h(px(40.))
             .px(px(15.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--control-primary-border-default"))
             .bg(color("--control-primary-background-default"))
@@ -494,7 +494,7 @@ impl Root {
             .relative()
             .w(px(314.))
             .h(px(180.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(gpui::rgb(0x4f505a))
             .cursor_pointer()
             .flex()
@@ -667,7 +667,7 @@ impl Root {
             div()
                 .mt(px(16.))
                 .p(px(16.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(solid("--background-base-lower"))
                 .child(
                     div()
@@ -700,7 +700,7 @@ impl Root {
                 .child(
                     div()
                         .h(px(40.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--input-border-default"))
                         .bg(color("--input-background-default"))
@@ -732,7 +732,7 @@ impl Root {
                                 .id("boost-vanity-remove")
                                 .h(px(40.))
                                 .px(px(15.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .border_1()
                                 .border_color(color("--control-critical-secondary-border-default"))
                                 .bg(color("--control-critical-secondary-background-default"))
@@ -828,7 +828,7 @@ impl Root {
                             .w(px(314.))
                             .h(px(315.))
                             .flex_none()
-                            .children(art.map(|art| img(art).w(px(314.)).h(px(312.)).rounded(px(8.)))),
+                            .children(art.map(|art| img(art).w(px(314.)).h(px(312.)).rounded(px(crate::ui::theme_radius(8.))))),
                     ),
             )
             .child(div().my(px(40.)).child(divider()))
@@ -946,7 +946,7 @@ impl Root {
                             .flex()
                             .flex_col()
                             .w(px(480.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(solid("--background-surface-high"))
@@ -957,7 +957,7 @@ impl Root {
                                     .left(px(0.))
                                     .right(px(0.))
                                     .h(px(150.))
-                                    .rounded_t(px(11.))
+                                    .rounded_t(px(crate::ui::theme_radius(11.)))
                                     .bg(linear_gradient(
                                         180.,
                                         linear_color_stop(
@@ -1039,7 +1039,7 @@ impl Root {
                                                 .relative()
                                                 .w(px(320.))
                                                 .h(px(180.))
-                                                .rounded(px(4.))
+                                                .rounded(px(crate::ui::theme_radius(4.)))
                                                 .overflow_hidden()
                                                 .child(
                                                     img(picture)
@@ -1047,7 +1047,7 @@ impl Root {
                                                         .top_0()
                                                         .left_0()
                                                         .size_full()
-                                                        .rounded(px(4.))
+                                                        .rounded(px(crate::ui::theme_radius(4.)))
                                                         .object_fit(gpui::ObjectFit::Cover),
                                                 )
                                                 .child(
@@ -1093,7 +1093,7 @@ impl Root {
                                     div()
                                         .id("boost-this-server")
                                         .h(px(40.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .bg(gpui::rgb(0xffffff))
                                         .shadow(vec![gpui::BoxShadow {
                                             color: gpui::hsla(250. / 360., 0.9, 0.7, 0.45),
@@ -1141,7 +1141,7 @@ impl Root {
                                     .top(px(8.))
                                     .right(px(8.))
                                     .size(px(38.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .cursor_pointer()
                                     .flex()
                                     .items_center()
@@ -1304,7 +1304,7 @@ impl Root {
                                 .relative()
                                 .w_full()
                                 .h(px(26.))
-                                .rounded(px(9999.))
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .overflow_hidden()
                                 .bg(solid("--background-base-low"))
                                 .when(fill_width > 0., |track| {
@@ -1315,7 +1315,7 @@ impl Root {
                                             .left(px(BOOST_BAR_INSET))
                                             .h(px(22.))
                                             .w(px(fill_width))
-                                            .rounded(px(11.))
+                                            .rounded(px(crate::ui::theme_radius(11.)))
                                             .when(fraction <= 0.05, |bar| {
                                                 bar.rounded_tr(px(0.)).rounded_br(px(0.))
                                             })

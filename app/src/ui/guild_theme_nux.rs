@@ -88,7 +88,7 @@ impl Root {
         let preview = div()
             .w_full()
             .h(px(160.))
-            .rounded(px(10.))
+            .rounded(px(crate::ui::theme_radius(10.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .overflow_hidden()
@@ -113,7 +113,7 @@ impl Root {
                 div()
                     .w(px(104.))
                     .h_full()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(rgba(0x00000044))
                     .p(px(8.))
                     .flex()
@@ -131,21 +131,21 @@ impl Root {
                         div()
                             .h(px(8.))
                             .w(px(72.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .bg(rgba(0xffffff33)),
                     )
                     .child(
                         div()
                             .h(px(8.))
                             .w(px(58.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .bg(rgba(0xffffff22)),
                     )
                     .child(
                         div()
                             .h(px(8.))
                             .w(px(66.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .bg(rgba(0xffffff22)),
                     ),
             )
@@ -154,7 +154,7 @@ impl Root {
                 div()
                     .flex_1()
                     .h_full()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(rgba(0x00000033))
                     .p(px(10.))
                     .flex()
@@ -179,7 +179,7 @@ impl Root {
                                         div()
                                             .h(px(9.))
                                             .w(px(120.))
-                                            .rounded(px(4.))
+                                            .rounded(px(crate::ui::theme_radius(4.)))
                                             .bg(rgba(0xffffff44)),
                                     ),
                             )
@@ -197,7 +197,7 @@ impl Root {
                                         div()
                                             .h(px(9.))
                                             .w(px(150.))
-                                            .rounded(px(4.))
+                                            .rounded(px(crate::ui::theme_radius(4.)))
                                             .bg(rgba(0xffffff33)),
                                     ),
                             ),
@@ -205,7 +205,7 @@ impl Root {
                     .child(
                         div()
                             .h(px(22.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .bg(rgba(0x00000044))
                             .px(px(8.))
                             .flex()
@@ -228,7 +228,7 @@ impl Root {
                 .left_0()
                 .right_0()
                 .top(px(44.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(color("--background-base-lower"))
@@ -264,7 +264,7 @@ impl Root {
                                 .cursor_pointer()
                                 .px(px(10.))
                                 .py(px(8.))
-                                .rounded(px(6.))
+                                .rounded(px(crate::ui::theme_radius(6.)))
                                 .when(selected, |d| d.bg(rgba(0x5865f233)))
                                 .hover(|s| s.bg(color("--background-mod-subtle")))
                                 .flex()
@@ -319,7 +319,7 @@ impl Root {
                         div()
                             .id("guild-theme-nux-modal")
                             .w(px(460.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))
@@ -373,7 +373,7 @@ impl Root {
                                                     .id("guild-theme-nux-close")
                                                     .flex_none()
                                                     .size(px(30.))
-                                                    .rounded(px(6.))
+                                                    .rounded(px(crate::ui::theme_radius(6.)))
                                                     .cursor_pointer()
                                                     .flex()
                                                     .items_center()
@@ -413,7 +413,7 @@ impl Root {
                                                     .cursor_pointer()
                                                     .h(px(40.))
                                                     .px(px(12.))
-                                                    .rounded(px(8.))
+                                                    .rounded(px(crate::ui::theme_radius(8.)))
                                                     .border_1()
                                                     .border_color(color("--border-subtle"))
                                                     .bg(color("--background-base-lowest"))
@@ -450,7 +450,7 @@ impl Root {
                                     .when(is_personal, |col| {
                                         col.child(
                                             div()
-                                                .rounded(px(8.))
+                                                .rounded(px(crate::ui::theme_radius(8.)))
                                                 .border_1()
                                                 .border_color(color("--status-warning"))
                                                 .bg(rgba(0xf0b2321a))
@@ -473,7 +473,7 @@ impl Root {
                                     })
                                     .children(modal.error.as_ref().map(|err| {
                                         div()
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .border_1()
                                             .border_color(color("--status-danger"))
                                             .bg(rgba(0xda373c1a))
@@ -500,7 +500,7 @@ impl Root {
                                             .cursor_pointer()
                                             .px(px(20.))
                                             .h(px(36.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .bg(if is_personal {
                                                 color("--control-secondary-background-default")
                                             } else {
@@ -611,7 +611,7 @@ impl Root {
                     )))
                     .w(px(56.))
                     .h(px(48.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(gpui::linear_gradient(
                         135.,
                         gpui::linear_color_stop(rgba(c1), 0.),
@@ -702,7 +702,7 @@ impl Root {
                                 div()
                                     .mt(px(4.))
                                     .p(px(3.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--background-base-lower"))
                                     .flex()
                                     .gap(px(4.))
@@ -711,7 +711,7 @@ impl Root {
                                             .id("guild-theme-dark")
                                             .flex_1()
                                             .h(px(30.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .bg(if !ed.preview_light {
                                                 color("--background-mod-subtle")
                                             } else {
@@ -737,7 +737,7 @@ impl Root {
                                             .id("guild-theme-light")
                                             .flex_1()
                                             .h(px(30.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .bg(if ed.preview_light {
                                                 color("--background-mod-subtle")
                                             } else {
@@ -920,7 +920,7 @@ impl Root {
                                     .id("guild-theme-surprise")
                                     .flex_1()
                                     .h(px(34.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--control-secondary-background-default"))
                                     .hover(|s| s.bg(color("--control-secondary-background-hover")))
                                     .cursor_pointer()
@@ -946,7 +946,7 @@ impl Root {
                                     .id("guild-theme-reset")
                                     .flex_1()
                                     .h(px(34.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--control-secondary-background-default"))
                                     .when(!ed.has_changes, |b| b.opacity(0.5))
                                     .when(ed.has_changes, |b| {
@@ -996,7 +996,7 @@ impl Root {
                             .id("guild-theme-back")
                             .flex_1()
                             .h(px(38.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--control-secondary-background-default"))
                             .hover(|s| s.bg(color("--control-secondary-background-hover")))
                             .cursor_pointer()
@@ -1017,7 +1017,7 @@ impl Root {
                             .id("guild-theme-apply")
                             .flex_1()
                             .h(px(38.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--control-primary-background-default"))
                             .when(!ed.has_changes, |b| b.opacity(0.5))
                             .when(ed.has_changes, |b| {
@@ -1073,7 +1073,7 @@ impl Root {
                     div()
                         .id("guild-theme-confirm-dialog")
                         .w(px(420.))
-                        .rounded(px(12.))
+                        .rounded(px(crate::ui::theme_radius(12.)))
                         .bg(color("--modal-background"))
                         .border_1()
                         .border_color(color("--border-subtle"))
@@ -1116,7 +1116,7 @@ impl Root {
                                         .id("guild-theme-confirm-cancel")
                                         .h(px(36.))
                                         .px(px(16.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .bg(color("--control-secondary-background-default"))
                                         .hover(|s| {
                                             s.bg(color("--control-secondary-background-hover"))
@@ -1140,7 +1140,7 @@ impl Root {
                                         .id("guild-theme-confirm-ok")
                                         .h(px(36.))
                                         .px(px(16.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .bg(color("--control-primary-background-default"))
                                         .hover(|s| {
                                             s.bg(color("--control-primary-background-hover"))

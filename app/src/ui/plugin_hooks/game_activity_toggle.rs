@@ -65,7 +65,7 @@ impl Root {
             .id("game-activity-toggle")
             .group("game-activity-toggle")
             .size(px(32.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .flex()
             .items_center()
             .justify_center()

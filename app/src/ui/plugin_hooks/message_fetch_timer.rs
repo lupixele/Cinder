@@ -152,7 +152,7 @@ impl Root {
             .id("message-fetch-timer-badge")
             .h(px(28.))
             .px(px(6.))
-            .rounded(px(6.))
+            .rounded(px(crate::ui::theme_radius(6.)))
             .flex_none()
             .flex()
             .items_center()

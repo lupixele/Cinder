@@ -1195,7 +1195,7 @@ fn small_button(text: &'static str, background: Rgba, border: Rgba, foreground: 
         .flex_none()
         .h(px(32.))
         .px(px(11.))
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .border_1()
         .border_color(border)
         .bg(background)
@@ -2320,7 +2320,7 @@ impl Root {
                 .left_0()
                 .w_full()
                 .h(px(bar_height))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .overflow_hidden()
         };
         let focus = self
@@ -2646,7 +2646,7 @@ impl Root {
                 .child(
                     div()
                         .h(px(8.))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .bg(color(if voice && !disabled {
                             "--green-230"
                         } else {
@@ -2727,7 +2727,7 @@ impl Root {
             .w_full()
             .pl(px(12.))
             .pr(px(8.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--input-border-default"))
             .bg(color("--input-background-default"))
@@ -2892,7 +2892,7 @@ impl Root {
                                 .when(flip_up, |d| d.bottom(px(48.)))
                                 .left_0()
                                 .right_0()
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .border_1()
                                 .border_color(color("--border-subtle"))
                                 .bg(color("--background-surface-higher"))
@@ -3158,7 +3158,7 @@ impl Root {
             .flex_none()
             .w(px(RECORDER))
             .h(px(44.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .bg(color("--input-background-default"))
             .cursor_pointer()

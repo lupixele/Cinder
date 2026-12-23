@@ -585,7 +585,14 @@ pub(crate) fn theme_radii() -> dc_themes::ThemeRadii {
     if THEME_OVERRIDES_SUSPENDED.load(std::sync::atomic::Ordering::Relaxed) {
         return dc_themes::ThemeRadii::default();
     }
-    crate::themes::active_radii(theme())
+    let css = crate::themes::active_radii(theme());
+    if css.is_active() {
+        css
+    } else if theme_layout().is_some() {
+        system24::radii()
+    } else {
+        css
+    }
 }
 
 pub(crate) fn theme_surfaces() -> dc_themes::ThemeSurfaces {
@@ -1479,7 +1486,7 @@ pub(super) fn has_theme_panel_labels() -> bool {
     {
         return false;
     }
-    crate::themes::has_panel_labels(theme())
+    theme_layout().is_some() || crate::themes::has_panel_labels(theme())
 }
 
 fn panel_label_slot(id: &'static str) -> Option<dc_themes::PanelLabelSlot> {
@@ -21158,9 +21165,11 @@ impl Root {
                             )
                             .into_any_element(),
                     })
-                    .children(detached.and_then(|layout| {
-                        theme_panel_border("panel-frame-input-frame", layout)
-                    }));
+                    .children(
+                        detached
+                            .filter(|_| crate::themes::has_panel_labels(theme()))
+                            .and_then(|layout| theme_panel_border("panel-frame-input-frame", layout)),
+                    );
                 plugin_hooks::dragify::attach_drop_handlers(composer_box, cx)
                     .id("panel-frame-input")
                     .group("input")
@@ -23810,8 +23819,13 @@ impl Render for Root {
                                         // (`resizeHandle_FrbQJp`) before the panel. Under a colour theme the
                                         // borders are drawn over the rows (see `themed_chat_borders`); the
                                         // handle's gap is a sibling showing the window's frame.
-                                        .when(beside_panel && !themed, |chat| {
-                                            chat.border_r_1().rounded_tr(px(12.)).mr(px(8.))
+                                        .when(beside_panel && !themed && layout.is_none(), |chat| {
+                                            chat.border_r_1()
+                                                .rounded_tr(px(theme_radius(12.)))
+                                                .mr(px(8.))
+                                        })
+                                        .when(beside_panel && layout.is_some(), |chat| {
+                                            chat.mr(px(layout.unwrap().gap))
                                         })
                                         .when(beside_panel && themed, |chat| {
                                             chat.child(

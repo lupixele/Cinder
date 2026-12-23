@@ -599,7 +599,7 @@ impl Root {
                                     .items_center()
                                     .gap(px(8.))
                                     .p(px(8.))
-                                    .rounded(px(5.))
+                                    .rounded(px(crate::ui::theme_radius(5.)))
                                     // Where View Role Members opens its popout from.
                                     .children(role.map(|role| {
                                         self.anchor_probe(format!("permissions-viewer-role-{role}"))
@@ -837,7 +837,7 @@ impl Root {
             .relative()
             .h(px(24.))
             .p(px(4.))
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .border_1()
             .border_color(border)
             .cursor_pointer()
@@ -893,7 +893,7 @@ impl Root {
             .pr(px(8.))
             .border_1()
             .border_color(color("--border-subtle"))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .flex()
             .items_center()
             .child(
@@ -1083,7 +1083,7 @@ impl Root {
             gpui::deferred(
                 card.occlude()
                     .p(px(16.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(color("--background-surface-high"))

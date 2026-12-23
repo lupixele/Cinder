@@ -52,7 +52,7 @@ impl Root {
         let btn = div()
             .id("mic-loopback-tester-btn")
             .size(px(32.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .cursor_pointer()
             .flex()
             .items_center()

@@ -239,7 +239,7 @@ impl Root {
             .w(px(WIDTH - 2. - 16.))
             .pl(px(8.))
             .pr(px(8.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .flex()
             .items_center()
             // `clickable_J1Adu_` (and its hover) only while not selected.
@@ -327,7 +327,7 @@ impl Root {
             .max_h(px(limit))
             .flex()
             .flex_col()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-surface-higher"))

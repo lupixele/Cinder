@@ -395,7 +395,7 @@ impl Root {
                     div()
                         .id(SharedString::from(id))
                         .size(px(26.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -478,7 +478,7 @@ impl Root {
                         .child(
                             div()
                                 .size(px(22.))
-                                .rounded(px(6.))
+                                .rounded(px(crate::ui::theme_radius(6.)))
                                 .bg(color(quality.background()))
                                 .flex_none()
                                 .flex()

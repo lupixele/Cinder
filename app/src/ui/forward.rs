@@ -1323,7 +1323,7 @@ impl Root {
             .min_h(px(48.))
             .ml(px(-8.))
             .px(px(8.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .when(blocked.is_none(), |this| {
                 this.cursor_pointer()
                     .hover(|style| style.bg(color("--interactive-background-hover")))
@@ -1452,7 +1452,7 @@ impl Root {
                     .size(px(thumb_size))
                     .flex_none()
                     .when(i > 0, |d| d.ml(px(-12.)))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .when(!single_sku, |d| {
                         d.border_2()
                             .border_color(color("--background-surface-high"))
@@ -1597,7 +1597,7 @@ impl Root {
                     .max_w(px(400.))
                     .h(px(140.))
                     .max_h(px(250.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--background-base-lowest"))
                     .border_1()
                     .border_color(color("--border-subtle"))
@@ -1609,7 +1609,7 @@ impl Root {
                         img(im)
                             .max_w(px(400.))
                             .max_h(px(250.))
-                            .rounded(px(7.))
+                            .rounded(px(crate::ui::theme_radius(7.)))
                             .object_fit(gpui::ObjectFit::Contain)
                             .into_any_element()
                     } else {
@@ -1666,7 +1666,7 @@ impl Root {
         div()
             .w_full()
             .p(px(12.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-base-lowest"))
             .border_1()
             .border_color(color("--border-subtle"))
@@ -1835,7 +1835,7 @@ impl Root {
             .h(px(height))
             .pt(px(8.))
             .pb(px(16.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(super::settings::client_theme::solid(
@@ -1888,7 +1888,7 @@ impl Root {
                                     .mt(px(-16.))
                                     .mr(px(-16.))
                                     .size(px(40.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .cursor_pointer()
                                     .flex()
                                     .items_center()
@@ -1924,7 +1924,7 @@ impl Root {
                 div().pt(px(16.)).px(px(24.)).child(
                     div()
                         .h(px(40.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(if search_focused {
                             color("--input-border-active")
@@ -2009,7 +2009,7 @@ impl Root {
                                     .top(px(0.))
                                     .bottom(px(0.))
                                     .w(px(4.))
-                                    .rounded(px(2.))
+                                    .rounded(px(crate::ui::theme_radius(2.)))
                                     .bg(color("--border-subtle")),
                             )
                             // Not in the pinned client: BetterForwards' pickers in place of the file line (`ForwardPicker`).
@@ -2078,7 +2078,7 @@ impl Root {
                                             div()
                                                 .size(px(56.))
                                                 .flex_none()
-                                                .rounded(px(8.))
+                                                .rounded(px(crate::ui::theme_radius(8.)))
                                                 .bg(gpui::rgba(0x0000000a)),
                                         )
                                 } else if sharing.is_some()
@@ -2119,7 +2119,7 @@ impl Root {
                                 .flex_1()
                                 .min_w(px(0.))
                                 .min_h(px(40.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .border_1()
                                 .border_color(if note_focused {
                                     color("--input-border-active")
@@ -2188,7 +2188,7 @@ impl Root {
                                     .id("moment-share-copy-image")
                                     .h(px(40.))
                                     .px(px(14.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--control-secondary-background-default"))
                                     .when(!copied, |d| {
                                         d.cursor_pointer().hover(|s| {
@@ -2232,7 +2232,7 @@ impl Root {
                                 div()
                                     .id("activity-share-copy-link")
                                     .size(px(40.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--control-secondary-background-default"))
                                     .hover(|style| {
                                         style.bg(color("--control-secondary-background-hover"))
@@ -2272,7 +2272,7 @@ impl Root {
                             div()
                                 .id("share-copy-link")
                                 .size(px(40.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(color("--control-secondary-background-default"))
                                 .hover(|style| {
                                     style.bg(color("--control-secondary-background-hover"))
@@ -2300,7 +2300,7 @@ impl Root {
                             .id("forward-send")
                             .w(px(100.))
                             .h(px(40.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--control-primary-border-default"))
                             .bg(color("--control-primary-background-default"))
@@ -2368,7 +2368,7 @@ impl Root {
                 div()
                     .size(px(36.))
                     .flex_none()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(gpui::rgba(0x04363aff))
                     .border_1()
                     .border_color(gpui::rgba(0x34e2f1ff))
@@ -2470,7 +2470,7 @@ impl Root {
                     .relative()
                     .flex_none()
                     .size(px(56.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .overflow_hidden()
                     .bg(color("--background-base-lowest"))
                     .border_1()
@@ -2481,7 +2481,7 @@ impl Root {
                     .child(match thumb {
                         Some(pic) => img(pic)
                             .size_full()
-                            .rounded(px(7.))
+                            .rounded(px(crate::ui::theme_radius(7.)))
                             .object_fit(gpui::ObjectFit::Cover)
                             .into_any_element(),
                         None => icon("activity_rocket", 22., "--icon-subtle").into_any_element(),

@@ -349,7 +349,7 @@ impl Root {
                         div()
                             .h(px(24.))
                             .px(px(8.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .bg(gpui::rgba(0x131318cc))
                             .border_1()
                             .border_color(color("--border-subtle"))
@@ -377,7 +377,7 @@ impl Root {
                     .relative()
                     .w(px(video_w))
                     .h(px(video_h))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .overflow_hidden()
                     .bg(color("--black-500"))
                     .cursor_pointer()
@@ -390,7 +390,7 @@ impl Root {
                     .children(shown_frame.map(|frame| {
                         img(frame)
                             .size_full()
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .object_fit(ObjectFit::Fill)
                             .into_any_element()
                     }))
@@ -651,10 +651,10 @@ impl Root {
                 .absolute()
                 .top_0()
                 .when(is_start, |d| {
-                    d.left_0().rounded_tl(px(12.)).rounded_bl(px(12.))
+                    d.left_0().rounded_tl(px(crate::ui::theme_radius(12.))).rounded_bl(px(crate::ui::theme_radius(12.)))
                 })
                 .when(!is_start, |d| {
-                    d.right_0().rounded_tr(px(12.)).rounded_br(px(12.))
+                    d.right_0().rounded_tr(px(crate::ui::theme_radius(12.))).rounded_br(px(crate::ui::theme_radius(12.)))
                 })
                 .w(px(16.))
                 .h_full()
@@ -664,7 +664,7 @@ impl Root {
                 .items_center()
                 .justify_center()
                 // 503535 / cropArrow_wUYaqe: the visible grip inside each crop handle.
-                .child(div().w(px(2.)).h(px(16.)).rounded(px(100.)).bg(gpui::Rgba {
+                .child(div().w(px(2.)).h(px(16.)).rounded(px(crate::ui::theme_radius(100.))).bg(gpui::Rgba {
                     a: 0.7,
                     ..color("--white")
                 }))
@@ -750,7 +750,7 @@ impl Root {
             .flex_none()
             .w(px(strip_w))
             .h(px(STRIP_HEIGHT))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(strip_bg)
             .when(dragging, |d| d.cursor_grabbing())
             .when(!dragging, |d| d.cursor_pointer())
@@ -778,7 +778,7 @@ impl Root {
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle")),
             )
@@ -923,7 +923,7 @@ impl Root {
             .mx(px(16.))
             .mb(px(16.))
             .h(px(CARD))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--border-normal"))
             .overflow_hidden()
@@ -993,7 +993,7 @@ impl Root {
         };
         let card = || {
             div()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--border-muted"))
                 .bg(color("--background-mod-subtle"))
@@ -1059,13 +1059,13 @@ impl Root {
                             .flex_none()
                             .w(px(40.))
                             .h(px(30.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .overflow_hidden()
                             .bg(color("--black-500"))
                             .children(thumbnail.map(|thumbnail| {
                                 img(thumbnail)
                                     .size_full()
-                                    .rounded(px(4.))
+                                    .rounded(px(crate::ui::theme_radius(4.)))
                                     .object_fit(ObjectFit::Cover)
                                     .into_any_element()
                             })),
@@ -1154,7 +1154,7 @@ impl Root {
                                     div()
                                         .px(px(6.))
                                         .py(px(1.))
-                                        .rounded(px(100.))
+                                        .rounded(px(crate::ui::theme_radius(100.)))
                                         .bg(color("--background-mod-strong"))
                                         .text_size(px(11.))
                                         .line_height(px(14.))

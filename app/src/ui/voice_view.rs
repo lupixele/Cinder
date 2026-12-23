@@ -771,16 +771,16 @@ fn viewer_pile(viewers: &[Option<std::sync::Arc<gpui::Image>>]) -> AnyElement {
                         div()
                             .when(index > 0, |this| this.ml(px(-2.)))
                             .size(px(24.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radii().avatar_or(12.)))
                             .overflow_hidden()
                             .bg(mid("--background-mod-strong"))
-                            // The avatar is round itself (`SIZE_24` of module 97808): the box's
-                            // corners do not clip a picture drawn in it.
-                            .children(
-                                avatar
-                                    .clone()
-                                    .map(|picture| img(picture).size(px(24.)).rounded_full()),
-                            )
+                            // The avatar is round by default (`SIZE_24` of module 97808), or follows
+                            // the active theme's avatar radius.
+                            .children(avatar.clone().map(|picture| {
+                                img(picture)
+                                    .size(px(24.))
+                                    .rounded(px(crate::ui::theme_radii().avatar_or(12.)))
+                            }))
                             .into_any_element()
                     }
                 }),
@@ -4340,7 +4340,10 @@ impl Root {
                                     .bg(mid("--interactive-icon-default")),
                             )
                             .children(crumb.avatar.clone().map(|picture| {
-                                img(picture).flex_none().size(px(24.)).rounded_full()
+                                img(picture)
+                                    .flex_none()
+                                    .size(px(24.))
+                                    .rounded(px(crate::ui::theme_radii().avatar_or(12.)))
                             }))
                             .child(div().min_w_0().truncate().child(crumb.title.clone()))
                     }))
@@ -5055,7 +5058,7 @@ impl Root {
                     .id("call-disconnect")
                     .w(px(66. * scale))
                     .h(px(50. * scale))
-                    .rounded(px(12. * scale))
+                    .rounded(px(crate::ui::theme_radius(12. * scale)))
                     .when(nub_shown, |this| {
                         this.rounded_r(px(crate::ui::theme_radius(0.)))
                     })
@@ -5901,13 +5904,16 @@ impl Root {
             .into_iter()
             .map(|state| self.user_of(state.user_id))
             .collect();
+        let avatar_radius = crate::ui::theme_radii().avatar_or(24.);
         let avatars = people.iter().take(5).map(|user| {
             let picture = self.images.get(&super::avatar_source(user).0).cloned();
             div()
                 .size(px(48.))
-                .rounded_full()
+                .rounded(px(avatar_radius))
                 .overflow_hidden()
-                .children(picture.map(|picture| img(picture).size(px(48.)).rounded_full()))
+                .children(
+                    picture.map(|picture| img(picture).size(px(48.)).rounded(px(avatar_radius))),
+                )
         });
         div()
             .absolute()

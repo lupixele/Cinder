@@ -1254,7 +1254,7 @@ impl Root {
     /// `AP` before the answer arrives.
     pub(super) fn discovery_checking() -> AnyElement {
         div()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(solid("--background-surface-high"))
@@ -1294,7 +1294,7 @@ impl Root {
             })
             .cloned();
         let mut list = div()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(solid("--background-surface-high"))
@@ -1342,7 +1342,7 @@ impl Root {
                 div()
                     .size(px(20.))
                     .flex_none()
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(color("--brand-500"))

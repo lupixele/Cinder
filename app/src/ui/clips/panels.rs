@@ -350,7 +350,7 @@ impl Root {
                 .flex_1()
                 .min_w(px(0.))
                 .h(px(47.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .overflow_hidden()
                 .relative()
                 .bg(color("--background-mod-subtle"))
@@ -378,7 +378,7 @@ impl Root {
             let slot = slot.children(picture.map(|picture| {
                 img(picture)
                     .size_full()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .object_fit(ObjectFit::Cover)
                     .into_any_element()
             }));
@@ -391,7 +391,7 @@ impl Root {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(gpui::rgba(0x0000_0073))
                         .text_size(px(14.))
                         .line_height(px(18.))

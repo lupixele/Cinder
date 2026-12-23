@@ -228,7 +228,7 @@ pub(super) fn track_layers(
         .right_0()
         .top(px((SLIDER_HEIGHT - bar_h) / 2.))
         .h(px(bar_h))
-        .rounded(px(4.))
+        .rounded(px(crate::ui::theme_radius(4.)))
         .overflow_hidden()
         .bg(palette.resolve("--slider-track-background"))
         .child(

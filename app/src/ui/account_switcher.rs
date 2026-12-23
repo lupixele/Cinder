@@ -376,7 +376,7 @@ impl Root {
                     .h(px(40.))
                     .flex_none()
                     .p(px(8.))
-                    .rounded(px(2.))
+                    .rounded(px(crate::ui::theme_radius(2.)))
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -387,7 +387,7 @@ impl Root {
                     .hover(|style| {
                         style
                             .bg(color("--interactive-background-hover"))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                     })
                     .child(self.account_avatar(account, 24., cx))
                     .child({
@@ -438,7 +438,7 @@ impl Root {
                 .h(px(34.))
                 .flex_none()
                 .p(px(8.))
-                .rounded(px(2.))
+                .rounded(px(crate::ui::theme_radius(2.)))
                 .flex()
                 .items_center()
                 .cursor_pointer()
@@ -449,7 +449,7 @@ impl Root {
                 .hover(|style| {
                     style
                         .bg(color("--interactive-background-hover"))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                 })
                 .child(dc_intl::t!("WbFpq4"))
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -485,7 +485,7 @@ impl Root {
                     .top(px(top))
                     .w(px(220.))
                     .p(px(8.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--background-surface-higher"))
                     .border_1()
                     .border_color(color("--border-subtle"))
@@ -603,7 +603,7 @@ impl Root {
                                 .id(SharedString::from(format!("manage-account-action-{id}")))
                                 .h(px(32.))
                                 .px(px(12.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(color("--control-secondary-background-default"))
                                 .hover(|s| s.bg(color("--control-secondary-background-hover")))
                                 .border_1()
@@ -641,7 +641,7 @@ impl Root {
                                 .id(SharedString::from(format!("manage-more-{id}")))
                                 .size(px(40.))
                                 .flex_none()
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -665,7 +665,7 @@ impl Root {
         let list = div()
             .flex()
             .flex_col()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--interactive-background-hover"))
             .children(cards);
         let full =
@@ -818,7 +818,7 @@ impl Root {
             .id("account-more-menu")
             .occlude()
             .w(px(144.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-surface-higher"))
             .border_1()
             .border_color(color("--border-subtle"))
@@ -835,7 +835,7 @@ impl Root {
                     .id("account-log-out")
                     .h(px(34.))
                     .p(px(8.))
-                    .rounded(px(2.))
+                    .rounded(px(crate::ui::theme_radius(2.)))
                     .flex()
                     .items_center()
                     .cursor_pointer()
@@ -847,7 +847,7 @@ impl Root {
                     .hover(|style| {
                         style
                             .bg(color("--background-feedback-mod-critical"))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                     })
                     .child(dc_intl::t("lSLMaU"))
                     .on_click(cx.listener(move |this, _, _, cx| {

@@ -2464,11 +2464,11 @@ impl Root {
             search_hint::DEFAULT
         };
         let bounds = self.shop.scroll.bounds();
-        let right_inset = crate::ui::theme_layout().map_or(0., |l| l.gap + l.border_width);
+        let right_inset = crate::ui::theme_layout().map_or(0., |l| l.border_width * 2.);
         let panel_w = if bounds.size.width > px(0.) {
-            f32::from(bounds.size.width)
+            (f32::from(bounds.size.width) - right_inset).max(0.)
         } else {
-            (f32::from(window.viewport_size().width) - 375. - right_inset).max(0.)
+            (self.page_width_for(f32::from(window.viewport_size().width)) - right_inset).max(0.)
         };
         let balance_text = self.shop.balance.unwrap_or(0).to_string();
         let balance_w = 24. + 20. + 2. + self.shop_nav_text_width(window, &balance_text, 16., 600.);

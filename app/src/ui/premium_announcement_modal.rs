@@ -129,7 +129,7 @@ impl Root {
                     div()
                         .size(px(70.))
                         .flex_none()
-                        .rounded(px(10.))
+                        .rounded(px(crate::ui::theme_radius(10.)))
                         .overflow_hidden()
                         .bg(color("--background-surface-highest"))
                         .flex()
@@ -138,7 +138,7 @@ impl Root {
                         .child(match card_img {
                             Some(im) => img(im)
                                 .size_full()
-                                .rounded(px(10.))
+                                .rounded(px(crate::ui::theme_radius(10.)))
                                 .object_fit(gpui::ObjectFit::Cover)
                                 .into_any_element(),
                             None => icon("nitro_wheel", 28., "--text-brand").into_any_element(),
@@ -148,7 +148,7 @@ impl Root {
                         .w(px(120.))
                         .h(px(80.))
                         .flex_none()
-                        .rounded(px(10.))
+                        .rounded(px(crate::ui::theme_radius(10.)))
                         .overflow_hidden()
                         .bg(color("--background-surface-highest"))
                         .flex()
@@ -157,7 +157,7 @@ impl Root {
                         .child(match card_img {
                             Some(im) => img(im)
                                 .size_full()
-                                .rounded(px(10.))
+                                .rounded(px(crate::ui::theme_radius(10.)))
                                 .object_fit(gpui::ObjectFit::Cover)
                                 .into_any_element(),
                             None => icon("nitro_wheel", 30., "--text-brand").into_any_element(),
@@ -167,7 +167,7 @@ impl Root {
                 let mut box_el = div()
                     .id(SharedString::from(format!("premium-ann-card-{i}")))
                     .relative()
-                    .rounded(px(16.))
+                    .rounded(px(crate::ui::theme_radius(16.)))
                     .bg(color("--background-mod-muted"))
                     .border_1()
                     .border_color(color("--border-subtle"))
@@ -262,7 +262,7 @@ impl Root {
                             .relative()
                             .w(px(716.))
                             .max_h(px(660.))
-                            .rounded(px(16.))
+                            .rounded(px(crate::ui::theme_radius(16.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))
@@ -327,7 +327,7 @@ impl Root {
                                         div()
                                             .w(px(620.))
                                             .h(px(240.))
-                                            .rounded(px(16.))
+                                            .rounded(px(crate::ui::theme_radius(16.)))
                                             .overflow_hidden()
                                             .bg(linear_gradient(
                                                 135.,
@@ -340,7 +340,7 @@ impl Root {
                                             .child(match hero_img {
                                                 Some(im) => img(im)
                                                     .size_full()
-                                                    .rounded(px(16.))
+                                                    .rounded(px(crate::ui::theme_radius(16.)))
                                                     .object_fit(gpui::ObjectFit::Cover)
                                                     .into_any_element(),
                                                 None => div()
@@ -435,7 +435,7 @@ impl Root {
                                                     .id("premium-announcement-cta")
                                                     .h(px(44.))
                                                     .px(px(28.))
-                                                    .rounded(px(8.))
+                                                    .rounded(px(crate::ui::theme_radius(8.)))
                                                     .bg(linear_gradient(
                                                         90.,
                                                         linear_color_stop(rgba(0xb845c1ff), 0.),

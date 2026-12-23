@@ -145,7 +145,7 @@ impl Root {
                             .w(px(spine_width))
                             .border_l_2()
                             .border_b_2()
-                            .rounded_bl(px(8.))
+                            .rounded_bl(px(crate::ui::theme_radius(8.)))
                             .border_color(color("--border-subtle")),
                     )
                 })
@@ -157,7 +157,7 @@ impl Root {
                         .max_w(px(480.))
                         .min_w(px(0.))
                         .p(px(8.))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .border_1()
                         .border_color(color("--border-subtle"))
                         .bg(color("--background-surface-high"))

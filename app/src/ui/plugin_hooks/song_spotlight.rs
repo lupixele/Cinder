@@ -584,7 +584,7 @@ impl Root {
             div()
                 .w_full()
                 .p(px(12.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color("--background-surface-high"))
                 .border_1()
                 .border_color(color("--border-subtle"))
@@ -654,14 +654,14 @@ impl Root {
                 && let Some(thumb) = render.thumbnail_url
                 && let Some(im) = self.images.get(&thumb).cloned()
             {
-                icons.push(img(im).size(px(22.)).rounded(px(4.)).into_any_element());
+                icons.push(img(im).size(px(22.)).rounded(px(crate::ui::theme_radius(4.))).into_any_element());
             }
         }
         div()
             .id(("ss-collapsed", user))
             .w_full()
             .p(px(10.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-surface-high"))
             .border_1()
             .border_color(color("--border-subtle"))
@@ -777,13 +777,13 @@ impl Root {
         let cover_el = div()
             .size(px(if big { 48. } else { 38. }))
             .flex_none()
-            .rounded(px(6.))
+            .rounded(px(crate::ui::theme_radius(6.)))
             .bg(color("--background-base-low"))
             .overflow_hidden()
             .flex()
             .items_center()
             .justify_center()
-            .children(cover.map(|im| img(im).size_full().rounded(px(6.))));
+            .children(cover.map(|im| img(im).size_full().rounded(px(crate::ui::theme_radius(6.)))));
         let tip = format_cover_tooltip(song, &render);
         let cover_wrapped = self.with_tip(
             format!("ss-cover-tip-{idx}-{}", song.id),
@@ -803,7 +803,7 @@ impl Root {
                 .id(SharedString::from(format!("ss-card-{idx}-{}", song.id)))
                 .w_full()
                 .p(px(10.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color("--background-base-low"))
                 .border_1()
                 .border_color(color("--border-subtle"))
@@ -839,7 +839,7 @@ impl Root {
                                             d.child(
                                                 div()
                                                     .px(px(4.))
-                                                    .rounded(px(3.))
+                                                    .rounded(px(crate::ui::theme_radius(3.)))
                                                     .bg(color("--background-mod-subtle"))
                                                     .text_size(px(10.))
                                                     .font_weight(FontWeight(700.))
@@ -880,7 +880,7 @@ impl Root {
                                         div()
                                             .id(SharedString::from(format!("ss-play-{idx}")))
                                             .size(px(28.))
-                                            .rounded(px(14.))
+                                            .rounded(px(crate::ui::theme_radius(14.)))
                                             .bg(color("--brand-500"))
                                             .flex()
                                             .items_center()
@@ -954,7 +954,7 @@ impl Root {
                                 .id(SharedString::from(format!("ss-entry-{idx}-{li}")))
                                 .px(px(8.))
                                 .py(px(4.))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .when(is_row_playing, |s| s.bg(color("--background-mod-subtle")))
                                 .hover(|s| s.bg(color("--background-mod-subtle")))
                                 .when(ea.is_some(), |s| s.cursor_pointer())
@@ -1048,7 +1048,7 @@ impl Root {
         let authorized = self.song_spotlight_tokens(cx).is_some();
         div()
             .p(px(12.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-surface-high"))
             .border_1()
             .border_color(color("--border-subtle"))
@@ -1172,7 +1172,7 @@ impl Root {
                     div()
                         .h(px(36.))
                         .px(px(10.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .bg(color("--input-background-default"))
                         .border_1()
                         .border_color(color("--border-subtle"))
@@ -1236,7 +1236,7 @@ impl Root {
                         .unwrap_or_else(|| song_id(s));
                     div()
                         .p(px(10.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .bg(color("--background-base-low"))
                         .border_1()
                         .border_color(color("--border-subtle"))

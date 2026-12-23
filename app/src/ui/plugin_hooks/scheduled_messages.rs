@@ -195,7 +195,7 @@ impl Root {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .text_color(if active {
                 color("--brand-500")
             } else {
@@ -369,7 +369,7 @@ impl Root {
             .my(px(4.))
             .px(px(12.))
             .py(px(10.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-base-lower"))
             .border_1()
             .border_color(color("--brand-500"))
@@ -484,7 +484,7 @@ impl Root {
                 .child(
                     div()
                         .p(px(10.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .bg(color("--background-base-lower"))
                         .text_size(px(13.))
                         .text_color(color("--text-muted"))
@@ -502,7 +502,7 @@ impl Root {
                     div()
                         .h(px(38.))
                         .px(px(12.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--input-background-default"))
                         .border_1()
                         .border_color(color("--input-border-default"))
@@ -573,7 +573,7 @@ impl Root {
                 let id_cancel = item.id.clone();
                 div()
                     .p(px(10.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--background-base-lower"))
                     .border_1()
                     .border_color(color("--border-subtle"))

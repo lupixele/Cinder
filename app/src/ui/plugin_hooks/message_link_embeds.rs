@@ -240,7 +240,7 @@ impl Root {
                         message.id
                     )))
                     .max_w(px(520.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .bg(color(card_bg))
                     .border_1()
                     .border_color(color("--border-subtle"))

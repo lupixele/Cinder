@@ -158,7 +158,7 @@ pub(crate) fn activity_notification_label(label_type: u64, collapsed: bool) -> O
         div()
             .h(px(20.))
             .px(px(6.))
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .border_1()
             .flex()
             .items_center()
@@ -448,7 +448,7 @@ impl Root {
             .id(id)
             .w(px(224.))
             .h(px(180.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .overflow_hidden()
             .bg(color("--background-surface-high"))
             .cursor_pointer()
@@ -474,7 +474,7 @@ impl Root {
                     .children(banner.map(|banner| {
                         img(banner)
                             .size_full()
-                            .rounded_t(px(12.))
+                            .rounded_t(px(crate::ui::theme_radius(12.)))
                             .object_fit(ObjectFit::Cover)
                     }))
                     .when(card.promoted || card.label != 0, |this| {
@@ -561,10 +561,10 @@ impl Root {
         div()
             .size(px(size))
             .flex_none()
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-subtle"))
-            .children(picture.map(|picture| img(picture).size_full().rounded(px(11.))))
+            .children(picture.map(|picture| img(picture).size_full().rounded(px(crate::ui::theme_radius(11.)))))
             .into_any_element()
     }
 
@@ -606,7 +606,7 @@ impl Root {
                             div()
                                 .w(px(224.))
                                 .h(px(180.))
-                                .rounded(px(12.))
+                                .rounded(px(crate::ui::theme_radius(12.)))
                                 .bg(color("--background-surface-high"))
                         }))
                         .into_any_element(),
@@ -649,7 +649,7 @@ impl Root {
                                     div()
                                         .id(SharedString::from(format!("shelf-recent-{index}")))
                                         .size(px(48.))
-                                        .rounded(px(12.))
+                                        .rounded(px(crate::ui::theme_radius(12.)))
                                         .overflow_hidden()
                                         .bg(color("--background-surface-high"))
                                         .cursor_pointer()
@@ -677,7 +677,7 @@ impl Root {
             .w_full()
             // The focused ring is 2px (golden: the 1px border and the focus ring), inside the same 40px.
             .pl(px(3.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_2()
             .border_color(color("--input-border-active"))
             .bg(color("--input-background-default"))
@@ -702,7 +702,7 @@ impl Root {
             );
         let content = div()
             .size_full()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .overflow_hidden()
             .bg(color("--background-base-lower"))
             .flex()
@@ -746,7 +746,7 @@ impl Root {
                             .occlude()
                             .w(px(502.))
                             .h(px(height + 2.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-normal"))
                             .bg(color("--modal-background"))
@@ -914,7 +914,7 @@ impl Root {
                         .w(px(104.))
                         .h(px(88.))
                         .flex_none()
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .overflow_hidden()
                         .border_1()
                         .border_color(color("--border-subtle"))
@@ -925,7 +925,7 @@ impl Root {
                                 .absolute()
                                 .inset_0()
                                 .size_full()
-                                .rounded(px(7.))
+                                .rounded(px(crate::ui::theme_radius(7.)))
                                 .object_fit(ObjectFit::Cover)
                         }))
                         .child(
@@ -961,7 +961,7 @@ impl Root {
                                     div()
                                         .h(px(28.))
                                         .px(px(12.))
-                                        .rounded(px(6.))
+                                        .rounded(px(crate::ui::theme_radius(6.)))
                                         .bg(if is_running {
                                             color("--control-critical-primary-background-default")
                                         } else {
@@ -1007,7 +1007,7 @@ impl Root {
                     .id("activity-mini-shelf-banner")
                     .w_full()
                     .h(px(96.))
-                    .rounded(px(10.))
+                    .rounded(px(crate::ui::theme_radius(10.)))
                     .overflow_hidden()
                     .cursor_pointer()
                     .bg(color("--background-base-lower"))
@@ -1016,7 +1016,7 @@ impl Root {
                     .child(match image {
                         Some(picture) => img(picture)
                             .size_full()
-                            .rounded(px(9.))
+                            .rounded(px(crate::ui::theme_radius(9.)))
                             .object_fit(ObjectFit::Cover)
                             .into_any_element(),
                         None => div()
@@ -1054,7 +1054,7 @@ impl Root {
                             .id("activity-mini-shelf-card")
                             .min_w(px(584.))
                             .p(px(14.))
-                            .rounded(px(16.))
+                            .rounded(px(crate::ui::theme_radius(16.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))

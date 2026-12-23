@@ -117,7 +117,7 @@ impl Root {
                     .ml(px(shake))
                     .px(px(10.))
                     .py(px(4.))
-                    .rounded(px(999.))
+                    .rounded(px(crate::ui::theme_radius(999.)))
                     .bg(rgba(0x5865_f2dd))
                     .text_size(px(12.))
                     .font_weight(FontWeight(800.))
@@ -134,7 +134,7 @@ impl Root {
                     .left(px(p.x))
                     .top(px(p.y))
                     .size(px(p.size))
-                    .rounded(px(2.))
+                    .rounded(px(crate::ui::theme_radius(2.)))
                     .bg(rgba(col)),
             );
         }

@@ -356,7 +356,7 @@ impl Root {
                     div()
                         .my(px(8.))
                         .p(px(12.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(rgba(0xffffff0a))
                         .flex()
                         .items_center()
@@ -365,11 +365,11 @@ impl Root {
                             div()
                                 .size(px(48.))
                                 .flex_none()
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .overflow_hidden()
                                 .children(
                                     picture
-                                        .map(|picture| img(picture).size(px(48.)).rounded(px(8.))),
+                                        .map(|picture| img(picture).size(px(48.)).rounded(px(crate::ui::theme_radius(8.)))),
                                 ),
                         )
                         .child(
@@ -391,7 +391,7 @@ impl Root {
                 let field = div()
                     .id("report-issue-search")
                     .h(px(40.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(if list_open {
                         color("--input-border-active")
@@ -446,7 +446,7 @@ impl Root {
                             .h(px(40.))
                             .pl(px(8.))
                             .pr(px(4.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .cursor_pointer()
                             .hover(|style| style.bg(color("--background-mod-normal")))
                             .flex()
@@ -456,11 +456,11 @@ impl Root {
                                 div().size(px(32.)).flex_none().p(px(4.)).child(
                                     div()
                                         .size(px(24.))
-                                        .rounded(px(4.))
+                                        .rounded(px(crate::ui::theme_radius(4.)))
                                         .overflow_hidden()
                                         .bg(color("--background-mod-normal"))
                                         .children(picture.map(|picture| {
-                                            img(picture).size(px(24.)).rounded(px(4.))
+                                            img(picture).size(px(24.)).rounded(px(crate::ui::theme_radius(4.)))
                                         })),
                                 ),
                             )
@@ -496,7 +496,7 @@ impl Root {
                             .right_0()
                             .max_h(px(210.))
                             .p(px(4.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-higher"))
@@ -576,7 +576,7 @@ impl Root {
                                 .h(px(110.))
                                 .px(px(10.))
                                 .py(px(12.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .border_1()
                                 .border_color(color("--input-border-default"))
                                 .bg(color("--input-background-default"))

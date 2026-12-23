@@ -179,7 +179,7 @@ fn render_badge_pills(
             .id(SharedString::from(format!("{key_prefix}-{}", badge.id)))
             .px(px(4.))
             .h(px(15.))
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .flex()
             .flex_none()
             .items_center()

@@ -203,7 +203,7 @@ impl Root {
             .ml(px(6.))
             .h(px(18.))
             .px(px(6.))
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .cursor_pointer()
             .flex()
             .items_center()

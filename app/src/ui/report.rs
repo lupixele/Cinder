@@ -531,7 +531,7 @@ impl Root {
                     .max_h(px(100.))
                     .flex()
                     .flex_col()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .child(
@@ -564,7 +564,7 @@ impl Root {
             .child(
                 div()
                     .p(px(16.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .flex()
@@ -622,7 +622,7 @@ impl Root {
                     .min_h(px(64.))
                     .pl(px(16.))
                     .pr(px(16.))
-                    .rounded(px(12.))
+                    .rounded(px(crate::ui::theme_radius(12.)))
                     .bg(color("--background-mod-subtle"))
                     .hover(|style| style.bg(color("--background-mod-normal")))
                     .cursor_pointer()
@@ -684,7 +684,7 @@ impl Root {
                             .left(px(0.))
                             .top(px(0.))
                             .size(px(20.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .border_1()
                             .border_color(if on {
                                 color("--checkbox-border-selected-default")
@@ -754,8 +754,8 @@ impl Root {
                     .id(SharedString::from(format!("report-option-{target}")))
                     .bg(color("--background-mod-subtle"))
                     .hover(|style| style.bg(color("--background-mod-normal")))
-                    .when(index == 0, |this| this.rounded_t(px(12.)))
-                    .when(index + 1 == count, |this| this.rounded_b(px(12.)))
+                    .when(index == 0, |this| this.rounded_t(px(crate::ui::theme_radius(12.))))
+                    .when(index + 1 == count, |this| this.rounded_b(px(crate::ui::theme_radius(12.))))
                     .when(index + 1 < count, |this| {
                         this.border_b_1().border_color(color("--border-muted"))
                     })
@@ -837,7 +837,7 @@ impl Root {
                         .child(
                             div()
                                 .size(px(4.))
-                                .rounded(px(2.))
+                                .rounded(px(crate::ui::theme_radius(2.)))
                                 .bg(color("--background-brand")),
                         )
                         .child(
@@ -913,7 +913,7 @@ impl Root {
                         .id(id)
                         .h(px(32.))
                         .px(px(11.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color(if critical {
                             "--control-critical-primary-border-default"
@@ -1000,7 +1000,7 @@ impl Root {
                 )
                 .child(
                     div()
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--border-muted"))
                         .bg(color("--background-base-lower"))
@@ -1040,7 +1040,7 @@ impl Root {
             .id(id)
             .flex_1()
             .h(px(40.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color(border))
             .bg(color(background))
@@ -1149,7 +1149,7 @@ impl Root {
                 .bg(super::settings::client_theme::solid(
                     "--background-surface-high",
                 ))
-                .rounded_b(px(12.))
+                .rounded_b(px(crate::ui::theme_radius(12.)))
                 .flex()
                 .gap(px(8.))
                 .when(back, |this| {
@@ -1195,7 +1195,7 @@ impl Root {
             .w(px(444.))
             // The container's `max-height: 504px` plus the 1px ring (design/dom/report/step1: 107 to 613).
             .max_h(px(506.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-normal"))
             .bg(super::settings::client_theme::solid("--background-surface-high"))
@@ -1224,7 +1224,7 @@ impl Root {
                             .top(px(8.))
                             .right(px(9.))
                             .size(px(40.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .cursor_pointer()
                             .flex()
                             .items_center()

@@ -162,7 +162,7 @@ impl Root {
                 .id("vcn-voice-default")
                 .px(px(10.))
                 .py(px(6.))
-                .rounded(px(6.))
+                .rounded(px(crate::ui::theme_radius(6.)))
                 .cursor_pointer()
                 .bg(color(if selected.is_none() {
                     "--background-mod-strong"
@@ -187,7 +187,7 @@ impl Root {
                     .id(SharedString::from(format!("vcn-voice-{idx}")))
                     .px(px(10.))
                     .py(px(6.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .cursor_pointer()
                     .bg(color(if is_sel {
                         "--background-mod-strong"
@@ -220,7 +220,7 @@ impl Root {
             .flex_col()
             .gap(px(8.))
             .p(px(12.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-base-lowest"))
             .border_1()
             .border_color(color("--border-subtle"))

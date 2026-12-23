@@ -239,7 +239,7 @@ impl Root {
             .id("content-warning-popout")
             .occlude()
             .w(px(420.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(color("--background-surface-high"))
             .border_1()
             .border_color(color("--border-subtle"))
@@ -295,7 +295,7 @@ impl Root {
                                             .id("content-warning-edit")
                                             .w_full()
                                             .h(px(36.))
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .bg(color("--control-secondary-background-default"))
                                             .hover(|s| {
                                                 s.bg(color("--control-secondary-background-hover"))
@@ -332,7 +332,7 @@ impl Root {
                                             .id("content-warning-send")
                                             .w_full()
                                             .h(px(36.))
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .bg(color("--control-primary-background-default"))
                                             .hover(|s| {
                                                 s.bg(color("--control-primary-background-hover"))

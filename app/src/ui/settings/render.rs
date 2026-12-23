@@ -361,7 +361,7 @@ fn switch(
         .relative()
         .w(px(SWITCH_WIDTH))
         .h(px(24.))
-        .rounded(px(16.))
+        .rounded(px(crate::ui::theme_radius(16.)))
         .border_1()
         .border_color(color(if super::client_theme::high_contrast_enabled() {
             if on {
@@ -472,7 +472,7 @@ fn row_switch(
         .relative()
         .w(px(SWITCH_WIDTH))
         .h(px(24.))
-        .rounded(px(16.))
+        .rounded(px(crate::ui::theme_radius(16.)))
         .border_1()
         .border_color(color(if super::client_theme::high_contrast_enabled() {
             if on {
@@ -533,7 +533,7 @@ pub(in crate::ui) fn plain_switch_with(
         .relative()
         .w(px(SWITCH_WIDTH))
         .h(px(24.))
-        .rounded(px(16.))
+        .rounded(px(crate::ui::theme_radius(16.)))
         .border_1()
         .border_color(color(if super::client_theme::high_contrast_enabled() {
             if on {

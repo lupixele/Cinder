@@ -224,7 +224,7 @@ impl Root {
         ));
         let mut list = div()
             .mt(px(32.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--card-background-default"));
@@ -317,7 +317,7 @@ impl Root {
                     .min_w(px(60.))
                     .px(px(12.))
                     .justify_center()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--control-secondary-border-default"))
                     .bg(color("--control-secondary-background-default"))
@@ -349,7 +349,7 @@ impl Root {
     fn safety_item() -> gpui::Div {
         div()
             .mb(px(8.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--card-background-default"))
@@ -496,7 +496,7 @@ impl Root {
             div().px(px(16.)).pb(px(16.)).child(
                 div()
                     .p(px(12.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .child(
@@ -516,7 +516,7 @@ impl Root {
                             .h(px(40.))
                             .pl(px(12.))
                             .pr(px(8.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(if select_open {
                                 color("--text-brand")
@@ -575,7 +575,7 @@ impl Root {
             .child(
                 div()
                     .mb(px(8.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(color("--card-background-default"))
@@ -603,7 +603,7 @@ impl Root {
             .mt(px(4.))
             .py(px(4.))
             .px(px(8.))
-            .rounded(px(16.))
+            .rounded(px(crate::ui::theme_radius(16.)))
             .bg(color("--background-mod-normal"))
             .flex()
             .items_center()
@@ -1004,7 +1004,7 @@ impl Root {
             .occlude()
             .relative()
             .w(px(444.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-normal"))
             .bg(solid("--background-surface-high"))
@@ -1182,7 +1182,7 @@ fn risky_table(header: &'static str, names: &[&'static str], warning: bool) -> g
             }))
     };
     div()
-        .rounded(px(4.))
+        .rounded(px(crate::ui::theme_radius(4.)))
         .bg(solid("--background-base-lower"))
         .px(px(21.))
         .py(px(17.))

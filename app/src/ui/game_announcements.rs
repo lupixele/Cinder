@@ -553,13 +553,13 @@ impl Root {
             .flex_none()
             .w(px(width))
             .h(px(width / ratio as f32))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .overflow_hidden()
             .bg(color("--background-base-lower"))
             .children(picture.map(|picture| {
                 img(picture)
                     .size_full()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .object_fit(gpui::ObjectFit::Cover)
             }))
             .into_any_element()
@@ -587,7 +587,7 @@ impl Root {
             .my(px(8.))
             .max_h(px(328.))
             .p(px(12.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-surface-high"))
@@ -628,7 +628,7 @@ impl Root {
                             div()
                                 .py(px(8.))
                                 .px(px(12.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(color("--background-base-lowest"))
                                 .child(
                                     div()
@@ -686,7 +686,7 @@ impl Root {
                 .gap(px(4.))
                 .pl(px(8.))
                 .border_l_4()
-                .rounded_l(px(4.))
+                .rounded_l(px(crate::ui::theme_radius(4.)))
                 .border_color(match source.color {
                     Some(value) => gpui::rgb(value),
                     None => color("--border-subtle"),
@@ -777,7 +777,7 @@ impl Root {
                 "game-announcements-right"
             })
             .size(px(40.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--control-overlay-secondary-border-default"))
             .bg(gpui::rgba(0x0000008f))
@@ -841,7 +841,7 @@ impl Root {
             .id("game-announcements-view-all")
             .h(px(32.))
             .px(px(11.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--control-secondary-border-default"))
             .bg(color("--control-secondary-background-default"))

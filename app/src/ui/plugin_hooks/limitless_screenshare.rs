@@ -395,7 +395,7 @@ impl Root {
                         .items_center()
                         .gap(px(8.))
                         .p(px(8.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--border-subtle"))
                         .child(
@@ -411,7 +411,7 @@ impl Root {
                                     "limitless-delete-{kind}-{index}"
                                 )))
                                 .size(px(28.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -442,7 +442,7 @@ impl Root {
                 .flex_col()
                 .gap(px(4.))
                 .p(px(8.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .child(
@@ -455,7 +455,7 @@ impl Root {
                                 .w(px(96.))
                                 .h(px(32.))
                                 .px(px(10.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .border_1()
                                 .border_color(if error.is_some() {
                                     color("--text-feedback-critical")
@@ -477,7 +477,7 @@ impl Root {
                             div()
                                 .id(SharedString::from(format!("limitless-add-{kind}")))
                                 .size(px(32.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .flex()
                                 .items_center()
                                 .justify_center()

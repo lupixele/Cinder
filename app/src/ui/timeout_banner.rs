@@ -186,7 +186,7 @@ impl Root {
             .mx(px(16.))
             .mb(px(16.))
             .p(px(12.))
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .bg(color("--background-base-lowest"))
             .flex()
             .justify_between()
@@ -285,7 +285,7 @@ impl Root {
                 .left(px(16.))
                 .max_w(px(408.))
                 .p(px(16.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color("--background-surface-high"))
                 .shadow(vec![elevation_high(), elevation_stroke()])
                 .flex()
@@ -297,7 +297,7 @@ impl Root {
                         .flex_none()
                         .max_h(px(20.))
                         .p(px(8.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--background-base-low"))
                         .child(icon(
                             "mod_info_clock_warning",

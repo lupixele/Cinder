@@ -786,7 +786,7 @@ impl Root {
                 div()
                     .h(px(40.))
                     .px(px(12.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color(if error.is_some() {
                         "--text-feedback-critical"

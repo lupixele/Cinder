@@ -86,7 +86,7 @@ impl Root {
         let tile = div()
             .id(SharedString::from(row_key.clone()))
             .size(px(40.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .overflow_hidden()
             .flex()
             .items_center()
@@ -97,7 +97,7 @@ impl Root {
                 cx.notify();
             }));
         let tile = match self.images.get(&image_key(id)).cloned() {
-            Some(image) => tile.child(img(image).size(px(40.)).rounded(px(12.))),
+            Some(image) => tile.child(img(image).size(px(40.)).rounded(px(crate::ui::theme_radius(12.)))),
             None => tile
                 .bg(super::motion::rail::tile_background(
                     &row_key,

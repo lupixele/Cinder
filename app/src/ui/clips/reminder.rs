@@ -279,7 +279,7 @@ impl Root {
                 .top(px(top))
                 .w(px(150.))
                 .h(px(150. * 9. / 16.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--border-normal"))
                 .overflow_hidden()
@@ -294,7 +294,7 @@ impl Root {
                 .children(picture.map(|picture| {
                     img(picture)
                         .size_full()
-                        .rounded(px(7.))
+                        .rounded(px(crate::ui::theme_radius(7.)))
                         .object_fit(ObjectFit::Cover)
                 }));
             stack = stack.child(match pose.slot {
@@ -328,12 +328,12 @@ impl Root {
         let game_badge = match game_icon {
             Some(picture) => img(picture)
                 .size(px(20.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .object_fit(ObjectFit::Cover)
                 .into_any_element(),
             None => div()
                 .size(px(20.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(color("--background-mod-strong"))
@@ -376,7 +376,7 @@ impl Root {
                             div()
                                 .h(px(4.))
                                 .w_full()
-                                .rounded_b(px(4.))
+                                .rounded_b(px(crate::ui::theme_radius(4.)))
                                 .overflow_hidden()
                                 .bg(color("--background-mod-subtle"))
                                 .child(
@@ -392,7 +392,7 @@ impl Root {
                                 div()
                                     .id("clips-reminder-dismiss")
                                     .size(px(24.))
-                                    .rounded(px(6.))
+                                    .rounded(px(crate::ui::theme_radius(6.)))
                                     .flex()
                                     .items_center()
                                     .justify_center()

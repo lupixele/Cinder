@@ -48,7 +48,7 @@ impl Root {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .text_color(color(if active {
                 "--status-positive"
             } else {

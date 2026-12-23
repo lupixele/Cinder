@@ -1228,7 +1228,7 @@ impl Root {
                         .mt(px(16.))
                         .px(px(12.))
                         .py(px(8.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(super::color("--background-base-lower"))
                         .flex()
                         .items_center()
@@ -1361,7 +1361,7 @@ impl Root {
                     .px(px(16.))
                     .border_1()
                     .border_color(super::color("--border-subtle"))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .children(destinations.into_iter().map(|destination| {
                         let (icon, name, _) = self.destination_parts(destination, cx);
                         div()
@@ -1464,7 +1464,7 @@ impl Root {
                             div()
                                 .id(SharedString::from(format!("report-app-{title}")))
                                 .p(px(16.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(super::color("--background-mod-subtle"))
                                 .hover(|style| style.bg(super::color("--background-mod-strong")))
                                 .cursor_pointer()
@@ -1863,7 +1863,7 @@ impl Root {
             .items_center()
             .gap(px(12.))
             .p(px(16.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(super::color("--background-mod-subtle"))
             .when(clickable, |this| {
                 this.cursor_pointer()

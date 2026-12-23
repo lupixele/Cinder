@@ -173,7 +173,7 @@ impl Root {
             .id("guild-cap-upsell-subscribe")
             .h(px(32.))
             .px(px(16.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--control-connected-background-default"))
             .flex()
             .items_center()
@@ -201,7 +201,7 @@ impl Root {
             .id("guild-cap-upsell-back")
             .h(px(32.))
             .px(px(16.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--control-secondary-background-default"))
             .flex()
             .items_center()
@@ -244,7 +244,7 @@ impl Root {
                             .relative()
                             .w(px(440.))
                             .mt(px(48.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))
@@ -258,7 +258,7 @@ impl Root {
                                     .mt(px(-48.))
                                     .mb(px(24.))
                                     .w(px(225.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     // `--elevation-medium` (`artContainerBoxShadow_PwiJiV`).
                                     .shadow(vec![gpui::BoxShadow {
                                         color: gpui::hsla(0., 0., 0., 0.16),

@@ -149,7 +149,7 @@ impl Root {
                         .mt(px(4.))
                         .px(px(4.))
                         .py(px(2.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(onyx("--border-subtle"))
                         .bg(rgba(ROUND))
@@ -193,7 +193,7 @@ impl Root {
             .items_center()
             .justify_center()
             .gap(px(4.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(token("border", "default"))
             .bg(token("background", "default"))
@@ -463,7 +463,7 @@ impl Root {
                     .py(px(2.))
                     .flex()
                     .items_center()
-                    .rounded(px(12.))
+                    .rounded(px(crate::ui::theme_radius(12.)))
                     .border_1()
                     .border_color(rgba(SHADE_BORDER))
                     .bg(rgba(SHADE))
@@ -798,7 +798,7 @@ fn keycap(key: String, first: bool) -> AnyElement {
         .mr(px(4.))
         .flex()
         .items_center()
-        .rounded(px(4.))
+        .rounded(px(crate::ui::theme_radius(4.)))
         .border_1()
         .border_color(onyx("--border-subtle"))
         .bg(onyx("--background-base-low"))
@@ -840,7 +840,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(2.))
+                .rounded(px(crate::ui::theme_radius(2.)))
                 .children(if let Some(name) = key.strip_prefix("icon:") {
                     Some(icon(name, 24., onyx("--text-default")).into_any_element())
                 } else if let Some(image) = &game {
@@ -850,7 +850,7 @@ impl Root {
                             .max_w(px(40.))
                             .h(px(40.))
                             .object_fit(gpui::ObjectFit::Contain)
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .into_any_element(),
                     )
                 } else {
@@ -889,7 +889,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(onyx(border))
                 .bg(onyx(background))
@@ -943,11 +943,11 @@ impl Root {
             .flex_col()
             // `nowPlayingNotificationAnimationWrapper_LCQ2_0`: `--background-base-lowest`, fully rounded, at 90%.
             .when(toast.pill, |this| {
-                this.rounded(px(300.))
+                this.rounded(px(crate::ui::theme_radius(300.)))
                     .bg(onyx("--background-base-lowest"))
                     .opacity(0.9)
             })
-            .when(!toast.pill, |this| this.rounded(px(8.)).bg(rgba(TOAST)))
+            .when(!toast.pill, |this| this.rounded(px(crate::ui::theme_radius(8.))).bg(rgba(TOAST)))
             .border(px(TOAST_BORDER))
             .border_color(onyx("--border-subtle"))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -1049,8 +1049,8 @@ impl Root {
             .group(group.clone())
             .occlude()
             .relative()
-            .when(!toast.pill, |this| this.w_full().rounded(px(8.)))
-            .when(toast.pill, |this| this.rounded(px(300.)))
+            .when(!toast.pill, |this| this.w_full().rounded(px(crate::ui::theme_radius(8.))))
+            .when(toast.pill, |this| this.rounded(px(crate::ui::theme_radius(300.))))
             .when(fill_height, |this| this.h_full())
             .child(card_shell)
             // `DismissButton`: 8 px past the top right corner, shown while the toast is hovered.
@@ -1067,7 +1067,7 @@ impl Root {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(16.))
+                        .rounded(px(crate::ui::theme_radius(16.)))
                         .border_1()
                         .border_color(onyx("--border-subtle"))
                         .bg(onyx("--background-base-low"))
@@ -1258,7 +1258,7 @@ impl Root {
                     row = row.children(picture.map(|picture| {
                         img(picture)
                             .size(px(24.))
-                            .rounded(px(2.))
+                            .rounded(px(crate::ui::theme_radius(2.)))
                             .mt(px(-1.))
                             .flex_none()
                     }));
@@ -1421,7 +1421,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(onyx("--control-secondary-border-default"))
                 .bg(onyx("--control-secondary-background-default"))
@@ -1565,7 +1565,7 @@ impl Root {
                                 .bg(onyx("--background-base-low"))
                                 .border_1()
                                 .border_color(gpui::hsla(0., 0., 1., 0.08))
-                                .rounded(px(6.))
+                                .rounded(px(crate::ui::theme_radius(6.)))
                                 // No attach button (`sansAttachButton_2x8-Qn`: 15 px before the text), the text
                                 // area's 10 px after it, its 22 px line in the 44 px text area height.
                                 .pl(px(15.))

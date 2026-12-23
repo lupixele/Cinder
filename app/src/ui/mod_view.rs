@@ -334,7 +334,7 @@ fn esc_chip(id: &'static str) -> gpui::Stateful<gpui::Div> {
         .h(px(23.))
         .flex()
         .items_center()
-        .rounded(px(4.))
+        .rounded(px(crate::ui::theme_radius(4.)))
         .bg(gpui::rgba(0x97979f33))
         .text_size(px(12.))
         .font_weight(FontWeight(600.))
@@ -528,7 +528,7 @@ fn card_status_dot(status: &str) -> impl IntoElement {
                 .items_center()
                 .justify_center()
                 .when(status == "dnd", |dot| {
-                    dot.child(div().w(px(7.2)).h(px(2.4)).rounded(px(1.2)).bg(cut))
+                    dot.child(div().w(px(7.2)).h(px(2.4)).rounded(px(crate::ui::theme_radius(1.2))).bg(cut))
                 })
                 .when(matches!(status, "offline" | "invisible"), |dot| {
                     dot.child(div().size(px(6.)).rounded_full().bg(cut))
@@ -1163,7 +1163,7 @@ impl Root {
             .items_center()
             .gap(px(4.))
             .px(px(4.))
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .bg(color("--background-mod-subtle"))
             .cursor_pointer()
             .children(glyph.map(|name| {
@@ -1302,8 +1302,8 @@ impl Root {
                 row.cursor_pointer()
                     .hover(|style| style.bg(color("--interactive-background-active")))
             })
-            .when(first, |row| row.rounded_t(px(8.)))
-            .when(last, |row| row.rounded_b(px(8.)))
+            .when(first, |row| row.rounded_t(px(crate::ui::theme_radius(8.))))
+            .when(last, |row| row.rounded_b(px(crate::ui::theme_radius(8.))))
             .when(!last, |row| row.mb(px(1.)))
             .child(icon_view)
             .child(
@@ -1344,7 +1344,7 @@ impl Root {
                 div()
                     .flex()
                     .flex_col()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .overflow_hidden()
                     .bg(tone(LINE))
                     .child(body),
@@ -1648,7 +1648,7 @@ impl Root {
             .child(
                 div()
                     .flex_none()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .overflow_hidden()
                     .bg(tone(LINE))
                     .child(rows),
@@ -1756,7 +1756,7 @@ impl Root {
                                 .items_center()
                                 .gap(px(4.))
                                 .p(px(4.))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .bg(back)
                                 .child(div().size(px(12.)).rounded_full().bg(tint))
                                 .child(text(12., 16., 500., "--text-default", name).mr(px(4.)))
@@ -1825,7 +1825,7 @@ impl Root {
                             .flex_col()
                             .gap(px(12.))
                             .p(px(12.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--background-base-lower"))
                             .when(elevated, |card| {
                                 card.shadow(vec![super::timeout_banner::elevation_stroke()])
@@ -1909,7 +1909,7 @@ impl Root {
             .debug_selector(|| "mod-view-permission-search".into())
             .flex_none()
             .h(px(32.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border(px(border))
             .border_color(color(if focused {
                 "--input-border-active"
@@ -2219,7 +2219,7 @@ impl Root {
             .flex()
             .flex_col()
             .flex_none()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .overflow_hidden()
             .child(top)
             .child(actions);
@@ -2331,7 +2331,7 @@ impl Root {
                         .gap(px(4.))
                         .flex()
                         .items_center()
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         // `elevatedPermission_whSvVg`: 0.2 of the grey with the shield, 0.12 without.
                         .bg(gpui::rgba(if elevated { 0x97979f33 } else { 0x97979f1f }))
                         .when(elevated, |chip| {
@@ -2389,7 +2389,7 @@ impl Root {
             )
             .child(
                 div()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(tone(ITEM))
                     .p(px(12.))
                     .child(chip_list),
@@ -2425,7 +2425,7 @@ impl Root {
                     .gap(px(4.))
                     .flex()
                     .items_center()
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .border_1()
                     .border_color(gpui::rgba(
                         (info.color << 8) | if index == 0 { 0x99 } else { 0x33 },
@@ -2472,7 +2472,7 @@ impl Root {
             "Roles",
             div()
                 .p(px(12.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(tone(ITEM))
                 .child(role_row)
                 .into_any_element(),
@@ -2676,7 +2676,7 @@ impl Root {
             .flex_col()
             .flex_1()
             .min_h(px(0.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .overflow_hidden()
             .map(|sections| match open.panel {
                 Panel::Info => sections.child(header).child(info),
@@ -2700,7 +2700,7 @@ impl Root {
                 .child(
                     div()
                         .size_full()
-                        .rounded_tl(px(8.))
+                        .rounded_tl(px(crate::ui::theme_radius(8.)))
                         .p(px(8.))
                         .flex()
                         .flex_col()

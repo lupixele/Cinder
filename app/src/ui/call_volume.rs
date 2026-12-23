@@ -270,7 +270,7 @@ impl Root {
             .id("call-volume-bar")
             .w(px(14.))
             .h(px(88.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--opacity-black-68"))
             .cursor_pointer()
             .on_mouse_down(

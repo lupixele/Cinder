@@ -219,7 +219,7 @@ impl Root {
             .id("friend-nickname-input")
             .h(px(40.))
             .w_full()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--input-background-default"))
             .when(focused, |d| d.border_2())
             .when(!focused, |d| d.border_1())

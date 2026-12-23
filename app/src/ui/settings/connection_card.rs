@@ -230,7 +230,7 @@ fn sm_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .border_1()
         .border_color(token("border", "default"))
         .bg(token("background", "default"))
@@ -582,7 +582,7 @@ impl Root {
                 match entry {
                     ConnectionMeta::Text(text) => base.child(text),
                     ConnectionMeta::Tag { label, paypal } => base
-                        .rounded(px(12.))
+                        .rounded(px(crate::ui::theme_radius(12.)))
                         .px(px(8.))
                         .py(px(1.))
                         .map(|this| {
@@ -679,7 +679,7 @@ impl Root {
                 .flex_wrap()
                 .items_center()
                 .p(px(8.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--border-muted"))
                 .bg(color("--background-mod-muted"))
@@ -745,7 +745,7 @@ impl Root {
                 .items_center()
                 .py(px(24.))
                 .px(px(12.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color("--background-mod-normal"))
                 .children(art)
                 .child(
@@ -851,7 +851,7 @@ impl Root {
             div()
                 .mt(px(8.))
                 .p(px(16.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color("--background-mod-normal"))
                 .child(
                     div()
@@ -1068,7 +1068,7 @@ impl Root {
                     .flex()
                     .gap(px(8.))
                     .p(px(12.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--inlinenotice-border-info"))
                     .bg(color("--background-feedback-mod-info"))
@@ -1123,7 +1123,7 @@ impl Root {
                 .flex_col()
                 .gap(px(20.))
                 .p(px(16.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(color("--background-mod-subtle"))

@@ -440,7 +440,7 @@ impl Root {
                             div()
                                 .px(px(6.))
                                 .py(px(2.))
-                                .rounded(px(10.))
+                                .rounded(px(crate::ui::theme_radius(10.)))
                                 .bg(color("--background-brand"))
                                 .text_size(px(10.))
                                 .font_weight(FontWeight(700.))
@@ -457,7 +457,7 @@ impl Root {
                         .children(preview_glyphs.into_iter().map(|g| {
                             div()
                                 .size(px(32.))
-                                .rounded(px(6.))
+                                .rounded(px(crate::ui::theme_radius(6.)))
                                 .bg(color("--background-mod-subtle"))
                                 .flex()
                                 .items_center()
@@ -587,7 +587,7 @@ impl Root {
             .id("emoji-popout-guild-icon")
             .size(px(32.))
             .flex_none()
-            .rounded(px(10.))
+            .rounded(px(crate::ui::theme_radius(10.)))
             .overflow_hidden()
             .flex()
             .items_center()
@@ -601,7 +601,7 @@ impl Root {
             })
             .children(
                 icon.filter(|_| guild.icon.is_some())
-                    .map(|picture| img(picture).size(px(32.)).rounded(px(10.))),
+                    .map(|picture| img(picture).size(px(32.)).rounded(px(crate::ui::theme_radius(10.)))),
             )
             .when(clickable, |this| {
                 this.cursor_pointer()

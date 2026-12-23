@@ -195,7 +195,7 @@ impl Root {
             .id(SharedString::from(format!("picker-preview-{section}")))
             .debug_selector(|| "picker-preview".into())
             .size(px(CELL))
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .cursor_pointer()
             .flex()
             .items_center()

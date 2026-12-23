@@ -259,7 +259,7 @@ impl Root {
                                         .flex_1()
                                         .px(px(10.))
                                         .py(px(6.))
-                                        .rounded(px(6.))
+                                        .rounded(px(crate::ui::theme_radius(6.)))
                                         .bg(color("--input-background-default"))
                                         .border_1()
                                         .border_color(color("--input-border-default"))

@@ -1501,7 +1501,11 @@ impl Root {
         if quests.is_empty() {
             return Vec::new();
         }
-        let avail = (self.viewport.0 - self.combined_sidebar_width() - 48.).max(360.);
+        let chrome_inset = super::theme_layout()
+            .map_or(0., |layout| layout.gap * 3. + layout.border_width * 2.);
+        let avail =
+            (self.viewport.0 - self.combined_sidebar_width() - chrome_inset - 40. - GUTTER)
+                .max(240.);
         let cols = if avail >= 1180. {
             3.
         } else if avail >= 740. {
@@ -1509,7 +1513,9 @@ impl Root {
         } else {
             1.
         };
-        let card_w = ((avail - (cols - 1.) * 20.) / cols).clamp(320., 460.);
+        let card_w = ((avail - (cols - 1.) * 20.) / cols)
+            .min(460.)
+            .max(avail.min(320.));
         vec![
             div()
                 .mt(px(24.))
@@ -1608,7 +1614,7 @@ impl Root {
             .relative()
             .w_full()
             .h(px(150.))
-            .rounded_t(px(8.))
+            .rounded_t(px(crate::ui::theme_radius(8.)))
             .overflow_hidden()
             .bg(color("--background-surface-high"))
             // Module 918338 (`QuestTileBanner`): hero image or fallback gradient with `d/+YKd` label.
@@ -1671,7 +1677,7 @@ impl Root {
                                             div()
                                                 .px(px(8.))
                                                 .h(px(20.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(color("--control-primary-background-default"))
                                                 .flex()
                                                 .items_center()
@@ -1686,7 +1692,7 @@ impl Root {
                                             div()
                                                 .px(px(8.))
                                                 .h(px(20.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(color("--background-mod-strong"))
                                                 .flex()
                                                 .items_center()
@@ -1715,9 +1721,13 @@ impl Root {
                                         )))
                                         .flex_none()
                                         .size(px(24.))
-                                        .rounded_full()
-                                        .bg(rgba(0x11121499))
-                                        .hover(|s| s.bg(rgba(0x111214cc)))
+                                        .rounded(px(crate::ui::theme_radius(9999.)))
+                                        .bg(color("--control-overlay-secondary-background-default"))
+                                        .hover(|s| {
+                                            s.bg(color(
+                                                "--control-overlay-secondary-background-hover",
+                                            ))
+                                        })
                                         .cursor_pointer()
                                         .flex()
                                         .items_center()
@@ -1745,9 +1755,11 @@ impl Root {
                                     .id(SharedString::from(format!("quest-tile-more-{}", quest.id)))
                                     .flex_none()
                                     .size(px(24.))
-                                    .rounded_full()
-                                    .bg(rgba(0x11121499))
-                                    .hover(|s| s.bg(rgba(0x111214cc)))
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
+                                    .bg(color("--control-overlay-secondary-background-default"))
+                                    .hover(|s| {
+                                        s.bg(color("--control-overlay-secondary-background-hover"))
+                                    })
                                     .cursor_pointer()
                                     .flex()
                                     .items_center()
@@ -1804,7 +1816,7 @@ impl Root {
                                         div()
                                             .flex_none()
                                             .size(px(15.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(color("--status-positive"))
                                             .flex()
                                             .items_center()
@@ -2134,7 +2146,7 @@ impl Root {
             .id(SharedString::from(format!("quest-tile-{}", quest.id)))
             .flex_none()
             .w(px(width))
-            .rounded(px(10.))
+            .rounded(px(crate::ui::theme_radius(10.)))
             .border_1()
             .border_color(card_border)
             .bg(card_bg)
@@ -2171,7 +2183,7 @@ impl Root {
                         .flex_1()
                         .min_w(px(0.))
                         .h(px(36.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--control-secondary-background-default"))
                         .opacity(0.55)
                         .flex()
@@ -2188,7 +2200,7 @@ impl Root {
                         .flex_1()
                         .min_w(px(0.))
                         .h(px(36.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--control-primary-background-default"))
                         .hover(|s| s.bg(color("--control-primary-background-hover")))
                         .cursor_pointer()
@@ -2251,7 +2263,7 @@ impl Root {
                         .w_full()
                         .h(px(36.))
                         .px(px(10.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--control-secondary-border-default"))
                         .bg(color(if active_screen == ActivePlatformScreen::Select {
@@ -2350,7 +2362,7 @@ impl Root {
                                 .right_0()
                                 .top(px(40.))
                                 .p(px(6.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .border_1()
                                 .border_color(color("--border-subtle"))
                                 .bg(color("--background-surface-high"))
@@ -2365,7 +2377,7 @@ impl Root {
                                         )))
                                         .px(px(8.))
                                         .py(px(6.))
-                                        .rounded(px(4.))
+                                        .rounded(px(crate::ui::theme_radius(4.)))
                                         .hover(|s| s.bg(color("--background-mod-subtle")))
                                         .cursor_pointer()
                                         .flex()
@@ -2396,7 +2408,7 @@ impl Root {
                                         )))
                                         .px(px(8.))
                                         .py(px(6.))
-                                        .rounded(px(4.))
+                                        .rounded(px(crate::ui::theme_radius(4.)))
                                         .hover(|s| s.bg(color("--background-mod-subtle")))
                                         .cursor_pointer()
                                         .flex()
@@ -2480,7 +2492,7 @@ impl Root {
                         .min_w(px(0.))
                         .h(px(36.))
                         .px(px(12.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--control-secondary-background-default"))
                         .hover(|s| s.bg(color("--control-secondary-background-hover")))
                         .cursor_pointer()
@@ -2557,7 +2569,7 @@ impl Root {
             .min_w(px(0.))
             .h(px(36.))
             .px(px(12.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--control-secondary-border-default"))
             .bg(color("--control-secondary-background-default"))
@@ -2622,7 +2634,7 @@ impl Root {
                     .w_full()
                     .h(px(36.))
                     .px(px(12.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color(if primary {
                         "--control-primary-background-default"
                     } else {
@@ -2722,7 +2734,7 @@ impl Root {
                             .right_0()
                             .top(px(40.))
                             .p(px(6.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))
@@ -2741,7 +2753,7 @@ impl Root {
                                     )))
                                     .px(px(8.))
                                     .py(px(6.))
-                                    .rounded(px(4.))
+                                    .rounded(px(crate::ui::theme_radius(4.)))
                                     .hover(|s| s.bg(color("--background-mod-subtle")))
                                     .cursor_pointer()
                                     .flex()
@@ -2905,7 +2917,7 @@ impl Root {
                     .flex_none()
                     .h(px(32.))
                     .px(px(12.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(color("--background-mod-subtle"))
@@ -2954,13 +2966,18 @@ impl Root {
                 div()
                     .parity("quests-heading")
                     .mt(px(if hide_hero { 0. } else { 64. }))
-                    .h(px(32.))
+                    .min_h(px(32.))
                     .flex_none()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
-                    .gap(px(16.))
-                    .child(text(20., 24., 500., "--text-strong").child("Available Quests"))
+                    .gap(px(12.))
+                    .child(
+                        text(20., 24., 500., "--text-strong")
+                            .whitespace_nowrap()
+                            .child("Available Quests"),
+                    )
                     .child(controls),
             )
             .when(empty, |this| {
@@ -3069,7 +3086,7 @@ impl Root {
         let background = div()
             .absolute()
             .inset_0()
-            .rounded(px(23.))
+            .rounded(px(crate::ui::theme_radius(23.)))
             .overflow_hidden()
             .bg(gpui::black())
             .children(picture)
@@ -3118,16 +3135,14 @@ impl Root {
         let subtitle = text(16., 20., 400., "--text-strong")
             .text_color(rgba(0xdcdcdfcc))
             .child("Reward Your Play. Earn through Quests. Spend in the Shop.");
-        // The overlay buttons (`overlay-primary`, `overlay-secondary`), measured in the midnight scope the hero sets.
+        // The overlay buttons (`overlay-primary`, `overlay-secondary`) size to their label so `DM Mono` never clips.
         let primary = div()
             .id("quests-hero-shop")
             .parity_with_border("quests-hero-shop", 1.)
             .flex_none()
-            // 159.7 wide in the dump (`overlay-primary`); the face here measures a little narrower.
-            .w(px(159.7))
             .h(px(40.))
             .px(px(16.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(rgba(0x97979f33))
             .bg(color("--control-overlay-primary-background-default"))
@@ -3139,16 +3154,15 @@ impl Root {
             .on_click(cx.listener(|this, _, _, cx| this.quests_open_orbs_shop(cx)))
             .child(
                 text(16., 20., 500., "--control-overlay-primary-text-default")
+                    .whitespace_nowrap()
                     .child("Explore Orbs Shop"),
             );
         let secondary = div()
             .id("quests-hero-terms")
             .flex_none()
-            // 166.7 wide in the dump (`overlay-secondary`).
-            .w(px(166.7))
             .h(px(40.))
             .px(px(16.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(rgba(0x97979f29))
             .bg(color("--control-overlay-secondary-background-default"))
@@ -3160,6 +3174,7 @@ impl Root {
             .on_click(cx.listener(|_, _, _, cx| cx.open_url(ORBS_TERMS)))
             .child(
                 text(16., 20., 500., "--control-overlay-secondary-text-default")
+                    .whitespace_nowrap()
                     .child("Discord Orbs Terms"),
             );
         div()
@@ -3169,7 +3184,7 @@ impl Root {
             .relative()
             .w_full()
             .h(px(HERO_HEIGHT))
-            .rounded(px(24.))
+            .rounded(px(crate::ui::theme_radius(24.)))
             .border_1()
             .border_color(rgba(0x97979f33))
             .p(px(32.))
@@ -3180,7 +3195,8 @@ impl Root {
             .child(
                 div()
                     .relative()
-                    .w(px(540.))
+                    .w_full()
+                    .max_w(px(540.))
                     .flex()
                     .flex_col()
                     .gap(px(16.))
@@ -3189,10 +3205,17 @@ impl Root {
                             .flex()
                             .flex_col()
                             .gap(px(8.))
-                            .child(div().h(px(88.)).child(title))
+                            .child(div().min_h(px(88.)).child(title))
                             .child(subtitle),
                     )
-                    .child(div().flex().gap(px(8.)).child(primary).child(secondary)),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(8.))
+                            .child(primary)
+                            .child(secondary),
+                    ),
             )
             .into_any_element()
     }
@@ -3214,7 +3237,7 @@ impl Root {
                 .min_w(px(width))
                 .h(px(32.))
                 .px(px(12.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--control-secondary-border-default"))
                 .bg(color(if open {
@@ -3235,7 +3258,11 @@ impl Root {
                     };
                     cx.notify();
                 }))
-                .child(text(14., 18., 500., "--control-secondary-text-default").child(label))
+                .child(
+                    text(14., 18., 500., "--control-secondary-text-default")
+                        .whitespace_nowrap()
+                        .child(label),
+                )
                 .child(icon(glyph, 16., "--control-secondary-icon-default"))
         };
         let viewport = f32::from(window.viewport_size().height);
@@ -3336,7 +3363,7 @@ impl Root {
             .when(below, |this| this.top(px(40.)))
             .when(!below, |this| this.bottom(px(40.)))
             .w(px(242.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-surface-high"))
@@ -3517,7 +3544,7 @@ impl Root {
                             .left_0()
                             .w(px(224.))
                             .h(px(32.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--control-secondary-border-default"))
                             .bg(color("--control-secondary-background-default"))
@@ -3605,7 +3632,7 @@ impl Root {
             .relative()
             .w(px(side))
             .h(px(side))
-            .rounded(px(16.))
+            .rounded(px(crate::ui::theme_radius(16.)))
             .overflow_hidden()
             .bg(color("--background-base-lowest"))
             .children(picture.map(|picture| {
@@ -3616,7 +3643,7 @@ impl Root {
                     .child(
                         img(picture)
                             .size_full()
-                            .rounded(px(16.))
+                            .rounded(px(crate::ui::theme_radius(16.)))
                             .object_fit(gpui::ObjectFit::Cover),
                     )
             }))
@@ -3690,7 +3717,10 @@ impl Root {
         let empty = claimed.is_empty() && !loading;
         let art = self.images.get(CLAIMED_IMAGE).cloned();
         // `gridContainer_5UwkbV`: columns of at least 230px, 24px apart, filling the page; a card is square up to 330.
-        let width = (self.viewport.0 - self.combined_sidebar_width() - 40.).max(230.);
+        let chrome_inset = super::theme_layout()
+            .map_or(0., |layout| layout.gap * 3. + layout.border_width * 2.);
+        let width = (self.viewport.0 - self.combined_sidebar_width() - chrome_inset - 40. - GUTTER)
+            .max(230.);
         let columns = ((width + 24.) / (230. + 24.)).floor().max(1.);
         let side = ((width - (columns - 1.) * 24.) / columns).min(330.);
         let cards: Vec<AnyElement> = claimed
@@ -3719,19 +3749,31 @@ impl Root {
                 this.child(
                     div()
                         .parity("quests-claimed-empty")
-                        .w(px(440.))
-                        .h(px(268.))
+                        .w_full()
+                        .max_w(px(440.))
+                        .min_h(px(268.))
                         .flex()
                         .flex_col()
                         .items_center()
                         .justify_center()
                         .child(
                             div()
-                                .w(px(415.))
+                                .w_full()
+                                .max_w(px(415.))
                                 .h(px(200.))
                                 .mb(px(40.))
                                 .flex_none()
-                                .children(art.map(|image| img(image).w(px(415.)).h(px(200.)))),
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .children(
+                                    art.map(|image| {
+                                        img(image)
+                                            .max_w_full()
+                                            .max_h(px(200.))
+                                            .object_fit(gpui::ObjectFit::Contain)
+                                    }),
+                                ),
                         )
                         .child(
                             div()
@@ -4343,7 +4385,7 @@ impl Root {
             .id(id)
             .px(px(12.))
             .h(px(32.))
-            .rounded(px(6.))
+            .rounded(px(crate::ui::theme_radius(6.)))
             .bg(color("--control-secondary-background-default"))
             .when(!disabled, |b| {
                 b.cursor_pointer()
@@ -4469,8 +4511,8 @@ impl Root {
                         .aria_label(timer_label.clone())
                         .px(px(10.))
                         .h(px(32.))
-                        .rounded_full()
-                        .bg(rgba(0x111214cc))
+                        .rounded(px(control_radius))
+                        .bg(color("--background-base-lowest"))
                         .border_1()
                         .border_color(if remaining == 0 {
                             color("--status-positive")
@@ -4502,8 +4544,8 @@ impl Root {
                     div()
                         .h(px(32.))
                         .px(px(10.))
-                        .rounded_full()
-                        .bg(rgba(0x111214cc))
+                        .rounded(px(control_radius))
+                        .bg(color("--background-base-lowest"))
                         .border_1()
                         .border_color(rgba(0xffffff26))
                         .flex()
@@ -4622,11 +4664,11 @@ impl Root {
                         .id("video-quest-end-card")
                         .px(px(24.))
                         .py(px(18.))
-                        .rounded(px(12.))
-                        .bg(rgba(0x1e1f22ee))
+                        .rounded(px(crate::ui::theme_radius(12.)))
+                        .bg(color("--background-surface-high"))
                         .border_1()
-                        .border_color(rgba(0xffffff22))
-                        .hover(|s| s.bg(rgba(0x2b2d31ff)))
+                        .border_color(color("--border-subtle"))
+                        .hover(|s| s.bg(color("--background-mod-normal")))
                         .cursor_pointer()
                         .flex()
                         .items_center()
@@ -4732,9 +4774,9 @@ impl Root {
                             div()
                                 .id("video-quest-play-trigger")
                                 .size(px(64.))
-                                .rounded_full()
-                                .bg(rgba(0x5865f2ee))
-                                .hover(|s| s.bg(rgba(0x4752c4ff)))
+                                .rounded(px(control_radius))
+                                .bg(color("--control-primary-background-default"))
+                                .hover(|s| s.bg(color("--control-primary-background-hover")))
                                 .cursor_pointer()
                                 .flex()
                                 .items_center()
@@ -4779,7 +4821,7 @@ impl Root {
                                 .mb(px(8.))
                                 .px(px(12.))
                                 .py(px(8.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(rgba(0x111214dd))
                                 .border_1()
                                 .border_color(rgba(0xffffff22))
@@ -4795,7 +4837,7 @@ impl Root {
                                 .mb(px(8.))
                                 .px(px(12.))
                                 .py(px(8.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(rgba(0xda373c33))
                                 .border_1()
                                 .border_color(color("--status-danger"))
@@ -4827,8 +4869,8 @@ impl Root {
                                 div()
                                     .w_full()
                                     .h(px(6.))
-                                    .rounded_full()
-                                    .bg(rgba(0xffffff26))
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
+                                    .bg(color("--progressbar-track-background"))
                                     .overflow_hidden()
                                     .child(
                                         div()
@@ -4873,7 +4915,7 @@ impl Root {
                                 .bottom(px(108.))
                                 .w(px(363.))
                                 .p(px(14.))
-                                .rounded(px(16.))
+                                .rounded(px(crate::ui::theme_radius(16.)))
                                 .border_1()
                                 .border_color(color("--border-subtle"))
                                 .bg(color("--background-base-lowest"))
@@ -4902,7 +4944,7 @@ impl Root {
                                                 div()
                                                     .id("quest-dvp-transcript-close")
                                                     .size(px(24.))
-                                                    .rounded(px(6.))
+                                                    .rounded(px(crate::ui::theme_radius(6.)))
                                                     .flex()
                                                     .items_center()
                                                     .justify_center()
@@ -4982,7 +5024,7 @@ impl Root {
                         .flex_none()
                         .size(px(36.))
                         .rounded(px(control_radius))
-                        .bg(rgba(0x5865f233))
+                        .bg(color("--mention-background"))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -5210,9 +5252,11 @@ impl Root {
             .occlude()
             .relative()
             .w(px(720.))
+            .max_w(gpui::relative(0.96))
             .h(px(465.))
+            .max_h(gpui::relative(0.94))
             .rounded(px(modal_radius))
-            .bg(rgba(0x111214ff))
+            .bg(color("--modal-background"))
             .border(px(modal_border_w))
             .border_color(modal_border_color)
             .overflow_hidden()
@@ -5353,7 +5397,7 @@ impl Root {
             .pr(px(10.))
             .pb(px(4.))
             .pl(px(8.))
-            .rounded(px(10.))
+            .rounded(px(crate::ui::theme_radius(10.)))
             .hover(|s| s.bg(color("--background-mod-subtle")))
             .cursor_pointer()
             .flex()
@@ -5396,7 +5440,7 @@ impl Root {
                                 .flex_none()
                                 .mx(px(2.))
                                 .size(px(4.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--border-strong")),
                         )
                         .child(
@@ -5434,15 +5478,19 @@ impl Root {
         let has_learn = props.learn_more.is_some();
         let has_video = props.video.is_some();
         let has_image = props.image.is_some() || has_video;
-        let force_square = props.is_orbs || super::theme_layout().is_some();
-        let outer_radius = if force_square {
+        let force_square = props.is_orbs || (!props.is_collectible_deco && super::theme_layout().is_some());
+        let outer_radius = if props.is_collectible_deco {
+            size / 2.
+        } else if force_square {
             0.
         } else if has_learn {
             8.
         } else {
             4.
         };
-        let inner_radius = if force_square {
+        let inner_radius = if props.is_collectible_deco {
+            size / 2.
+        } else if force_square {
             0.
         } else if has_learn {
             7.
@@ -5525,6 +5573,7 @@ impl Root {
                     div()
                         .absolute()
                         .inset_0()
+                        .when(props.is_collectible_deco, |d| d.rounded(px(size / 2.)))
                         .bg(rgba(0x00000080))
                         .opacity(0.)
                         .group_hover("quest-reward-tile", |s| s.opacity(1.))

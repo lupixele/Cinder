@@ -262,7 +262,7 @@ impl Root {
                         .group(system_row_group(message.id))
                         .when(mentioned, |this| match super::theme_mention_look() {
                             Some(look) => this
-                                .rounded_r(px(4.))
+                                .rounded_r(px(crate::ui::theme_radius(4.)))
                                 .bg(gpui::rgba(look.background))
                                 .children(super::theme_mention_mark(look)),
                             None => this
@@ -318,7 +318,7 @@ impl Root {
             .flex_none()
             .h(px(32.))
             .px(px(16.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(gpui::linear_gradient(
                 90.,
                 gpui::linear_color_stop(color("--expressive-gradient-nitro-pink-start"), 0.),
@@ -340,7 +340,7 @@ impl Root {
             .flex()
             .items_center()
             .p(px(16.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-mod-normal"))
             .text_color(color("--text-strong"))
             .child(
@@ -580,7 +580,7 @@ impl Root {
                         .h(px(12.))
                         .border_l_2()
                         .border_t_2()
-                        .rounded_tl(px(6.))
+                        .rounded_tl(px(crate::ui::theme_radius(6.)))
                         .border_color(color("--spine-default")),
                 )
                 .child(lead)
@@ -721,7 +721,7 @@ impl Root {
                                 .flex()
                                 .items_center()
                                 .px(px(2.))
-                                .rounded(px(3.))
+                                .rounded(px(crate::ui::theme_radius(3.)))
                                 .bg(color("--mention-background"))
                                 .font_weight(FontWeight(500.))
                                 .text_color(color("--text-link"))
@@ -776,7 +776,7 @@ impl Root {
                                 .flex()
                                 .items_center()
                                 .px(px(2.))
-                                .rounded(px(3.))
+                                .rounded(px(crate::ui::theme_radius(3.)))
                                 .bg(color("--mention-background"))
                                 .font_weight(FontWeight(500.))
                                 .text_color(color("--text-link"))

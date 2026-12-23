@@ -162,7 +162,7 @@ impl Root {
                     .h(px(40.))
                     .px(px(12.))
                     .py(px(9.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-muted"))
                     .bg(color("--input-background-default"))
@@ -181,7 +181,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(20.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .border_2()
                             .border_color(if checked {
                                 color("--control-primary-background-default")

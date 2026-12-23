@@ -559,7 +559,7 @@ impl Root {
                 div()
                     .w(px(66.))
                     .h(px(50.))
-                    .rounded(px(12.))
+                    .rounded(px(crate::ui::theme_radius(12.)))
                     .border_1()
                     .border_color(color("--border-muted"))
                     .bg(color(fill))

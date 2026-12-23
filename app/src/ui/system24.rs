@@ -61,6 +61,23 @@ pub(super) fn layout() -> ThemeLayout {
     }
 }
 
+/// Native System24 zero-radius defaults when no external CSS theme overrides radii.
+pub(super) fn radii() -> dc_themes::ThemeRadii {
+    dc_themes::ThemeRadii {
+        xs: Some(0.),
+        sm: Some(0.),
+        md: Some(0.),
+        lg: Some(0.),
+        xl: Some(0.),
+        xxl: Some(0.),
+        round: Some(0.),
+        avatar: Some(0.),
+        rail_icon: Some(0.),
+        square_status: true,
+        universal: Some(0.),
+    }
+}
+
 /// Maps `origin/main`'s floating-panel frame IDs to System24's panel caption names.
 pub(super) fn panel_label_name(id: &str) -> Option<&'static str> {
     Some(match id {
@@ -122,5 +139,17 @@ mod tests {
         assert_eq!(super::titlebar_height(), 42.);
         assert_eq!(super::titlebar_bottom_margin(), 8.);
         assert!(!super::actions_in_channel_header());
+    }
+
+    #[test]
+    fn native_radii_zero_all_corners_and_avatars() {
+        let radii = super::radii();
+        assert!(radii.is_active());
+        for fallback in [4., 6., 8., 10., 12., 16., 23., 24., 9999.] {
+            assert_eq!(radii.corner(fallback), 0., "corner({fallback})");
+        }
+        assert_eq!(radii.avatar_or(24.), 0.);
+        assert_eq!(radii.rail_icon_or(12.), 0.);
+        assert!(radii.square_status);
     }
 }

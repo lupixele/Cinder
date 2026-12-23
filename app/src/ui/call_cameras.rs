@@ -368,7 +368,7 @@ impl Root {
                     .children(tiles.into_iter().map(|tile| {
                         div()
                             .flex_none()
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .shadow(vec![super::shadow_high()])
                             .child(tile)
                     }))

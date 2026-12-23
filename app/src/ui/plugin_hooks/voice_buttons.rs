@@ -169,7 +169,7 @@ impl Root {
                     "vb-chat-{channel_id}-{user_id}"
                 )))
                 .size(px(20.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -226,7 +226,7 @@ impl Root {
                     "vb-mute-{channel_id}-{user_id}"
                 )))
                 .size(px(20.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -299,7 +299,7 @@ impl Root {
                     "vb-deaf-{channel_id}-{user_id}"
                 )))
                 .size(px(20.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .flex()
                 .items_center()
                 .justify_center()

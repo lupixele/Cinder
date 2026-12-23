@@ -272,7 +272,7 @@ impl Root {
                     .min_h(px(height * 0.1))
                     .flex()
                     .flex_col()
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .overflow_hidden()
                     .bg(color("--background-base-low"))
                     .text_color(color("--text-default"))
@@ -311,7 +311,7 @@ impl Root {
                             .p(px(20.))
                             .gap(px(20.))
                             .when_some(picture, |this, picture| {
-                                this.child(img(picture).flex_none().size(px(64.)).rounded(px(6.)))
+                                this.child(img(picture).flex_none().size(px(64.)).rounded(px(crate::ui::theme_radius(6.))))
                             })
                             .child(
                                 div()
@@ -368,7 +368,7 @@ impl Root {
                         div()
                             .mt_auto()
                             .h(px(4.))
-                            .rounded(px(5.))
+                            .rounded(px(crate::ui::theme_radius(5.)))
                             .w(relative(progress))
                             .bg(color("--brand-500")),
                     ),

@@ -151,19 +151,19 @@ pub(super) fn marker(length: f32) -> gpui::Div {
             .top(px(-pad))
             .w(px(length))
             .h(px(4.))
-            .rounded_b(px(4.)),
+            .rounded_b(px(crate::ui::theme_radius(4.))),
         Some(_) => marker
             .left(center)
             .top(px(AVATAR + pad - 4.))
             .w(px(length))
             .h(px(4.))
-            .rounded_t(px(4.)),
+            .rounded_t(px(crate::ui::theme_radius(4.))),
         None => marker
             .left_0()
             .top(center)
             .w(px(4.))
             .h(px(length))
-            .rounded_r(px(4.)),
+            .rounded_r(px(crate::ui::theme_radius(4.))),
     }
 }
 
@@ -1002,7 +1002,7 @@ impl Root {
                     |v| v.top(px(folder_inset)).left_0().h(px(FOLDER)).w(px(height)),
                     |v| v.left(px(folder_inset)).top_0().w(px(FOLDER)).h(px(height)),
                 )
-                .rounded(px(16.))
+                .rounded(px(crate::ui::theme_radius(16.)))
                 .border_1()
                 .border_color(if positive {
                     color("--status-positive")
@@ -1339,7 +1339,7 @@ fn placeholder(folder: bool) -> AnyElement {
         .child(
             div()
                 .size(px(size))
-                .rounded(px(12.))
+                .rounded(px(crate::ui::theme_radius(12.)))
                 .border_1()
                 .border_dashed()
                 .border_color(color("--border-subtle"))
@@ -1358,7 +1358,7 @@ fn drop_line(height: f32, width: f32) -> gpui::Div {
     div()
         .w(px(width))
         .h(px(height))
-        .rounded(px(2.))
+        .rounded(px(crate::ui::theme_radius(2.)))
         .bg(color("--status-positive"))
         .shadow(vec![gpui::BoxShadow {
             color: with_alpha(color("--opacity-black-28"), 0.28).into(),

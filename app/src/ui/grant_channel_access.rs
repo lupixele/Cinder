@@ -179,7 +179,7 @@ impl Root {
                         div()
                             .id("grant-channel-access-modal")
                             .w(px(460.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))
@@ -234,7 +234,7 @@ impl Root {
                                             .top(px(14.))
                                             .right(px(14.))
                                             .size(px(30.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .cursor_pointer()
                                             .flex()
                                             .items_center()
@@ -258,7 +258,7 @@ impl Root {
                                         div()
                                             .h(px(38.))
                                             .px(px(10.))
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .border_1()
                                             .border_color(color("--border-subtle"))
                                             .bg(color("--background-base-lowest"))
@@ -338,7 +338,7 @@ impl Root {
                                                     .id(("gca-role", rid))
                                                     .h(px(40.))
                                                     .px(px(8.))
-                                                    .rounded(px(6.))
+                                                    .rounded(px(crate::ui::theme_radius(6.)))
                                                     .cursor_pointer()
                                                     .hover(|s| {
                                                         s.bg(color("--background-mod-subtle"))
@@ -409,7 +409,7 @@ impl Root {
                                                     .id(("gca-member", uid))
                                                     .h(px(40.))
                                                     .px(px(8.))
-                                                    .rounded(px(6.))
+                                                    .rounded(px(crate::ui::theme_radius(6.)))
                                                     .cursor_pointer()
                                                     .hover(|s| {
                                                         s.bg(color("--background-mod-subtle"))
@@ -513,7 +513,7 @@ impl Root {
                                             .cursor_pointer()
                                             .px(px(16.))
                                             .h(px(36.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .bg(color("--control-secondary-background-default"))
                                             .hover(|s| {
                                                 s.bg(color(
@@ -542,7 +542,7 @@ impl Root {
                                                 .cursor_pointer()
                                                 .px(px(18.))
                                                 .h(px(36.))
-                                                .rounded(px(6.))
+                                                .rounded(px(crate::ui::theme_radius(6.)))
                                                 .bg(color("--control-primary-background-default"))
                                                 .hover(|s| {
                                                     s.bg(color(

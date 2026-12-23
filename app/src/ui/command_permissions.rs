@@ -392,7 +392,7 @@ impl Root {
                 .id(btn_id)
                 .h(px(30.))
                 .px(px(12.))
-                .rounded(px(6.))
+                .rounded(px(crate::ui::theme_radius(6.)))
                 .bg(color("--control-secondary-background-default"))
                 .border_1()
                 .border_color(color("--control-secondary-border-default"))
@@ -465,7 +465,7 @@ impl Root {
                     let _deny_label = dc_intl::t("6639O5");
 
                     let toggle = div()
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .border_1()
                         .border_color(color("--border-subtle"))
                         .bg(color("--background-base-lowest"))
@@ -721,7 +721,7 @@ impl Root {
                                                     row.kind as u8, row.id
                                                 )))
                                                 .size(px(26.))
-                                                .rounded(px(4.))
+                                                .rounded(px(crate::ui::theme_radius(4.)))
                                                 .cursor_pointer()
                                                 .hover(|s| s.bg(color("--background-mod-subtle")))
                                                 .flex()
@@ -749,7 +749,7 @@ impl Root {
             }
 
             div()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(color("--background-base-lower"))
@@ -811,7 +811,7 @@ impl Root {
             );
             div()
                 .p(px(12.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color("--brand-500"))
                 .flex()
                 .flex_col()
@@ -933,7 +933,7 @@ impl Root {
                         .mr(px(8.))
                         .pl(px(4.))
                         .pr(px(8.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .when(!row_disabled, |d| {
                             d.cursor_pointer()
                                 .hover(|s| s.bg(color("--background-mod-subtle")))
@@ -960,7 +960,7 @@ impl Root {
                             div()
                                 .size(px(18.))
                                 .flex_none()
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .border_1()
                                 .border_color(color(if checked {
                                     "--control-primary-background-default"
@@ -1032,7 +1032,7 @@ impl Root {
                         .aria_label(dc_intl::t("N+InBa"))
                         .w(px(480.))
                         .max_h(px(520.))
-                        .rounded(px(12.))
+                        .rounded(px(crate::ui::theme_radius(12.)))
                         .bg(color("--background-surface-high"))
                         .border_1()
                         .border_color(color("--border-subtle"))
@@ -1069,7 +1069,7 @@ impl Root {
                                 div()
                                     .h(px(36.))
                                     .px(px(10.))
-                                    .rounded(px(6.))
+                                    .rounded(px(crate::ui::theme_radius(6.)))
                                     .border_1()
                                     .border_color(color("--input-border-default"))
                                     .bg(color("--input-background-default"))
@@ -1104,7 +1104,7 @@ impl Root {
                                         .debug_selector(|| "cmd-perms-picker-cancel".to_owned())
                                         .h(px(36.))
                                         .px(px(16.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .border_1()
                                         .border_color(color("--border-muted"))
                                         .bg(color("--control-secondary-background-default"))
@@ -1132,7 +1132,7 @@ impl Root {
                                         .id("cmd-perms-picker-add")
                                         .h(px(36.))
                                         .px(px(18.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .bg(color("--control-primary-background-default"))
                                         .when(selected_count > 0, |d| {
                                             d.cursor_pointer().hover(|s| {
@@ -1197,7 +1197,7 @@ impl Root {
                         .occlude()
                         .w(px(420.))
                         .p(px(20.))
-                        .rounded(px(12.))
+                        .rounded(px(crate::ui::theme_radius(12.)))
                         .bg(color("--background-surface-high"))
                         .border_1()
                         .border_color(color("--border-subtle"))
@@ -1230,7 +1230,7 @@ impl Root {
                                         .id("cmd-perms-lockout-help")
                                         .h(px(34.))
                                         .px(px(14.))
-                                        .rounded(px(6.))
+                                        .rounded(px(crate::ui::theme_radius(6.)))
                                         .bg(color("--control-secondary-background-default"))
                                         .border_1()
                                         .border_color(color("--control-secondary-border-default"))
@@ -1247,7 +1247,7 @@ impl Root {
                                         .id("cmd-perms-lockout-ok")
                                         .h(px(34.))
                                         .px(px(16.))
-                                        .rounded(px(6.))
+                                        .rounded(px(crate::ui::theme_radius(6.)))
                                         .bg(color("--brand-500"))
                                         .cursor_pointer()
                                         .flex()
@@ -1317,7 +1317,7 @@ impl Root {
                         .relative()
                         .w(px(600.))
                         .max_h(px(650.))
-                        .rounded(px(12.))
+                        .rounded(px(crate::ui::theme_radius(12.)))
                         .overflow_hidden()
                         .bg(color("--background-surface-high"))
                         .border_1()
@@ -1351,7 +1351,7 @@ impl Root {
                                             div()
                                                 .id("cmd-perms-close")
                                                 .size(px(28.))
-                                                .rounded(px(6.))
+                                                .rounded(px(crate::ui::theme_radius(6.)))
                                                 .cursor_pointer()
                                                 .hover(|s| s.bg(color("--background-mod-subtle")))
                                                 .flex()
@@ -1435,7 +1435,7 @@ impl Root {
                                     d.child(
                                         div()
                                             .p(px(10.))
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .bg(color("--status-warning"))
                                             .text_size(px(13.))
                                             .text_color(gpui::rgb(0x111214))
@@ -1449,7 +1449,7 @@ impl Root {
                                     d.child(
                                         div()
                                             .p(px(12.))
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .bg(color("--background-base-lower"))
                                             .border_1()
                                             .border_color(color("--border-subtle"))
@@ -1476,7 +1476,7 @@ impl Root {
                                                     .flex_none()
                                                     .h(px(28.))
                                                     .px(px(10.))
-                                                    .rounded(px(6.))
+                                                    .rounded(px(crate::ui::theme_radius(6.)))
                                                     .bg(color(
                                                         "--control-secondary-background-default",
                                                     ))
@@ -1518,7 +1518,7 @@ impl Root {
                                         .debug_selector(|| "cmd-perms-cancel".to_owned())
                                         .h(px(36.))
                                         .px(px(16.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .border_1()
                                         .border_color(color("--border-muted"))
                                         .bg(color("--control-secondary-background-default"))
@@ -1542,7 +1542,7 @@ impl Root {
                                         .id("cmd-perms-save")
                                         .h(px(36.))
                                         .px(px(18.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .bg(color("--control-primary-background-default"))
                                         .when(can_save, |d| {
                                             d.cursor_pointer().hover(|s| {

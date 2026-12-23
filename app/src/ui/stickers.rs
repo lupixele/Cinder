@@ -1076,7 +1076,7 @@ impl Root {
                 div()
                     .id(SharedString::from(format!("sticker-upsell-{section}")))
                     .h(px(UPSELL))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .bg(color("--background-base-lowest"))
                     .py(px(8.))
                     .pl(px(8.))
@@ -1148,7 +1148,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(96.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .cursor_pointer()
                             .bg(if inspected {
                                 color("--background-mod-normal")
@@ -1240,7 +1240,7 @@ impl Root {
                     .id(id)
                     .size(px(CELL))
                     .p(px(1.))
-                    .rounded(px(12.))
+                    .rounded(px(crate::ui::theme_radius(12.)))
                     .cursor_pointer()
                     .when(inspected, |this| {
                         this.bg(color("--interactive-background-selected"))
@@ -1403,7 +1403,7 @@ impl Root {
                     .relative()
                     .flex_none()
                     .size(px(32.))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .cursor_pointer()
                     .when(selected && first_party, |this| {
                         this.bg(color("--background-base-low"))
@@ -1422,7 +1422,7 @@ impl Root {
                             .top(px(6.))
                             .w(px(4.))
                             .h(px(20.))
-                            .rounded_r(px(4.))
+                            .rounded_r(px(crate::ui::theme_radius(4.)))
                             .bg(color("--interactive-text-active"))
                             .when(!selected, |this| {
                                 this.invisible()
@@ -1580,7 +1580,7 @@ impl Root {
                                 .id(SharedString::from(format!("sticker-suggestion-{word}")))
                                 .px(px(10.))
                                 .py(px(4.))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .cursor_pointer()
                                 .bg(color("--background-mod-subtle"))
                                 .text_size(px(14.))
@@ -1679,7 +1679,7 @@ impl Root {
                 .parity_with_border("sticker-search", 1.)
                 .w_full()
                 .h(px(40.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(if focused {
                     color("--input-border-active")

@@ -596,7 +596,7 @@ impl Root {
             .parity_with_border("golive-game-search", if focused { 2. } else { 1. })
             .h(px(40.))
             .flex_none()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border(px(if focused { 2. } else { 1. }))
             .border_color(color(if focused {
                 "--input-border-active"
@@ -672,7 +672,7 @@ impl Root {
                     let picture = self.images.get(&format!("guild:{guild_id}")).cloned();
                     let emblem = div()
                         .size(px(40.))
-                        .rounded(px(12.))
+                        .rounded(px(crate::ui::theme_radius(12.)))
                         .flex_none()
                         .overflow_hidden()
                         .bg(color("--background-base-lowest"))
@@ -680,7 +680,7 @@ impl Root {
                         .items_center()
                         .justify_center()
                         .when_some(picture.clone(), |element, picture| {
-                            element.child(img(picture).size_full().rounded(px(12.)))
+                            element.child(img(picture).size_full().rounded(px(crate::ui::theme_radius(12.))))
                         })
                         .when(picture.is_none(), |element| element.child(guild.acronym()));
                     let row = div()
@@ -693,7 +693,7 @@ impl Root {
                         .h(px(56.))
                         .px(px(8.))
                         .py(px(8.))
-                        .rounded(px(12.))
+                        .rounded(px(crate::ui::theme_radius(12.)))
                         .cursor_pointer()
                         .hover(|style| style.bg(color("--background-mod-strong")))
                         .flex()

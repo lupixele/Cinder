@@ -74,21 +74,21 @@ impl Root {
                 div()
                     .w(px(2.5))
                     .h(px(4.))
-                    .rounded(px(1.))
+                    .rounded(px(crate::ui::theme_radius(1.)))
                     .bg(color(fill_token(info.fill[0]))),
             )
             .child(
                 div()
                     .w(px(2.5))
                     .h(px(7.))
-                    .rounded(px(1.))
+                    .rounded(px(crate::ui::theme_radius(1.)))
                     .bg(color(fill_token(info.fill[1]))),
             )
             .child(
                 div()
                     .w(px(2.5))
                     .h(px(10.))
-                    .rounded(px(1.))
+                    .rounded(px(crate::ui::theme_radius(1.)))
                     .bg(color(fill_token(info.fill[2]))),
             );
         Some(

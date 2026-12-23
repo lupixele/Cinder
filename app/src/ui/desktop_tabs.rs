@@ -594,7 +594,7 @@ impl gpui::Render for DragLabel {
             .flex()
             .items_center()
             .bg(color("--background-base-low"))
-            .rounded(px(6.))
+            .rounded(px(crate::ui::theme_radius(6.)))
             .shadow_md()
             .child(
                 div()

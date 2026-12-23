@@ -106,7 +106,7 @@ impl Root {
                 .flex_none()
                 .when(activity_tab, |tile| tile.size(px(96.)))
                 .when(!activity_tab, |tile| tile.w_full().aspect_ratio(16. / 9.))
-                .rounded(px(6.))
+                .rounded(px(crate::ui::theme_radius(6.)))
                 .overflow_hidden()
                 .bg(palette.token("--background-mod-strong"))
                 .flex()
@@ -115,7 +115,7 @@ impl Root {
                 .child(match self.stream_preview_image(guild_id, target, user) {
                     Some(image) => img(image)
                         .size_full()
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .object_fit(gpui::ObjectFit::Contain)
                         .into_any_element(),
                     None => div()
@@ -150,7 +150,7 @@ impl Root {
                                     div()
                                         .px(px(10.))
                                         .py(px(6.))
-                                        .rounded(px(6.))
+                                        .rounded(px(crate::ui::theme_radius(6.)))
                                         .bg(super::color("--opacity-black-60"))
                                         .text_color(super::color("--white"))
                                         .text_size(px(12.))
@@ -293,7 +293,7 @@ impl Root {
                 .cursor_pointer()
                 .h(px(32.))
                 .px(px(12.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .when(activity_tab, |button| button.self_start())
                 // `actions_Bu4Al8`: 4px of margin above the button row outside a modal.
                 .when(!activity_tab, |button| button.mt(px(4.)))
@@ -362,7 +362,7 @@ impl Root {
             div()
                 // `card_Bu4Al8`: 8px of padding, 12px in the full profile (`747400`: 1px `--border-strong` in HC).
                 .p(px(if activity_tab { 12. } else { 8. }))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .when(super::settings::client_theme::high_contrast_enabled(), |card| {
                     card.border_1()
                         .border_color(palette.token("--border-strong"))
@@ -500,7 +500,7 @@ impl Root {
             .relative()
             .flex_none()
             .size(px(60.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(palette.token("--border-subtle"))
             .bg(background)
@@ -510,7 +510,7 @@ impl Root {
                     .top_0()
                     .left_0()
                     .size_full()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(overlay)
             }))
             .children(circles)

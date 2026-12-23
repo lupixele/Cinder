@@ -313,13 +313,13 @@ impl Render for UpdateSplash {
                         .parity("update-splash-progress-bar")
                         .w(px(180.))
                         .h(px(8.))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .bg(rgba(BAR_TRACK))
                         .child(
                             div()
                                 .h_full()
                                 .w(gpui::relative(percent / 100.))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .bg(rgb(GREY_3))
                                 .shadow(vec![
                                     gpui::BoxShadow {
@@ -381,7 +381,7 @@ impl Render for UpdateSplash {
                 .mt(px(8.))
                 .px(px(12.))
                 .py(px(4.))
-                .rounded(px(6.))
+                .rounded(px(crate::ui::theme_radius(6.)))
                 .bg(rgba(BAR_TRACK))
                 .hover(|s| s.bg(rgba(0xffffff2e)))
                 .cursor_pointer()

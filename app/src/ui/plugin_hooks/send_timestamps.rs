@@ -66,7 +66,7 @@ impl Root {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .text_color(color("--interactive-text-default"))
             .hover(|style| {
                 style
@@ -132,7 +132,7 @@ impl Root {
                     .w(px(130.))
                     .h(px(32.))
                     .px(px(8.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -166,7 +166,7 @@ impl Root {
             .child(
                 div()
                     .h(px(40.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--input-border-default"))
                     .bg(color("--input-background-default"))
@@ -195,7 +195,7 @@ impl Root {
                     .child(
                         div()
                             .px(px(4.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .bg(color("--background-code"))
                             .text_size(px(14.))
                             .font_family(super::super::MONO)

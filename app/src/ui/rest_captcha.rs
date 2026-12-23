@@ -828,7 +828,7 @@ impl Root {
             .relative()
             .w(px(MODAL_W))
             .h(px(MODAL_H))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(super::settings::client_theme::solid(
@@ -843,7 +843,7 @@ impl Root {
                     .left_0()
                     .w_full()
                     .h(px(HEADER_H))
-                    .rounded_t(px(11.))
+                    .rounded_t(px(crate::ui::theme_radius(11.)))
                     .object_fit(gpui::ObjectFit::Fill),
             )
             .children(graphic.map(|graphic| {
@@ -909,7 +909,7 @@ impl Root {
                     .top(px(7.))
                     .right(px(7.))
                     .size(px(40.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .flex()
                     .items_center()
                     .justify_center()

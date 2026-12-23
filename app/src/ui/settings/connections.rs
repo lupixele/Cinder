@@ -396,7 +396,7 @@ fn card(id: SharedString) -> gpui::Stateful<gpui::Div> {
         .items_center()
         .gap(px(16.))
         .p(px(16.))
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .bg(solid("--background-surface-high"))
         .border_1()
         .border_color(color("--border-subtle"))
@@ -487,7 +487,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .cursor_pointer()
                 .when(in_dialog, |tile| {
                     tile.bg(solid("--background-base-lower"))
@@ -509,7 +509,7 @@ impl Root {
                 .children(picture.map(|picture| {
                     img(picture)
                         .size(px(28.))
-                        .when(round, |image| image.rounded(px(28.)))
+                        .when(round, |image| image.rounded(px(crate::ui::theme_radius(28.))))
                 }))
         };
         let mut tiles: Vec<AnyElement> = Vec::new();
@@ -791,7 +791,7 @@ impl Root {
                     .flex()
                     .items_center()
                     .gap(px(4.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--input-border-default"))
                     .bg(color("--input-background-default"))
@@ -814,7 +814,7 @@ impl Root {
                             div()
                                 .id("authorized-apps-search-clear")
                                 .size(px(24.))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .cursor_pointer()
                                 .hover(|s| s.bg(color("--background-mod-subtle")))
                                 .flex()

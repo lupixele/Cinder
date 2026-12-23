@@ -398,7 +398,7 @@ impl Root {
                 .w(px(self.sidebar_row_width()))
                 .h(px(48.))
                 .px(px(8.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .flex()
                 .items_center()
                 .gap(px(12.))
@@ -505,8 +505,7 @@ impl Root {
             self.select(id, None);
         }
         let place = self.discover.place;
-        let width =
-            (f32::from(window.viewport_size().width) - self.combined_sidebar_width()).max(0.);
+        let width = self.page_width_for(f32::from(window.viewport_size().width));
         let scroll = self.discover.scroll.clone();
         let offset = (-f32::from(scroll.offset().y)).max(0.);
         let results = match place {
@@ -549,7 +548,7 @@ impl Root {
                     text(14., 18., 500., "--text-strong")
                         .px(px(16.))
                         .py(px(10.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--background-surface-higher"))
                         .child(message),
                 )
@@ -705,7 +704,7 @@ impl Root {
                             .id("discover-back")
                             .flex_none()
                             .size(px(32.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .bg(color("--background-mod-subtle"))
                             .flex()
                             .items_center()
@@ -790,7 +789,7 @@ impl Root {
                 "--input-border-default"
             }))
             .rule(crate::ui::motion::Rule::TextField)
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--input-background-default"))
             .pl(px(4. - border))
             .pr(px(5. - border))
@@ -820,7 +819,7 @@ impl Root {
                         .id("discover-search-clear")
                         .size(px(22.))
                         .flex_none()
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -883,7 +882,7 @@ impl Root {
                         .right_0()
                         .bottom(px(0.))
                         .h(px(2.))
-                        .rounded(px(2.))
+                        .rounded(px(crate::ui::theme_radius(2.)))
                         .bg(color("--text-default")),
                 )
             })

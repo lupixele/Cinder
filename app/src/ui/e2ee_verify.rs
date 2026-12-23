@@ -221,7 +221,7 @@ impl Root {
                         div()
                             .id("e2ee-verify-modal")
                             .w(px(460.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))
@@ -267,7 +267,7 @@ impl Root {
                                             .id("e2ee-verify-close")
                                             .flex_none()
                                             .size(px(32.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .cursor_pointer()
                                             .flex()
                                             .items_center()
@@ -290,7 +290,7 @@ impl Root {
                                     .when(modal.other_verified_devices > 0, |col| {
                                         col.child(
                                             div()
-                                                .rounded(px(8.))
+                                                .rounded(px(crate::ui::theme_radius(8.)))
                                                 .border_1()
                                                 .border_color(color("--border-subtle"))
                                                 .bg(color("--background-base-lower"))
@@ -322,7 +322,7 @@ impl Root {
                                     .child(
                                         div()
                                             .w_full()
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .border_1()
                                             .border_color(color("--border-subtle"))
                                             .overflow_hidden()
@@ -359,7 +359,7 @@ impl Root {
                                                                     .cursor_pointer()
                                                                     .px(px(8.))
                                                                     .py(px(2.))
-                                                                    .rounded(px(4.))
+                                                                    .rounded(px(crate::ui::theme_radius(4.)))
                                                                     .bg(color(
                                                                         "--control-secondary-background-default",
                                                                     ))
@@ -451,7 +451,7 @@ impl Root {
                                             .cursor_pointer()
                                             .px(px(14.))
                                             .h(px(36.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .bg(color("--control-secondary-background-default"))
                                             .flex()
                                             .items_center()
@@ -471,7 +471,7 @@ impl Root {
                                             .when(loading, |d| d.opacity(0.5))
                                             .px(px(18.))
                                             .h(px(36.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .bg(if verified {
                                                 color("--control-critical-primary-background-default")
                                             } else {

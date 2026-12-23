@@ -345,7 +345,7 @@ impl Root {
                     .id("streaks-account")
                     .h(px(38.))
                     .px(px(16.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .flex()
                     .items_center()
                     .cursor_pointer()

@@ -249,7 +249,7 @@ fn row(
         .flex()
         .items_center()
         .p(px(8.))
-        .rounded(px(2.))
+        .rounded(px(crate::ui::theme_radius(2.)))
         .cursor_pointer()
         .hover(move |style| {
             style
@@ -258,7 +258,7 @@ fn row(
                 } else {
                     "--interactive-background-hover"
                 }))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
         })
         .child(
             div()
@@ -285,7 +285,7 @@ fn panel() -> gpui::Div {
         .flex()
         .flex_col()
         .p(px(8.))
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .border_1()
         .border_color(color("--border-subtle"))
         .bg(color("--background-surface-higher"))

@@ -561,7 +561,7 @@ impl Root {
                 // `container_dvN-MP`: 1px `--border-subtle`, `--radius-md`, `--shadow-high`.
                 this.border_1()
                     .border_color(color("--border-subtle"))
-                    .rounded(px(12.))
+                    .rounded(px(crate::ui::theme_radius(12.)))
                     .shadow(vec![gpui::BoxShadow {
                         color: gpui::hsla(0., 0., 0., 0.24),
                         offset: gpui::point(px(0.), px(12.)),
@@ -686,7 +686,7 @@ impl Root {
                 .flex_1()
                 .min_w(px(0.))
                 .p(px(16.))
-                .rounded(px(12.))
+                .rounded(px(crate::ui::theme_radius(12.)))
                 .border_2()
                 .border_color(if selected {
                     if nitro_accent {
@@ -838,7 +838,7 @@ impl Root {
                         .flex_1()
                         .min_w(px(0.))
                         .p(px(16.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--background-mod-muted"))
                         .flex()
                         .flex_col()
@@ -867,7 +867,7 @@ impl Root {
                         .flex_1()
                         .min_w(px(0.))
                         .p(px(16.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--background-mod-muted"))
                         .flex()
                         .flex_col()
@@ -922,7 +922,7 @@ impl Root {
                             .occlude()
                             .relative()
                             .w(px(640.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .overflow_hidden()
                             .border_1()
                             .border_color(color("--border-subtle"))
@@ -1026,7 +1026,7 @@ impl Root {
                                             .mt(px(4.))
                                             .w(px(360.))
                                             .h(px(40.))
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .bg(if is_expressive {
                                                 gpui::linear_gradient(
                                                     90.,

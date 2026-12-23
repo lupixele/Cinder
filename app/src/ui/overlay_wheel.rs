@@ -270,7 +270,7 @@ impl Root {
                     div()
                         .mt(px(8.))
                         .p(px(4.))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .bg(rgba(0x00000047))
                         .text_size(px(12.))
                         .line_height(px(16.))

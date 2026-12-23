@@ -24,7 +24,7 @@ impl gpui::Render for FavoriteEmoteDragGhost {
         div()
             .px(px(8.))
             .py(px(4.))
-            .rounded(px(6.))
+            .rounded(px(crate::ui::theme_radius(6.)))
             .bg(super::super::color("--background-surface-high"))
             .border_1()
             .border_color(super::super::color("--brand-500"))

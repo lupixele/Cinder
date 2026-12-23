@@ -1343,7 +1343,7 @@ impl Root {
             div()
                 .id(id)
                 .size(px(32.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1357,7 +1357,7 @@ impl Root {
                 .id(id)
                 .w_full()
                 .h(px(action_h))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--control-secondary-border-default"))
                 .bg(color("--control-secondary-background-default"))
@@ -1370,7 +1370,7 @@ impl Root {
                 .id(id)
                 .w_full()
                 .h(px(action_h))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(gpui::rgba(0x00854520))
                 .bg(gpui::rgba(0x00854520))
@@ -1409,7 +1409,7 @@ impl Root {
         let ping = div()
             .id("voice-ping")
             .size(px(32.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color(quality.background()))
             .flex()
             .items_center()
@@ -1594,7 +1594,7 @@ impl Root {
                     div()
                         .id("voice-stream-stop")
                         .size(px(32.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1615,10 +1615,10 @@ impl Root {
                     // `icon_Yjv1d0`: the source's icon, or the first letter of the title without punctuation on a
                     // colour hashed from that same text (module 118277).
                     .child(match info.icon.clone() {
-                        Some(image) => img(image).size(px(32.)).rounded(px(4.)).into_any_element(),
+                        Some(image) => img(image).size(px(32.)).rounded(px(crate::ui::theme_radius(4.))).into_any_element(),
                         None => div()
                             .size(px(32.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .flex()
                             .items_start()
                             .justify_center()
@@ -1638,7 +1638,7 @@ impl Root {
                             .top(px(19.))
                             .w(px(16.))
                             .h(px(13.))
-                            .rounded_tl(px(4.))
+                            .rounded_tl(px(crate::ui::theme_radius(4.)))
                             .bg(color("--background-surface-high")),
                     )
                     .child(
@@ -1914,10 +1914,10 @@ impl Root {
                     .child(
                         div()
                             .size(px(24.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .overflow_hidden()
                             .children(
-                                picture.map(|picture| img(picture).size(px(24.)).rounded(px(6.))),
+                                picture.map(|picture| img(picture).size(px(24.)).rounded(px(crate::ui::theme_radius(6.)))),
                             ),
                     )
                     .child(
@@ -1937,7 +1937,7 @@ impl Root {
                                 .id(gpui::SharedString::from(format!("activity-row-{index}")))
                                 .h(px(20.))
                                 .px(px(8.))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .bg(color(tone))
                                 .flex()
                                 .items_center()
@@ -2520,7 +2520,7 @@ impl Root {
                     let game_el = img(picture)
                         .flex_none()
                         .size(px(16.))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .object_fit(gpui::ObjectFit::Cover)
                         .into_any_element();
                     if game_name.is_empty() {
@@ -2631,7 +2631,7 @@ impl Root {
                         }))
                     })
                     .cursor_pointer()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .when(row_selected, |style| {
                         style.bg(color("--interactive-background-selected"))
                     })
@@ -2724,7 +2724,7 @@ impl Root {
                                     .h(px(18.))
                                     .px(px(4.))
                                     .gap(px(3.))
-                                    .rounded(px(4.))
+                                    .rounded(px(crate::ui::theme_radius(4.)))
                                     .bg(color("--background-mod-subtle"))
                                     .group_hover(row_group.clone(), |style| {
                                         style.bg(color("--background-mod-normal"))

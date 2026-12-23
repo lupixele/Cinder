@@ -51,7 +51,7 @@ impl Root {
             .id("read-all-tile")
             .flex_none()
             .size(px(40.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(color("--background-mod-subtle"))
             .hover(|style| style.bg(color("--background-brand")))
             .rule(super::super::motion::Rule::CircleIconButton)

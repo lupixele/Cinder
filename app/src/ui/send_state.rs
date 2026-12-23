@@ -1247,7 +1247,7 @@ impl Root {
                         .id(SharedString::from(format!("toolbar-button-{name}")))
                         .relative()
                         .size(px(28.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1283,7 +1283,7 @@ impl Root {
             .right(px(super::hover_bar::PAD_RIGHT))
             .h(px(34.))
             .p(px(2.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-surface-high"))
             .border_1()
             .border_color(color(if motion::hovered(popover) {

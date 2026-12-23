@@ -209,7 +209,7 @@ impl Root {
                     .parity("keyboard-explainer-tips")
                     .my(px(16.))
                     .p(px(16.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--background-mod-normal"))
                     .child(tip("mod+/", "43Qn2r"))
                     .child(tip("mod+k", "zJg4FY")),
@@ -228,7 +228,7 @@ impl Root {
             .py(px(16.))
             .flex()
             .justify_end()
-            .rounded_b(px(12.))
+            .rounded_b(px(crate::ui::theme_radius(12.)))
             .bg(color("--modal-footer-background"))
             .child(modal::small_footer_button(
                 modal::button(
@@ -274,7 +274,7 @@ impl Root {
                             .max_h(px(self.viewport.1.min(720.)))
                             .flex()
                             .flex_col()
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .overflow_hidden()
                             .border_1()
                             .border_color(color("--border-normal"))

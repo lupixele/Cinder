@@ -431,7 +431,7 @@ impl Root {
             .id("overlay-keybind-recorder")
             .flex_none()
             .h(px(44.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(if recording {
                 color("--text-feedback-critical")
@@ -460,7 +460,7 @@ impl Root {
                     div()
                         .h(px(32.))
                         .px(px(11.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--control-secondary-border-default"))
                         .bg(color("--control-secondary-background-default"))
@@ -591,7 +591,7 @@ impl Root {
                 div()
                     .h(px(270.))
                     .p(px(32.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--background-mod-subtle"))
                     .flex()
                     .flex_col()
@@ -607,7 +607,7 @@ impl Root {
                             .child(
                                 div()
                                     .p(px(12.))
-                                    .rounded(px(12.))
+                                    .rounded(px(crate::ui::theme_radius(12.)))
                                     .border_1()
                                     .border_dashed()
                                     .border_color(rgba(0xffffff29))
@@ -843,7 +843,7 @@ impl Root {
             Some(image) => gpui::img(image)
                 .size(px(40.))
                 .flex_none()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .into_any_element(),
             None => svg()
                 .path("icons/inventory_unknown_game.svg")
@@ -903,7 +903,7 @@ impl Root {
                     ),
             );
         let card = div()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--background-mod-muted"))
             .bg(solid("--background-base-lower"))
@@ -994,7 +994,7 @@ fn card(
         .py(px(8.))
         .child(
             div()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(solid("--background-base-lower"))
                 .when(standalone, |this| {
                     this.border_1()

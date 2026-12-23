@@ -1336,7 +1336,7 @@ impl Root {
             .flex()
             .items_center()
             .gap(px(4.))
-            .children(badge.map(|image| img(image).size(px(14.)).rounded(px(3.))))
+            .children(badge.map(|image| img(image).size(px(14.)).rounded(px(crate::ui::theme_radius(3.)))))
             .child(
                 div()
                     .text_size(px(12.))
@@ -1682,7 +1682,7 @@ impl Root {
                         let leading = div()
                             .size(px(32.))
                             .flex_none()
-                            .rounded(px(10.))
+                            .rounded(px(crate::ui::theme_radius(10.)))
                             .overflow_hidden()
                             .bg(palette.token("--background-base-lower"))
                             .flex()
@@ -1691,7 +1691,7 @@ impl Root {
                             .text_size(px(12.))
                             .text_color(strong)
                             .when_some(picture, |d, pic| {
-                                d.child(img(pic).size(px(32.)).rounded(px(10.)))
+                                d.child(img(pic).size(px(32.)).rounded(px(crate::ui::theme_radius(10.))))
                             })
                             .when(self.images.get(&format!("guild:{gid}")).is_none(), |d| {
                                 d.child(
@@ -2318,7 +2318,7 @@ impl Root {
                     .relative()
                     .size(px(card_size))
                     .flex_none()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .overflow_hidden()
                     .bg(tile)
                     .shadow(vec![gpui::BoxShadow {
@@ -2334,7 +2334,7 @@ impl Root {
                         div()
                             .absolute()
                             .inset_0()
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(tile_border),
                     )
@@ -2349,7 +2349,7 @@ impl Root {
                                 .right(px(4.))
                                 .bottom(px(4.))
                                 .h(px(28.))
-                                .rounded(px(6.))
+                                .rounded(px(crate::ui::theme_radius(6.)))
                                 .bg(primary_bg)
                                 .hover(move |s| s.bg(primary_hover))
                                 .opacity(0.)
@@ -2384,7 +2384,7 @@ impl Root {
                 .id(SharedString::from(format!("{place}-wishlist-all")))
                 .h(px(24.))
                 .px(px(8.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(palette.token("--border-muted"))
                 .bg(palette.token("--control-secondary-background-default"))
@@ -2643,7 +2643,7 @@ impl Root {
                     .child(
                         div()
                             .size_full()
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--background-base-lowest"))
                             .child(self.blocked_profile_gate(&user, ignored, cx)),
                     )
@@ -2872,14 +2872,14 @@ impl Root {
             .child(
                 div()
                     .h(px(105.))
-                    .rounded_t(px(6.))
+                    .rounded_t(px(crate::ui::theme_radius(6.)))
                     .overflow_hidden()
                     .relative()
                     .bg(banner)
                     .children(self.profile_banner_image(user_id).map(|image| {
                         img(image)
                             .size_full()
-                            .rounded_t(px(6.))
+                            .rounded_t(px(crate::ui::theme_radius(6.)))
                             .object_fit(gpui::ObjectFit::Cover)
                     }))
                     .children(self.live_banner(user_id, 300., 105., cx)),
@@ -2987,7 +2987,7 @@ impl Root {
                         this.open_full_profile(user_id, window, cx)
                     }))
                     .h(px(40.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(palette.token("--control-secondary-border-default"))
                     .bg(palette.token("--control-secondary-background-default"))
@@ -3140,7 +3140,7 @@ impl Root {
                     .children(self.profile_banner_image(user_id).map(|image| {
                         img(image)
                             .size_full()
-                            .rounded_t(px(6.))
+                            .rounded_t(px(crate::ui::theme_radius(6.)))
                             .object_fit(gpui::ObjectFit::Cover)
                     }))
                     .children(self.live_banner(user_id, 340., 120., cx)),
@@ -3157,7 +3157,7 @@ impl Root {
         let effect = self.sidebar_effect(window, cx, user_id, 340.);
         let overlay_box = div()
             .p(px(12.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(palette.token("--user-profile-overlay-background"))
             .flex()
             .flex_col()
@@ -3245,7 +3245,7 @@ impl Root {
                     .mt(px(12.))
                     .mx(px(16.))
                     .p(px(12.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(palette.token("--user-profile-overlay-background"))
                     .child(mutuals)
             }));

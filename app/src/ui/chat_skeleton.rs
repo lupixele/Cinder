@@ -191,7 +191,7 @@ fn line(group: &Group, index: usize, compact: bool, spacing: f32, rem: f32) -> A
                         .when(compact, |att| att.ml(px(5. * rem)))
                         .w(px(width as f32))
                         .h(px(height as f32))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .bg(color("--text-default"))
                         .opacity(0.03),
                 ),

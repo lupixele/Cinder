@@ -169,7 +169,7 @@ impl Root {
             .right(px(4.))
             // `sm`: a 30px box inside a 1px border.
             .size(px(32.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(gpui::transparent_black())
             .cursor_pointer()
@@ -247,7 +247,7 @@ impl Root {
             .w_full()
             .h(px(32.))
             .px(px(11.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--control-primary-border-default"))
             .bg(color("--control-primary-background-default"))

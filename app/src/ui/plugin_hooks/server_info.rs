@@ -456,7 +456,7 @@ impl Root {
             .occlude()
             .w(px(800.))
             .max_h(px(self.viewport.1 * 0.9))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-base-low"))
@@ -535,7 +535,7 @@ impl Root {
                     .child(
                         div()
                             .px(px(2.))
-                            .rounded(px(3.))
+                            .rounded(px(crate::ui::theme_radius(3.)))
                             .bg(color("--mention-background"))
                             .text_color(color("--mention-foreground"))
                             .font_weight(FontWeight(500.))
@@ -694,7 +694,7 @@ impl Root {
             .flex()
             .items_center()
             .gap(px(12.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .cursor_pointer()
             .hover(|style| style.bg(color("--background-mod-subtle")))
             .child(

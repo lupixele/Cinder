@@ -790,7 +790,7 @@ impl Root {
             .max_w(px(MAX_WIDTH))
             .px(px(PAD_X))
             .py(px(PAD_Y))
-            .rounded(px(5.))
+            .rounded(px(crate::ui::theme_radius(5.)))
             .bg(color("--background-surface-high"))
             .shadow(vec![shadow_border(), shadow_high()])
             .text_size(px(16.))

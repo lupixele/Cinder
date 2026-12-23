@@ -160,7 +160,7 @@ impl Root {
                 .overflow_hidden()
                 .px(px(pad.0))
                 .py(px(pad.1))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(rgba(0x97979f33))
                 .bg(hsla(0., 0., 0., 0.12))
@@ -184,7 +184,7 @@ impl Root {
             .child(
                 div()
                     .size(px(20.))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .border_1()
                     // `checkboxIndicator_vTUVyc`: 8% black inside a 1px border of the muted grey at 64%.
                     .border_color(if spoiler {

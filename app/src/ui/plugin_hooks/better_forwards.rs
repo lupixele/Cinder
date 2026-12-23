@@ -297,7 +297,7 @@ impl Root {
             .max_w_full()
             .px(px(8.))
             .py(px(4.))
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .border_1()
             .border_color(color(border))
             .bg(color(background))
@@ -574,7 +574,7 @@ impl Root {
                 .pt(px(1.))
                 .pb(px(1.))
                 .pl(px(2.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .text_color(color("--text-muted"))
         };
         let text = |label: String, italic: bool| {
@@ -613,7 +613,7 @@ impl Root {
                         .size(px(16.))
                         .mr(px(2.))
                         .flex_none()
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .into_any_element(),
                 ),
                 (None, Some(name)) if known.is_some() => Some(
@@ -621,7 +621,7 @@ impl Root {
                         .size(px(16.))
                         .mr(px(2.))
                         .flex_none()
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .overflow_hidden()
                         .bg(color("--background-base-lower"))
                         .text_color(color("--text-default"))

@@ -275,7 +275,7 @@ impl Root {
                         .top(px(offset_y))
                         .w_full()
                         .h(px(24.))
-                        .rounded(px(12.))
+                        .rounded(px(crate::ui::theme_radius(12.)))
                         .bg(color("--background-feedback-notification"))
                         .border_1()
                         .border_color(color("--border-subtle"))

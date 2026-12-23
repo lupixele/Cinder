@@ -204,7 +204,7 @@ impl Root {
             Some(picture) => img(picture)
                 .flex_none()
                 .size(px(size))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .into_any_element(),
             None => icon("inventory_unknown_game", size, "--text-default").into_any_element(),
         }
@@ -306,7 +306,7 @@ impl Root {
                 .flex_none()
                 .flex()
                 .flex_col()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .overflow_hidden()
                 .bg(palette.token("--user-profile-overlay-background"))
                 .when(light, |this| {
@@ -394,7 +394,7 @@ impl Root {
             div()
                 .relative()
                 .p(px(12.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .border_1()
                 .border_color(palette.token("--border-muted"))
                 .bg(palette.token("--background-mod-subtle"))
@@ -432,7 +432,7 @@ impl Root {
             .h(px(32.))
             .min_w(px(60.))
             .px(px(11.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(token("border-default"))
             .bg(token("background-default"))

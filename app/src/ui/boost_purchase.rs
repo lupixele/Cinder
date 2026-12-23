@@ -646,7 +646,7 @@ impl Root {
                 col.child(
                     div()
                         .p(px(10.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(rgba(0xda373c1a))
                         .border_1()
                         .border_color(color("--text-feedback-critical"))
@@ -660,7 +660,7 @@ impl Root {
                 col.child(
                     div()
                         .p(px(10.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(rgba(0xf0b2321a))
                         .border_1()
                         .border_color(color("--status-warning"))
@@ -673,7 +673,7 @@ impl Root {
             .child(
                 div()
                     .p(px(12.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--background-mod-subtle"))
                     .flex()
                     .items_center()
@@ -694,7 +694,7 @@ impl Root {
                                 div()
                                     .id("boost-purchase-dec")
                                     .size(px(28.))
-                                    .rounded(px(6.))
+                                    .rounded(px(crate::ui::theme_radius(6.)))
                                     .bg(color("--background-base-lower"))
                                     .border_1()
                                     .border_color(color("--border-subtle"))
@@ -730,7 +730,7 @@ impl Root {
                                 div()
                                     .id("boost-purchase-inc")
                                     .size(px(28.))
-                                    .rounded(px(6.))
+                                    .rounded(px(crate::ui::theme_radius(6.)))
                                     .bg(color("--background-base-lower"))
                                     .border_1()
                                     .border_color(color("--border-subtle"))
@@ -758,7 +758,7 @@ impl Root {
             .child(
                 div()
                     .p(px(12.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--background-base-lower"))
                     .border_1()
                     .border_color(color("--border-subtle"))

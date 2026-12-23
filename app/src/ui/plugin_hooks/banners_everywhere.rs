@@ -110,12 +110,12 @@ impl Root {
                 .left_0()
                 .size_full()
                 .overflow_hidden()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .children(image.map(|pic| {
                     let _ = animated;
                     img(pic)
                         .size_full()
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .object_fit(ObjectFit::Cover)
                         .opacity(if hovered || selected { 0.85 } else { 0.65 })
                 }))

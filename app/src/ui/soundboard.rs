@@ -1607,7 +1607,7 @@ impl Root {
             .relative()
             .w(px(96.))
             .h(px(52.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(onyx("--background-base-lower"))
             // `--shadow-border` then `--shadow-high` of the dark themes.
             .shadow(vec![
@@ -1624,7 +1624,7 @@ impl Root {
                 div()
                     .size_full()
                     .px(px(8.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(if focused {
                         onyx("--border-subtle")
@@ -1658,7 +1658,7 @@ impl Root {
                     div()
                         .absolute()
                         .inset_0()
-                        .rounded(px(7.))
+                        .rounded(px(crate::ui::theme_radius(7.)))
                         .bg(onyx("--background-surface-highest"))
                         .opacity(0.8)
                         .flex()
@@ -1777,7 +1777,7 @@ impl Root {
                                 )))
                                 .w(px(148.))
                                 .h(px(40.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(color("--background-mod-subtle"))
                         }))
                         .into_any_element()
@@ -1809,9 +1809,9 @@ impl Root {
             .min_h(px(BASE_HEIGHT))
             .p(px(16.))
             .when(has_locked, |d| {
-                d.rounded_t(px(12.)).border_t_1().border_l_1().border_r_1()
+                d.rounded_t(px(crate::ui::theme_radius(12.))).border_t_1().border_l_1().border_r_1()
             })
-            .when(!has_locked, |d| d.rounded(px(12.)).border_1())
+            .when(!has_locked, |d| d.rounded(px(crate::ui::theme_radius(12.))).border_1())
             .border_color(color("--border-subtle"))
             .bg(color("--background-surface-high"))
             .flex()
@@ -1876,7 +1876,7 @@ impl Root {
                 .min_h(px(UPSELL_HEIGHT))
                 .px(px(16.))
                 .py(px(12.))
-                .rounded_b(px(8.))
+                .rounded_b(px(crate::ui::theme_radius(8.)))
                 .border_b_1()
                 .border_l_1()
                 .border_r_1()
@@ -1944,7 +1944,7 @@ impl Root {
                     .flex_none()
                     .h(px(32.))
                     .px(px(14.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--white"))
                     .hover(|s| s.opacity(0.92))
                     .cursor_pointer()
@@ -2245,7 +2245,7 @@ impl Root {
                     let acronym = dc_state::Guild::acronym_of(&section.title);
                     div()
                         .size(px(32.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .overflow_hidden()
                         .bg(color("--background-base-low"))
                         .flex()
@@ -2256,7 +2256,7 @@ impl Root {
                         .text_color(color("--text-default"))
                         .map(|this| match picture {
                             Some(picture) => {
-                                this.child(img(picture).size(px(32.)).rounded(px(8.)))
+                                this.child(img(picture).size(px(32.)).rounded(px(crate::ui::theme_radius(8.))))
                             }
                             None => this.child(acronym),
                         })
@@ -2265,7 +2265,7 @@ impl Root {
                 kind => div()
                     .size(px(32.))
                     .p(px(4.))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .when(selected, |this| this.bg(color("--background-base-low")))
                     .hover(|style| style.bg(color("--interactive-background-hover")))
                     .child(icon(
@@ -2320,7 +2320,7 @@ impl Root {
                                 .top(px(4.))
                                 .w(px(8.))
                                 .h(px(24.))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .bg(color("--text-strong")),
                         )
                     })
@@ -2334,7 +2334,7 @@ impl Root {
             .top(px(HEADER_HEIGHT + 1.))
             .w(px(RAIL_WIDTH))
             .h(px(PICKER_HEIGHT - HEADER_HEIGHT - 1.))
-            .rounded_bl(px(8.))
+            .rounded_bl(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-base-lower"))
             .overflow_y_scroll()
             .track_scroll(&rail_scroll)
@@ -2414,7 +2414,7 @@ impl Root {
             .left_0()
             .w_full()
             .h(px(head))
-            .rounded_t(px(8.))
+            .rounded_t(px(crate::ui::theme_radius(8.)))
             // The gift header is the surface colour (36, 36, 41 in the capture), the call picker's the base one.
             .bg(color(if gift {
                 "--background-surface-high"
@@ -2456,7 +2456,7 @@ impl Root {
                         crate::editor::Editor::focus_on_padding(&search, cx),
                     )
                     .h(px(40.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     // Focused, the capture draws the active colour 2px wide.
                     .when(focused, |this| this.border_2().pl(px(3.)))
                     .when(!focused, |this| this.border_1().pl(px(4.)))
@@ -2514,7 +2514,7 @@ impl Root {
                 .id("soundboard-picker")
                 .relative()
                 .size_full()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .overflow_hidden()
                 .bg(color("--background-base-low"))
                 .shadow(vec![
@@ -2716,7 +2716,7 @@ impl Root {
                 .w(px(GIFT_TIP_WIDTH))
                 .h(px(GIFT_TIP_HEIGHT))
                 .px(px(8.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color("--background-base-lower"))
                 .flex()
                 .items_center()
@@ -2795,7 +2795,7 @@ impl Root {
             .w(px(MENU_WIDTH))
             .h(px(MENU_HEIGHT))
             .p(px(1.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-surface-higher"))
             .shadow(vec![BoxShadow {
                 color: hsla(0., 0., 0., 0.24),
@@ -2859,7 +2859,7 @@ impl Root {
                     .mt(px(8.))
                     .p(px(2.))
                     .h(px(138.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(linear_gradient(
                         45.,
                         linear_color_stop(color("--premium-tier-2-purple-for-gradients"), 0.),
@@ -2869,13 +2869,13 @@ impl Root {
                         div()
                             .relative()
                             .size_full()
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .bg(color("--background-base-low"))
                             .child(
                                 div()
                                     .absolute()
                                     .inset_0()
-                                    .rounded(px(6.))
+                                    .rounded(px(crate::ui::theme_radius(6.)))
                                     .bg(linear_gradient(
                                         90.,
                                         linear_color_stop(
@@ -2926,7 +2926,7 @@ impl Root {
                                         div()
                                             .id("sb-notice-button")
                                             .h(px(40.))
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .bg(color("--green-new-50"))
                                             .cursor_pointer()
                                             .flex()
@@ -3143,7 +3143,7 @@ impl Root {
             .id(SharedString::from(format!("sb-add-{column}")))
             .w(px(BUTTON_WIDTH))
             .h(px(BUTTON_HEIGHT))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-base-lower"))
             .border_1()
             .border_dashed()
@@ -3380,14 +3380,14 @@ impl Root {
         let overlay = div()
             .absolute()
             .inset_0()
-            .rounded(px(7.))
+            .rounded(px(crate::ui::theme_radius(7.)))
             .opacity(0.)
             .group_hover(group.clone(), |style| style.opacity(1.))
             .child(
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(7.))
+                    .rounded(px(crate::ui::theme_radius(7.)))
                     .opacity(0.8)
                     .bg(color("--background-surface-highest")),
             )
@@ -3482,7 +3482,7 @@ impl Root {
             .relative()
             .w(px(BUTTON_WIDTH))
             .h(px(BUTTON_HEIGHT))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-mod-subtle"))
             .border_1()
             .border_color(if playing {
@@ -3562,7 +3562,7 @@ impl Root {
                 )
             });
         let wrapper = div()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-base-lower"))
             .child(body);
         let tip = if state == Access::Unavailable {

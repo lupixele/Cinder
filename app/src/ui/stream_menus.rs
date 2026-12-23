@@ -713,7 +713,7 @@ impl Root {
                     .id(gpui::SharedString::from(format!("vmenu-camera-{index}")))
                     .min_h(px(36.))
                     .p(px(8.))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .flex()
                     .items_center()
                     .justify_between()

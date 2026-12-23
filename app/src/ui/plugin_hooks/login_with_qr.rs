@@ -129,7 +129,7 @@ impl Root {
         let enabled = on();
         div()
             .p(px(12.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-surface-high"))
             .border_1()
             .border_color(color("--border-subtle"))
@@ -489,7 +489,7 @@ impl Root {
                                             img(img_ref)
                                                 .w(px(dims.0))
                                                 .h(px(dims.1))
-                                                .rounded(px(8.)),
+                                                .rounded(px(crate::ui::theme_radius(8.))),
                                         ),
                                 )
                             })
@@ -547,7 +547,7 @@ impl Root {
                                             .min_w(px(0.))
                                             .h(px(34.))
                                             .px(px(10.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .bg(color("--input-background-default"))
                                             .border_1()
                                             .border_color(color("--border-subtle"))
@@ -622,7 +622,7 @@ impl Root {
                                 .w(px(260.))
                                 .h(px(38.))
                                 .relative()
-                                .rounded(px(6.))
+                                .rounded(px(crate::ui::theme_radius(6.)))
                                 .overflow_hidden()
                                 .bg(color("--status-danger"))
                                 .flex()

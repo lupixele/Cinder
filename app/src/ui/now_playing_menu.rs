@@ -740,14 +740,14 @@ impl Root {
                         .min_h(px(24.))
                         .py(px(6.))
                         .px(px(8.))
-                        .rounded(px(2.))
+                        .rounded(px(crate::ui::theme_radius(2.)))
                         .flex()
                         .items_center()
                         .cursor_pointer()
                         .hover(|style| {
                             style
                                 .bg(color("--interactive-background-hover"))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                         })
                         .child(div().size(px(24.)).mr(px(8.)).flex_none().child(avatar))
                         .child(
@@ -805,7 +805,7 @@ impl Root {
                         .id(key)
                         .min_h(px(if sub.is_some() { 52. } else { 34. }))
                         .p(px(8.))
-                        .rounded(px(2.))
+                        .rounded(px(crate::ui::theme_radius(2.)))
                         .flex()
                         .flex_col()
                         .justify_center()
@@ -816,7 +816,7 @@ impl Root {
                                 .hover(|style| {
                                     style
                                         .bg(color("--interactive-background-hover"))
-                                        .rounded(px(4.))
+                                        .rounded(px(crate::ui::theme_radius(4.)))
                                 })
                         })
                         .child(
@@ -869,7 +869,7 @@ impl Root {
                             .occlude()
                             .min_w(px(144.))
                             .max_w(px(320.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--background-surface-higher"))
                             .border_1()
                             .border_color(color("--border-subtle"))

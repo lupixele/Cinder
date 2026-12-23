@@ -417,7 +417,7 @@ impl Root {
             let card = div()
                 .id("nitro-orbs-delivered-modal")
                 .w(px(480.))
-                .rounded(px(16.))
+                .rounded(px(crate::ui::theme_radius(16.)))
                 .overflow_hidden()
                 .border_1()
                 .border_color(color("--border-subtle"))
@@ -507,7 +507,7 @@ impl Root {
                                         .id("nitro-orbs-delivered-secondary")
                                         .flex_1()
                                         .h(px(40.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .bg(color("--control-secondary-background-default"))
                                         .hover(|s| {
                                             s.bg(color("--control-secondary-background-hover"))
@@ -539,7 +539,7 @@ impl Root {
                                         .id("nitro-orbs-delivered-primary")
                                         .flex_1()
                                         .h(px(40.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .bg(color("--control-primary-background-default"))
                                         .hover(|s| {
                                             s.bg(color("--control-primary-background-hover"))
@@ -615,7 +615,7 @@ impl Root {
                 div()
                     .mx(px(16.))
                     .p(px(14.))
-                    .rounded(px(10.))
+                    .rounded(px(crate::ui::theme_radius(10.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(linear_gradient(
@@ -680,7 +680,7 @@ impl Root {
                             .cursor_pointer()
                             .w_full()
                             .h(px(32.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .bg(color("--control-primary-background-default"))
                             .flex()
                             .items_center()
@@ -708,7 +708,7 @@ impl Root {
                 div()
                     .mx(px(16.))
                     .p(px(14.))
-                    .rounded(px(10.))
+                    .rounded(px(crate::ui::theme_radius(10.)))
                     .border_1()
                     .border_color(rgba(0xeb459e66))
                     .bg(linear_gradient(
@@ -783,7 +783,7 @@ impl Root {
                             .cursor_pointer()
                             .w_full()
                             .h(px(32.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .bg(color("--control-primary-background-default"))
                             .flex()
                             .items_center()
@@ -834,7 +834,7 @@ impl Root {
                 .children((0..3).map(|_| {
                     div()
                         .h(px(44.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--background-base-lowest"))
                 }))
                 .into_any_element()
@@ -909,7 +909,7 @@ impl Root {
                                 .id(format!("orb-challenge-row-{idx}"))
                                 .px(px(8.))
                                 .py(px(8.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(color("--background-base-lower"))
                                 .when(status == ChallengeStatus::InProgress, |row| {
                                     row.cursor_pointer()
@@ -934,7 +934,7 @@ impl Root {
                                             div()
                                                 .flex_none()
                                                 .size(px(36.))
-                                                .rounded(px(8.))
+                                                .rounded(px(crate::ui::theme_radius(8.)))
                                                 .border_1()
                                                 .border_color(
                                                     if status == ChallengeStatus::InProgress {
@@ -979,7 +979,7 @@ impl Root {
                                         .flex_none()
                                         .px(px(12.))
                                         .h(px(28.))
-                                        .rounded(px(6.))
+                                        .rounded(px(crate::ui::theme_radius(6.)))
                                         .bg(color("--control-primary-background-default"))
                                         .when(claiming, |btn| btn.opacity(0.55).cursor_not_allowed())
                                         .when(!claiming, |btn| {
@@ -1049,7 +1049,7 @@ impl Root {
                             .id("orb-wallet-popout")
                             .aria_label(balance_aria)
                             .w(px(340.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))
@@ -1145,7 +1145,7 @@ impl Root {
                                             .aria_label(dc_intl::t("cpT0Cq"))
                                             .flex_none()
                                             .size(px(28.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .cursor_pointer()
                                             .flex()
                                             .items_center()
@@ -1162,7 +1162,7 @@ impl Root {
                                     div()
                                         .mx(px(16.))
                                         .p(px(10.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .border_1()
                                         .border_color(color("--status-warning"))
                                         .bg(rgba(0xf0b2321a))
@@ -1236,7 +1236,7 @@ impl Root {
                                     .when(wallet.claim_error, |col| {
                                         col.child(
                                             div()
-                                                .rounded(px(6.))
+                                                .rounded(px(crate::ui::theme_radius(6.)))
                                                 .border_1()
                                                 .border_color(color("--status-danger"))
                                                 .bg(rgba(0xda373c1a))
@@ -1266,7 +1266,7 @@ impl Root {
                                                     .flex_1()
                                                     .cursor_pointer()
                                                     .h(px(34.))
-                                                    .rounded(px(6.))
+                                                    .rounded(px(crate::ui::theme_radius(6.)))
                                                     .bg(color(
                                                         "--control-secondary-background-default",
                                                     ))
@@ -1291,7 +1291,7 @@ impl Root {
                                                         .flex_1()
                                                         .cursor_pointer()
                                                         .h(px(34.))
-                                                        .rounded(px(6.))
+                                                        .rounded(px(crate::ui::theme_radius(6.)))
                                                         .bg(color(
                                                             "--control-secondary-background-default",
                                                         ))

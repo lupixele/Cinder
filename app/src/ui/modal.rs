@@ -285,7 +285,7 @@ fn footer_button_shape(
         // measured on the live dialog).
         .when(!small && !fill && !icon_only, |this| this.min_w(px(100.)))
         .h(px(if small { 32. } else { 40. }))
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .border_1()
         .border_color(border)
         .bg(background)
@@ -573,7 +573,7 @@ fn render_sized_at(
         .when_some(fixed_height, |this, height| {
             this.h(px(height)).overflow_hidden()
         })
-        .rounded(px(12.))
+        .rounded(px(crate::ui::theme_radius(12.)))
         .border_1()
         .border_color(color("--border-subtle"))
         .bg(super::settings::client_theme::solid(
@@ -615,7 +615,7 @@ fn render_sized_at(
                             .mt(px(-16.))
                             .mr(px(-16.))
                             .size(px(40.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .cursor_pointer()
                             .flex()
                             .items_center()
@@ -844,7 +844,7 @@ impl Root {
         let light = super::theme() == super::Theme::Light;
         div()
             .py(px(10.))
-            .rounded(px(3.))
+            .rounded(px(crate::ui::theme_radius(3.)))
             // A plain `background-color`: opaque under a colour theme, not the level's translucent layer.
             .bg(super::settings::client_theme::solid("--background-base-low"))
             .shadow(vec![

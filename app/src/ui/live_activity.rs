@@ -91,7 +91,7 @@ pub(super) fn profile_card_stack(
                         .debug_selector(move || back_debug_selector.to_owned())
                         .mt(px(-16.))
                         .h(px(24.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(spec.card_background)
                         .when_some(spec.overlay_edge, |back, edge| {
                             back.border_1().border_color(edge)
@@ -120,7 +120,7 @@ pub(super) fn profile_card_stack(
                             .right(px(0.))
                             .bottom(px(8.))
                             .h(px(24.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .shadow(vec![low.clone()]),
                     ),
             )

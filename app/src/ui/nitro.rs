@@ -1155,7 +1155,7 @@ impl Root {
             .when(full, |this| this.w_full())
             .h(px(40.))
             .px(px(16.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(rgba(0xffffffff))
             .when(enabled, |this| this.cursor_pointer())
             .when(!enabled, |this| this.cursor_not_allowed())
@@ -1197,7 +1197,7 @@ impl Root {
             .id(id)
             .h(px(40.))
             .px(px(16.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--control-secondary-background-default"))
             .cursor_pointer()
             .flex()
@@ -1341,7 +1341,7 @@ impl Root {
                             .mb(px(8.))
                             .h(px(18.))
                             .px(px(6.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .bg(color("--background-brand"))
                             .text_size(px(12.))
                             .line_height(px(18.))
@@ -1404,7 +1404,7 @@ impl Root {
                     .mt(px(24.))
                     .h(px(40.))
                     .px(px(16.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .w_auto()
                     .self_start()
                     .bg(color("--control-secondary-background-default"))
@@ -1460,7 +1460,7 @@ impl Root {
                         BentoAction::Appearance => this.open_settings_section("Appearance", cx),
                     }))
             })
-            .rounded(px(16.))
+            .rounded(px(crate::ui::theme_radius(16.)))
             .p(px(12.))
             .bg(color("--background-surface-high"))
             .h(px(item.height))
@@ -1476,7 +1476,7 @@ impl Root {
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(16.))
+                    .rounded(px(crate::ui::theme_radius(16.)))
                     .opacity(0.3)
                     .bg(wash),
             )
@@ -1523,7 +1523,7 @@ impl Root {
             .when(disabled, |this| this.cursor_not_allowed().opacity(0.3))
             .relative()
             .w_full()
-            .rounded(px(16.))
+            .rounded(px(crate::ui::theme_radius(16.)))
             .px(px(16.))
             .py(px(12.))
             .min_h(px(76.))
@@ -1704,7 +1704,7 @@ impl Root {
             .relative()
             .w(px(400.))
             .h(px(620.))
-            .rounded(px(24.))
+            .rounded(px(crate::ui::theme_radius(24.)))
             .bg(color("--background-surface-higher"))
             .when_some(rim_pill_text, |card, pill| {
                 card.child(
@@ -1715,7 +1715,7 @@ impl Root {
                         .right(px(110.))
                         .h(px(26.))
                         .px(px(10.))
-                        .rounded(px(999.))
+                        .rounded(px(crate::ui::theme_radius(999.)))
                         .bg(color("--control-primary-background-default"))
                         .flex()
                         .items_center()
@@ -1731,7 +1731,7 @@ impl Root {
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(24.))
+                    .rounded(px(crate::ui::theme_radius(24.)))
                     .when(nitro, |this| {
                         this.bg(linear_gradient(
                             270.,
@@ -1835,7 +1835,7 @@ impl Root {
                 .mt(px(12.))
                 .h(px(36.))
                 .px(px(10.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(linear_gradient(
                     90.,
                     linear_color_stop(rgba(0xffffff00), 0.),
@@ -1981,7 +1981,7 @@ impl Root {
                 .mt(px(16.))
                 .px(px(16.))
                 .py(px(12.))
-                .rounded(px(10.))
+                .rounded(px(crate::ui::theme_radius(10.)))
                 .bg(color("--background-mod-normal"))
                 .flex()
                 .items_center()
@@ -1994,7 +1994,7 @@ impl Root {
                 .mt(px(16.))
                 .h(px(50.))
                 .px(px(20.))
-                .rounded(px(10.))
+                .rounded(px(crate::ui::theme_radius(10.)))
                 .bg(gpui::rgba(0xffffff14))
                 .flex()
                 .items_center()
@@ -2148,7 +2148,7 @@ impl Root {
             .top(px(-31.))
             .w(px(184.))
             .h(px(1673.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_2()
             .border_color(rgb(235, 81, 214))
             .overflow_hidden()
@@ -2160,7 +2160,7 @@ impl Root {
             .top(px(-44.))
             .w(px(71.))
             .h(px(29.))
-            .rounded(px(15.))
+            .rounded(px(crate::ui::theme_radius(15.)))
             .bg(rgb(89, 31, 114))
             .flex()
             .items_center()
@@ -2274,7 +2274,7 @@ impl Root {
         let btn = div()
             .id(id)
             .size(px(32.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .when(overlay_surface, |this| {
                 this.bg(color("--control-overlay-secondary-background-default"))
                     .hover(|s| s.bg(color("--control-overlay-secondary-background-hover")))
@@ -2352,7 +2352,7 @@ impl Root {
                             .id("nitro-header-gift")
                             .h(px(32.))
                             .px(px(12.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--control-secondary-border-default"))
                             .bg(color("--control-secondary-background-default"))
@@ -2477,7 +2477,7 @@ impl Root {
                             .id("nitro-nav-gift")
                             .h(px(32.))
                             .px(px(12.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(rgba(0x0000008f))
                             .cursor_pointer()
                             .flex()
@@ -2495,7 +2495,7 @@ impl Root {
         // The floating Subscribe / Gift bar shows once the hero's own buttons are out of view.
         let floating = offset > 300.;
         let vw = f32::from(window.viewport_size().width);
-        let bento_w = (vw - self.combined_sidebar_width() - 16. - 80.).clamp(320., 1105.);
+        let bento_w = (self.page_width_for(vw) - 16. - 80.).clamp(320., 1105.);
         let sections = div()
             .w_full()
             .px(px(40.))
@@ -2595,7 +2595,7 @@ impl Root {
                             div()
                                 .mb(px(64.))
                                 .p(px(12.))
-                                .rounded(px(12.))
+                                .rounded(px(crate::ui::theme_radius(12.)))
                                 .bg(rgba(0x2c2d32f2))
                                 .flex()
                                 .gap(px(8.))

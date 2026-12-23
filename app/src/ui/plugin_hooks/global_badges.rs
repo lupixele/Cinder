@@ -998,7 +998,7 @@ impl Root {
             .id("global-badges-join")
             .w_full()
             .h(px(50.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .flex()
             .items_center()
             .justify_center()

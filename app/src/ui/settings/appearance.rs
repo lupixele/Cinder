@@ -267,7 +267,7 @@ impl Root {
                 .flex_1()
                 .h(px(64.))
                 .px(px(16.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color(if set == selected {
                     "--border-strong"
@@ -316,14 +316,14 @@ impl Root {
             .flex_none()
             .size(px(48.))
             .cursor_pointer()
-            .child(img(picture).size(px(48.)).rounded(px(8.)))
+            .child(img(picture).size(px(48.)).rounded(px(crate::ui::theme_radius(8.))))
             .child(
                 div()
                     .absolute()
                     .top_0()
                     .left_0()
                     .size(px(48.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--interactive-text-default")),
             )
@@ -347,7 +347,7 @@ impl Root {
                         .top(px(-2.))
                         .left(px(-2.))
                         .size(px(52.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_4()
                         .border_color(color("--background-brand")),
                 )
@@ -471,7 +471,7 @@ impl Root {
                     .min_h(px(104.))
                     .px(px(25.))
                     .py(px(16.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(solid("--background-base-lowest"))
                     .flex()
                     .items_center()
@@ -543,7 +543,7 @@ impl Root {
             .id(id)
             .h(px(40.))
             .px(px(15.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(gpui::white())
             .shadow(Self::nitro_glow())
             .flex()
@@ -653,7 +653,7 @@ impl Root {
                     .relative()
                     .flex_none()
                     .size(px(48.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .when(enabled || previewing, |this| {
                         this.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
                             if enabled {
@@ -666,7 +666,7 @@ impl Root {
                             }
                         }))
                     })
-                    .children(picture.map(|image| img(image).size(px(48.)).rounded(px(8.))))
+                    .children(picture.map(|image| img(image).size(px(48.)).rounded(px(crate::ui::theme_radius(8.)))))
                     .when(selected, |this| {
                         this.child(
                             div()
@@ -674,7 +674,7 @@ impl Root {
                                 .top(px(-2.))
                                 .left(px(-2.))
                                 .size(px(52.))
-                                .rounded(px(10.))
+                                .rounded(px(crate::ui::theme_radius(10.)))
                                 .border_2()
                                 .border_color(color("--background-brand")),
                         )
@@ -725,7 +725,7 @@ impl Root {
                         .relative()
                         .flex_none()
                         .size(px(48.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--border-strong"))
                         .flex()
@@ -741,7 +741,7 @@ impl Root {
                                 .absolute()
                                 .top_0()
                                 .left_0()
-                                .child(img(picture).size(px(48.)).rounded(px(8.)))
+                                .child(img(picture).size(px(48.)).rounded(px(crate::ui::theme_radius(8.))))
                         }))
                         .child(mask_icon(
                             "theme_palette",
@@ -801,7 +801,7 @@ impl Root {
                     // header and the tiles without it.
                     .when(!nitro, |this| {
                         this.p(px(24.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-normal"))
                             .bg(solid("--background-base-lower"))

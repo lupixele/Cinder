@@ -371,7 +371,7 @@ fn expired_icon() -> AnyElement {
     div()
         .size(px(48.))
         .flex_none()
-        .rounded(px(12.))
+        .rounded(px(crate::ui::theme_radius(12.)))
         .border_1()
         .border_color(color("--opacity-red-12"))
         .bg(color("--opacity-red-12"))
@@ -392,7 +392,7 @@ fn resolving() -> AnyElement {
             .top(px(top))
             .w(px(width))
             .h(px(height))
-            .rounded(px(3.))
+            .rounded(px(crate::ui::theme_radius(3.)))
             .bg(color("--primary-600"))
     };
     div()
@@ -409,7 +409,7 @@ fn resolving() -> AnyElement {
                 .flex_shrink_0()
                 .w(px(259.))
                 .h(px(50.))
-                .child(bar(0., 0., 50., 50.).rounded(px(16.)))
+                .child(bar(0., 0., 50., 50.).rounded(px(crate::ui::theme_radius(16.))))
                 .child(bar(59., 6., 130., 20.))
                 .child(bar(59., 30., 200., 16.)),
         )
@@ -419,7 +419,7 @@ fn resolving() -> AnyElement {
                 .flex_shrink_0()
                 .min_w(px(66.))
                 .h(px(38.))
-                .rounded(px(3.))
+                .rounded(px(crate::ui::theme_radius(3.)))
                 .bg(color("--primary-600")),
         )
         .into_any_element()
@@ -940,7 +940,7 @@ impl Root {
         let tile = div()
             .size(px(50.))
             .flex_none()
-            .rounded(px(15.))
+            .rounded(px(crate::ui::theme_radius(15.)))
             .overflow_hidden()
             .bg(color("--background-mod-subtle"))
             .flex()
@@ -953,7 +953,7 @@ impl Root {
             Some(picture) => tile.child(
                 img(picture)
                     .size(px(50.))
-                    .rounded(px(15.))
+                    .rounded(px(crate::ui::theme_radius(15.)))
                     .object_fit(ObjectFit::Cover),
             ),
             None => tile.child(acronym),
@@ -1162,7 +1162,7 @@ impl Root {
                 div()
                     .h(px(20.))
                     .px(px(8.))
-                    .rounded(px(12.))
+                    .rounded(px(crate::ui::theme_radius(12.)))
                     .bg(color("--background-base-lowest"))
                     .flex()
                     .items_center()
@@ -1386,7 +1386,7 @@ impl Root {
         let tile = div()
             .size(px(48.))
             .flex_none()
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .overflow_hidden()
             .bg(color("--background-mod-subtle"))
             .flex()
@@ -1395,7 +1395,7 @@ impl Root {
             .child(match picture {
                 Some(pic) => img(pic)
                     .size(px(48.))
-                    .rounded(px(12.))
+                    .rounded(px(crate::ui::theme_radius(12.)))
                     .object_fit(ObjectFit::Cover)
                     .into_any_element(),
                 None => icon(glyph, 24., "--interactive-icon-default").into_any_element(),

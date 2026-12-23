@@ -320,7 +320,7 @@ impl Root {
     pub(super) fn safety_notice(body: AnyElement) -> AnyElement {
         div()
             .p(px(12.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--inlinenotice-border-info"))
             .bg(color("--background-feedback-mod-info"))
@@ -400,7 +400,7 @@ impl Root {
         div()
             .h(px(62.))
             .relative()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(if selected {
@@ -423,7 +423,7 @@ impl Root {
                     .top(px(-1.))
                     .bottom(px(-1.))
                     .w(px(3.))
-                    .rounded_l(px(8.))
+                    .rounded_l(px(crate::ui::theme_radius(8.)))
                     .bg(color(mark))
             }))
             .child(
@@ -502,7 +502,7 @@ impl Root {
                 ),
             );
         let mut box_ = div()
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .bg(color("--background-mod-subtle"))
             .child(header);
         if open {
@@ -660,7 +660,7 @@ impl Root {
                             .h(px(40.))
                             .pl(px(12.))
                             .pr(px(8.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(if opened {
                                 color("--text-brand")
@@ -744,7 +744,7 @@ impl Root {
                     .flex_none()
                     .h(px(40.))
                     .px(px(8.))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .cursor_pointer()
                     .hover(|style| style.bg(color("--background-mod-normal")))
                     .flex()
@@ -795,7 +795,7 @@ impl Root {
                     .w(field.size.width)
                     .max_h(px(210.))
                     .p(px(4.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(color("--background-surface-higher"))

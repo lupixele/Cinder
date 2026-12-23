@@ -134,7 +134,7 @@ impl Root {
                 .top(px(6.))
                 .left(px(6.))
                 .size(px(28.))
-                .rounded(px(6.))
+                .rounded(px(crate::ui::theme_radius(6.)))
                 .bg(color("--background-surface-higher"))
                 .border_1()
                 .border_color(color("--border-subtle"))
@@ -275,13 +275,13 @@ impl Root {
                     .child(
                         div()
                             .size(px(48.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .bg(color("--background-base-low"))
                             .overflow_hidden()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .children(thumb.map(|pic| img(pic).size(px(48.)).rounded(px(6.))))
+                            .children(thumb.map(|pic| img(pic).size(px(48.)).rounded(px(crate::ui::theme_radius(6.)))))
                             .when(item.is_image() || !show_thumb, |this| {
                                 this.when(!item.is_image(), |d| {
                                     d.text_size(px(10.))
@@ -368,7 +368,7 @@ impl Root {
                     div()
                         .w_full()
                         .h(px(40.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(if focused {
                             color("--input-border-active")

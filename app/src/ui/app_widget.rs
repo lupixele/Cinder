@@ -737,10 +737,10 @@ impl Root {
                 div()
                     .size(px(16.))
                     .flex_none()
-                    .rounded(px(2.))
+                    .rounded(px(crate::ui::theme_radius(2.)))
                     .overflow_hidden()
                     .bg(palette.token("--background-mod-subtle"))
-                    .children(icon.map(|icon| img(icon).size(px(16.)).rounded(px(2.)))),
+                    .children(icon.map(|icon| img(icon).size(px(16.)).rounded(px(crate::ui::theme_radius(2.))))),
             )
             .child(match name {
                 Some(name) => div()
@@ -937,13 +937,13 @@ impl Root {
                             .right_0()
                             .bottom_0()
                             .w(px(art_width))
-                            .rounded_tr(px(16.))
+                            .rounded_tr(px(crate::ui::theme_radius(16.)))
                             .overflow_hidden()
                             .child(
                                 img(image)
                                     .w(px(art_width))
                                     .h(px(art_width * (height / width.max(1.)) as f32))
-                                    .rounded_tr(px(16.)),
+                                    .rounded_tr(px(crate::ui::theme_radius(16.))),
                             )
                             .child(div().absolute().inset_0().bg(linear_gradient(
                                 90.,
@@ -992,7 +992,7 @@ impl Root {
                         .mt(px(12.))
                         .mb(px(16.))
                         .size(px(size))
-                        .rounded(px(12.))
+                        .rounded(px(crate::ui::theme_radius(12.)))
                         .border_1()
                         .border_color(palette.token("--border-subtle"))
                         .bg(palette.token("--background-mod-subtle"))
@@ -1000,7 +1000,7 @@ impl Root {
                         .children(picture(&value.value).map(|image| {
                             img(image)
                                 .size(px(size))
-                                .rounded(px(11.))
+                                .rounded(px(crate::ui::theme_radius(11.)))
                                 .object_fit(gpui::ObjectFit::Contain)
                         })),
                     None => image_skeleton(),
@@ -1169,7 +1169,7 @@ impl Root {
                             div()
                                 .size(px(48.))
                                 .flex_none()
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .border_1()
                                 .border_color(palette.token("--border-subtle"))
                                 .bg(palette.token("--background-mod-subtle"))
@@ -1177,7 +1177,7 @@ impl Root {
                                 .children(image.map(|image| {
                                     img(image)
                                         .size(px(46.))
-                                        .rounded(px(7.))
+                                        .rounded(px(crate::ui::theme_radius(7.)))
                                         .object_fit(gpui::ObjectFit::Contain)
                                 })),
                         )
@@ -1192,13 +1192,13 @@ impl Root {
                                     div()
                                         .w_full()
                                         .h(px(6.))
-                                        .rounded(px(12.))
+                                        .rounded(px(crate::ui::theme_radius(12.)))
                                         .bg(palette.token("--opacity-32"))
                                         .child(
                                             div()
                                                 .h(px(6.))
                                                 .w(relative((percent / 100.) as f32))
-                                                .rounded(px(12.))
+                                                .rounded(px(crate::ui::theme_radius(12.)))
                                                 .bg(palette.token("--icon-strong")),
                                         ),
                                 )
@@ -1266,13 +1266,13 @@ impl Root {
                                 div()
                                     .size(px(48.))
                                     .flex_none()
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(palette.token(tile))
                                     .overflow_hidden()
                                     .children(image.map(|image| {
                                         img(image)
                                             .size(px(48.))
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .object_fit(gpui::ObjectFit::Contain)
                                     })),
                             )
@@ -1421,7 +1421,7 @@ impl Root {
         let body: AnyElement = match state {
             AppWidgetStateKind::Syncing => div()
                 .p(px(14.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(super::color("--background-base-lower"))
                 .border_1()
                 .border_color(super::color("--border-subtle"))
@@ -1447,7 +1447,7 @@ impl Root {
                 let link = url.clone();
                 div()
                     .p(px(14.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(super::color("--background-base-lower"))
                     .border_1()
                     .border_color(super::color("--border-subtle"))
@@ -1481,7 +1481,7 @@ impl Root {
                             )))
                             .h(px(34.))
                             .px(px(14.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(super::color("--control-primary-background-default"))
                             .cursor_pointer()
                             .flex()
@@ -1505,7 +1505,7 @@ impl Root {
 
         div()
             .w(px(440.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(super::color("--background-surface-high"))
             .border_1()
             .border_color(super::color("--border-subtle"))
@@ -1565,7 +1565,7 @@ impl Root {
                                     )))
                                     .px(px(8.))
                                     .py(px(4.))
-                                    .rounded(px(6.))
+                                    .rounded(px(crate::ui::theme_radius(6.)))
                                     .bg(super::color("--control-secondary-background-default"))
                                     .cursor_pointer()
                                     .flex()
@@ -1583,7 +1583,7 @@ impl Root {
                                     )))
                                     .px(px(8.))
                                     .py(px(4.))
-                                    .rounded(px(6.))
+                                    .rounded(px(crate::ui::theme_radius(6.)))
                                     .bg(super::color("--control-secondary-background-default"))
                                     .when(!refreshing, |s| s.cursor_pointer())
                                     .when(refreshing, |s| s.opacity(0.5))

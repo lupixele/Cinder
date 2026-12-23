@@ -182,7 +182,7 @@ fn link_row(id: SharedString, label: String, url: String, cx: &mut Context<Root>
         .w_full()
         .px(px(14.))
         .py(px(12.))
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .border_1()
         .border_color(color("--border-subtle"))
         .bg(color("--background-base-lower"))
@@ -376,7 +376,7 @@ impl Root {
                 .id("appeal-modal-close")
                 .flex_shrink_0()
                 .size(px(30.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .cursor_pointer()
                 .hover(|s| s.bg(color("--background-mod-subtle")))
                 .flex()
@@ -407,7 +407,7 @@ impl Root {
                         .children(flagged.iter().map(|item| {
                             div()
                                 .p(px(12.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .border_1()
                                 .border_color(color("--border-subtle"))
                                 .bg(color("--background-base-lower"))
@@ -546,7 +546,7 @@ impl Root {
                             .child(
                                 div()
                                     .p(px(14.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .border_1()
                                     .border_color(color("--border-subtle"))
                                     .bg(color("--background-base-lower"))
@@ -565,7 +565,7 @@ impl Root {
                                     .id("appeal-speed-bump-next")
                                     .px(px(20.))
                                     .h(px(38.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--control-primary-background-default"))
                                     .hover(|s| s.bg(color("--control-primary-background-hover")))
                                     .cursor_pointer()
@@ -597,7 +597,7 @@ impl Root {
                             .w_full()
                             .px(px(14.))
                             .py(px(12.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(if chosen {
                                 color("--brand-500")
@@ -617,7 +617,7 @@ impl Root {
                             .child(
                                 div()
                                     .size(px(18.))
-                                    .rounded(px(9.))
+                                    .rounded(px(crate::ui::theme_radius(9.)))
                                     .border_2()
                                     .border_color(if chosen {
                                         color("--brand-500")
@@ -631,7 +631,7 @@ impl Root {
                                         d.child(
                                             div()
                                                 .size(px(8.))
-                                                .rounded(px(4.))
+                                                .rounded(px(crate::ui::theme_radius(4.)))
                                                 .bg(color("--brand-500")),
                                         )
                                     }),
@@ -675,7 +675,7 @@ impl Root {
                                 .min_h(px(4. * 21. + 24. + 2.))
                                 .px(px(10.))
                                 .py(px(12.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .border_1()
                                 .border_color(color("--border-subtle"))
                                 .bg(color("--background-base-lowest"))
@@ -749,7 +749,7 @@ impl Root {
                                     .id("appeal-signal-back")
                                     .px(px(16.))
                                     .h(px(38.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--control-secondary-background-default"))
                                     .hover(|s| s.bg(color("--control-secondary-background-hover")))
                                     .cursor_pointer()
@@ -772,7 +772,7 @@ impl Root {
                                     .id("appeal-signal-next")
                                     .px(px(20.))
                                     .h(px(38.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--control-primary-background-default"))
                                     .when(can_next, |d| {
                                         d.hover(|s| {
@@ -849,7 +849,7 @@ impl Root {
                     .child(
                         div()
                             .p(px(14.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-base-lower"))
@@ -900,7 +900,7 @@ impl Root {
                                         .mt(px(4.))
                                         .min_h(px(80.))
                                         .p(px(10.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .border_1()
                                         .border_color(color("--border-subtle"))
                                         .bg(color("--background-base-lowest"))
@@ -911,7 +911,7 @@ impl Root {
                     .child(
                         div()
                             .p(px(14.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-base-lower"))
@@ -945,7 +945,7 @@ impl Root {
                                     .id("appeal-confirm-back")
                                     .px(px(16.))
                                     .h(px(38.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--control-secondary-background-default"))
                                     .when(!submitting, |d| {
                                         d.hover(|s| {
@@ -975,7 +975,7 @@ impl Root {
                                     .id("appeal-confirm-submit")
                                     .px(px(20.))
                                     .h(px(38.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--control-critical-primary-background-default"))
                                     .hover(|s| {
                                         s.bg(color("--control-critical-primary-background-hover"))
@@ -1009,7 +1009,7 @@ impl Root {
                         .child(
                             div()
                                 .size(px(56.))
-                                .rounded(px(28.))
+                                .rounded(px(crate::ui::theme_radius(28.)))
                                 .bg(color("--background-mod-subtle"))
                                 .flex()
                                 .items_center()
@@ -1063,7 +1063,7 @@ impl Root {
                             .id("appeal-sent-done")
                             .px(px(20.))
                             .h(px(38.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--control-primary-background-default"))
                             .hover(|s| s.bg(color("--control-primary-background-hover")))
                             .cursor_pointer()
@@ -1087,7 +1087,7 @@ impl Root {
             .id("violation-appeal-modal")
             .occlude()
             .w(px(500.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-surface-high"))

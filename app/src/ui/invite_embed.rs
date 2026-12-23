@@ -688,7 +688,7 @@ impl Root {
                 .aria_label(role.name.clone())
                 .h(px(24.))
                 .p(px(4.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color("--background-base-lowest"))
                 .flex()
                 .items_center()
@@ -992,7 +992,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(26.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-mod-subtle"))
@@ -1000,7 +1000,7 @@ impl Root {
                             .children(picture.map(|image| {
                                 img(image)
                                     .size_full()
-                                    .rounded(px(3.))
+                                    .rounded(px(crate::ui::theme_radius(3.)))
                                     .object_fit(gpui::ObjectFit::Cover)
                             })),
                     )
@@ -1054,7 +1054,7 @@ impl Root {
                             .flex_none()
                             .h(px(26.))
                             .px(px(6.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-mod-subtle"))
@@ -1082,7 +1082,7 @@ impl Root {
                         .flex_none()
                         .px(px(8.))
                         .py(px(4.))
-                        .rounded(px(16.))
+                        .rounded(px(crate::ui::theme_radius(16.)))
                         .border_1()
                         .border_color(color("--border-subtle"))
                         .text_size(px(14.))
@@ -1198,7 +1198,7 @@ impl Root {
             .p(px(16.))
             .border_1()
             .border_color(color("--border-subtle"))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(color("--background-surface-high"))
             .flex()
             .flex_col()
@@ -1222,7 +1222,7 @@ impl Root {
                             .when(probe, |d| d.parity_with_border("invalid-invite-icon", 1.))
                             .size(px(48.))
                             .flex_none()
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--opacity-red-12"))
                             .bg(color("--opacity-red-12"))
@@ -1278,7 +1278,7 @@ impl Root {
             .p(px(16.))
             .border_1()
             .border_color(color("--border-subtle"))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(color("--background-surface-high"))
             .flex()
             .flex_col()
@@ -1302,7 +1302,7 @@ impl Root {
                         div()
                             .size(px(48.))
                             .flex_none()
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--opacity-red-12"))
                             .bg(color("--opacity-red-12"))
@@ -1438,7 +1438,7 @@ impl Root {
             .child(
                 div()
                     .size(px(70.))
-                    .rounded(px(20.))
+                    .rounded(px(crate::ui::theme_radius(20.)))
                     .bg(color("--background-surface-highest"))
                     .flex()
                     .items_center()
@@ -1446,7 +1446,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(64.))
-                            .rounded(px(18.))
+                            .rounded(px(crate::ui::theme_radius(18.)))
                             .overflow_hidden()
                             .bg(color("--background-base-lowest"))
                             .flex()
@@ -1457,7 +1457,7 @@ impl Root {
                             .font_weight(FontWeight(500.))
                             .text_color(color("--text-strong"))
                             .when_some(icon.clone(), |this, picture| {
-                                this.child(img(picture).size(px(64.)).rounded(px(18.)))
+                                this.child(img(picture).size(px(64.)).rounded(px(crate::ui::theme_radius(18.))))
                             })
                             .when(icon.is_none(), |this| this.child(acronym)),
                     ),
@@ -1578,7 +1578,7 @@ impl Root {
         let button: AnyElement = div()
             .id(SharedString::from(format!("invite-embed-{code}")))
             .h(px(32.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(gpui::rgba(0xffffff14))
             .bg(color("--control-connected-background-default"))
@@ -1660,19 +1660,19 @@ impl Root {
             .flex_none()
             .w(px(300.))
             .h(px(72.))
-            .rounded_t(px(15.))
+            .rounded_t(px(crate::ui::theme_radius(15.)))
             .overflow_hidden()
             .child(
                 img(banner_pic)
                     .size_full()
-                    .rounded_t(px(15.))
+                    .rounded_t(px(crate::ui::theme_radius(15.)))
                     .object_fit(gpui::ObjectFit::Cover),
             );
         Some(
             div()
                 .parity_with_border("invite-embed", 1.)
                 .w(px(302.))
-                .rounded(px(16.))
+                .rounded(px(crate::ui::theme_radius(16.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(color("--background-surface-high"))
@@ -1699,7 +1699,7 @@ impl Root {
     ) -> AnyElement {
         div()
             .size(px(70.))
-            .rounded(px(22.))
+            .rounded(px(crate::ui::theme_radius(22.)))
             .bg(color("--background-surface-highest"))
             .flex()
             .items_center()
@@ -1707,7 +1707,7 @@ impl Root {
             .child(
                 div()
                     .size(px(64.))
-                    .rounded(px(18.))
+                    .rounded(px(crate::ui::theme_radius(18.)))
                     .overflow_hidden()
                     .bg(color("--background-base-lowest"))
                     .flex()
@@ -1717,7 +1717,7 @@ impl Root {
                     .font_weight(FontWeight(500.))
                     .text_color(color("--text-strong"))
                     .when_some(picture.clone(), |this, picture| {
-                        this.child(img(picture).size(px(64.)).rounded(px(18.)))
+                        this.child(img(picture).size(px(64.)).rounded(px(crate::ui::theme_radius(18.))))
                     })
                     .when(picture.is_none(), |this| this.child(acronym)),
             )
@@ -1918,7 +1918,7 @@ impl Root {
         Some(
             div()
                 .w(px(width))
-                .rounded(px(16.))
+                .rounded(px(crate::ui::theme_radius(16.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(color("--background-surface-highest"))
@@ -1930,12 +1930,12 @@ impl Root {
                         .flex_none()
                         .w_full()
                         .h(px(120.))
-                        .rounded_t(px(15.))
+                        .rounded_t(px(crate::ui::theme_radius(15.)))
                         .overflow_hidden()
                         .child(
                             img(banner)
                                 .size_full()
-                                .rounded_t(px(15.))
+                                .rounded_t(px(crate::ui::theme_radius(15.)))
                                 .object_fit(gpui::ObjectFit::Cover),
                         ),
                 )

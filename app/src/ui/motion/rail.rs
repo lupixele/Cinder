@@ -171,7 +171,7 @@ pub(in crate::ui) fn pill(row: &str, selected: bool, unread: bool) -> AnyElement
                 .w(px(place.width))
                 .map(|mark| match place.radius {
                     Some(radius) => mark.rounded(px(radius)),
-                    None => mark.rounded_r(px(4.)),
+                    None => mark.rounded_r(px(crate::ui::theme_radius(4.))),
                 }),
         ),
         None => (

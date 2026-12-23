@@ -86,7 +86,7 @@ pub(super) fn small_button(
         .id(id)
         .h(px(32.))
         .px(px(11.))
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .border_1()
         .border_color(color(border))
         .bg(color(background))
@@ -259,12 +259,12 @@ impl Root {
                                                 .child(
                                                     div()
                                                         .size(px(24.))
-                                                        .rounded(px(8.))
+                                                        .rounded(px(crate::ui::theme_radius(8.)))
                                                         .overflow_hidden()
                                                         .children(first_mutual.map(|picture| {
                                                             img(picture)
                                                                 .size(px(24.))
-                                                                .rounded(px(8.))
+                                                                .rounded(px(crate::ui::theme_radius(8.)))
                                                         })),
                                                 )
                                                 .child(
@@ -618,7 +618,7 @@ impl Root {
                         .min_w(px(100.))
                         .px(px(15.))
                         .py(px(7.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--control-secondary-border-default"))
                         .bg(color("--control-secondary-background-default"))
@@ -756,7 +756,7 @@ impl Root {
                     .mt(px(4.))
                     .w(px(322.))
                     .p(px(8.))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(color("--background-surface-higher"))

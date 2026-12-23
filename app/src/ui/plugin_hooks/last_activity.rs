@@ -349,7 +349,7 @@ impl Root {
                     .id(SharedString::from(format!("last-activity-popout-{user_id}")))
                     .mt(px(8.))
                     .p(px(10.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--background-surface-higher"))
                     .border_1()
                     .border_color(color("--border-subtle"))

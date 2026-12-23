@@ -317,8 +317,14 @@ impl Root {
             Some(art) => (Some(art.image), art.is_avatar_decoration),
             None => (None, false),
         };
-        let square_reward = is_orbs || super::theme_layout().is_some();
-        let reward_radius = if square_reward { 0. } else { 6. };
+        let square_reward = is_orbs || (!is_deco && super::theme_layout().is_some());
+        let reward_radius = if square_reward {
+            0.
+        } else if is_deco {
+            9999.
+        } else {
+            6.
+        };
         let reward_video = if is_deco {
             None
         } else {
@@ -340,7 +346,7 @@ impl Root {
             .p(px(10.))
             .bg(linear_gradient(
                 135.,
-                linear_color_stop(rgba(0x5865f233), 0.),
+                linear_color_stop(color("--brand-500").opacity(0.20), 0.),
                 linear_color_stop(color("--background-base-low"), 1.),
             ))
             .flex()
@@ -441,7 +447,7 @@ impl Root {
                                 .mt(px(4.))
                                 .w_full()
                                 .h(px(32.))
-                                .rounded(px(6.))
+                                .rounded(px(crate::ui::theme_radius(6.)))
                                 .bg(color("--control-primary-background-default"))
                                 .hover(|s| s.bg(color("--control-primary-background-hover")))
                                 .cursor_pointer()
@@ -486,12 +492,12 @@ impl Root {
         let is_orbs = quest.config.has_virtual_currency_reward();
         let is_video_quest = quest.is_watch_video();
         let hover_preview = !completed && is_video_quest && (hovered || expanded);
-        let square_reward = is_orbs || super::theme_layout().is_some();
         let reward_art = self.quest_reward_art(quest, 42, Some(cx));
         let (reward_img, is_deco) = match reward_art {
             Some(art) => (Some(art.image), art.is_avatar_decoration),
             None => (None, false),
         };
+        let square_reward = is_orbs || (!is_deco && super::theme_layout().is_some());
         let reward_video = if is_deco {
             None
         } else {
@@ -643,7 +649,7 @@ impl Root {
             .bg(if completed {
                 linear_gradient(
                     90.,
-                    linear_color_stop(rgba(0x5865f240), 0.),
+                    linear_color_stop(color("--brand-500").opacity(0.25), 0.),
                     linear_color_stop(rgba(0xeb459e30), 1.),
                 )
             } else {
@@ -751,7 +757,7 @@ impl Root {
                                         .id("quest-bar-back")
                                         .flex_none()
                                         .size(px(32.))
-                                        .rounded(px(6.))
+                                        .rounded(px(crate::ui::theme_radius(6.)))
                                         .bg(color("--control-secondary-background-default"))
                                         .hover(|s| {
                                             s.bg(color("--control-secondary-background-hover"))
@@ -803,7 +809,7 @@ impl Root {
                     .w_full()
                     .h(px(32.))
                     .px(px(10.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .bg(color("--control-secondary-background-default"))
                     .hover(|s| s.bg(color("--control-secondary-background-hover")))
                     .cursor_pointer()
@@ -832,7 +838,7 @@ impl Root {
                     .w_full()
                     .h(px(32.))
                     .px(px(10.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .bg(color("--control-secondary-background-default"))
                     .hover(|s| s.bg(color("--control-secondary-background-hover")))
                     .cursor_pointer()
@@ -882,7 +888,7 @@ impl Root {
             .w_full()
             .mt(px(4.))
             .p(px(10.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--message-background-hover"))
             .border_1()
             .border_color(color("--border-subtle"))
@@ -944,7 +950,7 @@ impl Root {
                         .flex_none()
                         .mt(px(1.))
                         .size(px(16.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color(if done {
                             "--status-positive"
                         } else {
@@ -1068,7 +1074,7 @@ impl Root {
                                         .id("quest-bar-console-refresh")
                                         .flex_none()
                                         .size(px(20.))
-                                        .rounded(px(4.))
+                                        .rounded(px(crate::ui::theme_radius(4.)))
                                         .hover(|s| s.bg(color("--background-mod-subtle")))
                                         .cursor_pointer()
                                         .flex()
@@ -1151,7 +1157,7 @@ impl Root {
             .min_w(px(0.))
             .h(px(32.))
             .px(px(10.))
-            .rounded(px(6.))
+            .rounded(px(crate::ui::theme_radius(6.)))
             .bg(color(if primary_bg {
                 "--control-primary-background-default"
             } else {
@@ -1199,7 +1205,7 @@ impl Root {
             .id("quest-bar-actions")
             .flex_none()
             .size(px(20.))
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .hover(|s| s.bg(color("--background-mod-subtle")))
             .cursor_pointer()
             .flex()
@@ -1690,7 +1696,7 @@ pub(super) fn progress_badge_with_media(
     is_orbs: bool,
     is_collectible_deco: bool,
 ) -> AnyElement {
-    let square = is_orbs || super::theme_layout().is_some();
+    let square = is_orbs || (!is_collectible_deco && super::theme_layout().is_some());
     let stroke_w = if size >= 60. { 3. } else { 2.5 };
     let pad = if size >= 60. { 8. } else { 6. };
     let inner = (size - pad).max(24.);
@@ -1801,7 +1807,7 @@ impl Root {
                 .id("quest-bar-bounty-menu")
                 .aria_label(dc_intl::t("ogxXGq"))
                 .w(px(220.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(color("--background-surface-high"))
@@ -1817,7 +1823,7 @@ impl Root {
                         .hover(|s| s.bg(color("--background-mod-subtle")))
                         .px(px(10.))
                         .py(px(7.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .text_size(px(13.))
                         .font_weight(FontWeight(500.))
                         .text_color(color("--text-default"))
@@ -1838,7 +1844,7 @@ impl Root {
                         .hover(|s| s.bg(color("--background-mod-subtle")))
                         .px(px(10.))
                         .py(px(7.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .text_size(px(13.))
                         .font_weight(FontWeight(500.))
                         .text_color(color("--text-default"))
@@ -1855,7 +1861,7 @@ impl Root {
                         .hover(|s| s.bg(color("--background-mod-subtle")))
                         .px(px(10.))
                         .py(px(7.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .text_size(px(13.))
                         .font_weight(FontWeight(500.))
                         .text_color(color("--text-feedback-critical"))
@@ -1893,7 +1899,7 @@ impl Root {
                         div()
                             .id("quest-bar-bounty-card")
                             .w(px(280.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(gpui::linear_gradient(
@@ -1921,8 +1927,8 @@ impl Root {
                                             .child(
                                                 div()
                                                     .size(px(28.))
-                                                    .rounded(px(6.))
-                                                    .bg(rgba(0x5865f244))
+                                                    .rounded(px(crate::ui::theme_radius(6.)))
+                                                    .bg(color("--brand-500").opacity(0.27))
                                                     .flex()
                                                     .items_center()
                                                     .justify_center()
@@ -1942,7 +1948,7 @@ impl Root {
                                             .aria_label(dc_intl::t("DEoVWZ"))
                                             .cursor_pointer()
                                             .size(px(26.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .bg(rgba(0xffffff1a))
                                             .flex()
                                             .items_center()
@@ -1971,10 +1977,10 @@ impl Root {
                                             .aria_label(dc_intl::t("UMclVN"))
                                             .flex_none()
                                             .size(px(56.))
-                                            .rounded(px(10.))
+                                            .rounded(px(crate::ui::theme_radius(10.)))
                                             .border_1()
                                             .border_color(rgba(0xffffff28))
-                                            .bg(rgba(0x5865f233))
+                                            .bg(color("--mention-background"))
                                             .flex()
                                             .items_center()
                                             .justify_center()
@@ -2011,7 +2017,7 @@ impl Root {
                                     .cursor_pointer()
                                     .w_full()
                                     .h(px(36.))
-                                    .rounded(px(6.))
+                                    .rounded(px(crate::ui::theme_radius(6.)))
                                     .bg(color("--control-primary-background-default"))
                                     .flex()
                                     .items_center()
@@ -2087,7 +2093,7 @@ impl Root {
             .occlude()
             .w(px(300.))
             .p(px(12.))
-            .rounded(px(10.))
+            .rounded(px(crate::ui::theme_radius(10.)))
             .bg(color("--background-surface-high"))
             .border_1()
             .border_color(color("--border-subtle"))
@@ -2112,7 +2118,7 @@ impl Root {
                             .id("activity-quest-tile")
                             .flex_none()
                             .size(px(44.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--control-primary-background-default"))
                             .flex()
                             .items_center()
@@ -2155,7 +2161,7 @@ impl Root {
                 col.child(
                     div()
                         .p(px(8.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .bg(rgba(0xf23f421a))
                         .border_1()
                         .border_color(color("--status-danger"))
@@ -2190,7 +2196,7 @@ impl Root {
                                 .id("activity-quest-ext-cta")
                                 .flex_none()
                                 .size(px(32.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(color("--control-secondary-background-default"))
                                 .hover(|s| s.bg(color("--control-secondary-background-hover")))
                                 .cursor_pointer()
@@ -2209,7 +2215,7 @@ impl Root {
                             .id("activity-quest-primary-cta")
                             .flex_1()
                             .h(px(32.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--control-primary-background-default"))
                             .when(card.enrolling, |btn| btn.opacity(0.6))
                             .when(!card.enrolling, |btn| {

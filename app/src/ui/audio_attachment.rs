@@ -211,7 +211,7 @@ pub(super) fn media_bar_parts(look: MediaBarLook) -> (gpui::Div, gpui::Div, gpui
                     .left(px(-3.))
                     .w(px(3.))
                     .h_full()
-                    .rounded_l(px(3.))
+                    .rounded_l(px(crate::ui::theme_radius(3.)))
                     .bg(tone),
             )
             .child(
@@ -221,7 +221,7 @@ pub(super) fn media_bar_parts(look: MediaBarLook) -> (gpui::Div, gpui::Div, gpui
                     .right(px(-3.))
                     .w(px(3.))
                     .h_full()
-                    .rounded_r(px(3.))
+                    .rounded_r(px(crate::ui::theme_radius(3.)))
                     .bg(tone),
             )
     };
@@ -238,7 +238,7 @@ pub(super) fn media_bar_parts(look: MediaBarLook) -> (gpui::Div, gpui::Div, gpui
                 .left(px(-3.))
                 .w(px(3.))
                 .h_full()
-                .rounded_l(px(3.))
+                .rounded_l(px(crate::ui::theme_radius(3.)))
                 .bg(rail),
         )
         .child(
@@ -248,7 +248,7 @@ pub(super) fn media_bar_parts(look: MediaBarLook) -> (gpui::Div, gpui::Div, gpui
                 .right(px(-3.))
                 .w(px(3.))
                 .h_full()
-                .rounded_r(px(3.))
+                .rounded_r(px(crate::ui::theme_radius(3.)))
                 .bg(rail),
         );
     for (start, width) in buffered_ranges {
@@ -272,7 +272,7 @@ pub(super) fn media_bar_parts(look: MediaBarLook) -> (gpui::Div, gpui::Div, gpui
         .left(relative(fraction))
         .ml(px(-5.))
         .size(px(10.))
-        .rounded(px(5.))
+        .rounded(px(crate::ui::theme_radius(5.)))
         .bg(color("--brand-560"));
     // The bubble: `top: -28px`, centred on the pointer; a 5 px caret under it.
     let bubble = div()
@@ -288,7 +288,7 @@ pub(super) fn media_bar_parts(look: MediaBarLook) -> (gpui::Div, gpui::Div, gpui
                 .relative()
                 .h(px(18.))
                 .px(px(8.))
-                .rounded(px(3.))
+                .rounded(px(crate::ui::theme_radius(3.)))
                 .bg(color("--black"))
                 .text_size(px(12.))
                 .line_height(px(18.))
@@ -504,7 +504,7 @@ impl Root {
                 .mr(px(4.))
                 .px(px(5.))
                 .h(px(20.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .bg(color("--background-mod-subtle"))
                 .flex()
                 .items_center()
@@ -706,7 +706,7 @@ impl Root {
             .top(px(-10.))
             .right(px(-10.))
             .flex()
-            .rounded(px(5.))
+            .rounded(px(crate::ui::theme_radius(5.)))
             .overflow_hidden()
             .bg(color("--background-base-low"))
             .opacity(0.);

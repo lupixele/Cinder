@@ -72,7 +72,7 @@ impl Root {
             .id("server-list-indicators")
             .flex_none()
             .size(px(40.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(color("--background-mod-subtle"))
             .rule(super::super::motion::Rule::CircleIconButton)
             .flex()

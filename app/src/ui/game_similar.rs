@@ -112,7 +112,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(img(icon).size(px(width * 0.85)).rounded(px(8.)))
+                .child(img(icon).size(px(width * 0.85)).rounded(px(crate::ui::theme_radius(8.))))
                 .into_any_element();
         }
         let year = record
@@ -178,7 +178,7 @@ impl Root {
                     .flex_none()
                     .w(px(width))
                     .h(px(width * 4. / 3.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .overflow_hidden()
                     .bg(color("--background-mod-muted"))
                     .cursor_pointer()
@@ -188,7 +188,7 @@ impl Root {
                         }
                     }))
                     .child(match picture {
-                        Some(picture) => img(picture).size_full().rounded(px(8.)).into_any_element(),
+                        Some(picture) => img(picture).size_full().rounded(px(crate::ui::theme_radius(8.))).into_any_element(),
                         None => self.game_similar_fallback(id, &name, width),
                     });
                 // `J.m`: the game's name over the cover.
@@ -213,7 +213,7 @@ impl Root {
                     "similar-games-right"
                 })
                 .size(px(40.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--control-overlay-secondary-border-default"))
                 .bg(gpui::rgba(0x0000008f))

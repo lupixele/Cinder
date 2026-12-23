@@ -479,7 +479,7 @@ impl Root {
                 div()
                     .id("gravecord-update-action-press")
                     .flex_none()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .child(button("gravecord-update-action", view.button_label, btn_kind)),
                 "gravecord-update-action",
                 8.,
@@ -567,7 +567,7 @@ impl Root {
                     div()
                         .id("gravecord-all-releases")
                         .flex_none()
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .cursor_pointer()
                         .text_size(px(14.))
                         .line_height(px(18.))
@@ -649,7 +649,7 @@ impl Root {
                     .id(id)
                     .h(px(32.))
                     .px(px(14.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .border_1()
                     .border_color(if active {
                         color("--border-subtle")
@@ -690,7 +690,7 @@ impl Root {
             .items_center()
             .gap(px(2.))
             .p(px(3.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-base-lowest"))
@@ -743,7 +743,7 @@ impl Root {
                     .min_h(px(48.))
                     .mx(px(-12.))
                     .p(px(12.))
-                    .rounded(px(16.))
+                    .rounded(px(crate::ui::theme_radius(16.)))
                     .cursor_pointer()
                     .hover(|style| style.bg(color("--interactive-background-hover"))),
                 "gravecord-report-bug",
@@ -790,7 +790,7 @@ impl Root {
                 div()
                     .id("report-open-issues-press")
                     .flex_none()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .child(button(
                         "report-open-issues",
                         "Open GitHub Issues",
@@ -809,7 +809,7 @@ impl Root {
             }));
         let intro = div()
             .p(px(16.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-mod-subtle"))
             .flex()
             .flex_col()
@@ -844,7 +844,7 @@ impl Root {
                     div()
                         .id("report-copy-version-press")
                         .flex_none()
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .child(button("report-copy-version", "Copy", ButtonKind::Secondary)),
                     "report-copy-version",
                     8.,
@@ -877,7 +877,7 @@ impl Root {
                         self.settings_stop(
                             div()
                                 .id(SharedString::from(open_key.clone()))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .child(button(
                                     SharedString::from(format!("report-open-button-{index}")),
                                     "Open Folder",
@@ -892,7 +892,7 @@ impl Root {
                         self.settings_stop(
                             div()
                                 .id(SharedString::from(copy_key.clone()))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .child(button(
                                     SharedString::from(format!("report-copy-button-{index}")),
                                     "Copy Path",

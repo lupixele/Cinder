@@ -557,7 +557,7 @@ impl Root {
             // `--shadow-high`.
             div()
                 .bg(color("--background-surface-high"))
-                .rounded(px(12.))
+                .rounded(px(crate::ui::theme_radius(12.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .shadow(vec![BoxShadow {
@@ -668,7 +668,7 @@ impl Root {
             .relative()
             .w_full()
             .h(px(142.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .overflow_hidden()
             .bg(color("--background-secondary-alt"))
             .cursor_pointer()
@@ -902,7 +902,7 @@ impl Root {
                 )))
                 .flex_none()
                 .size(px(32.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color("--control-secondary-background-default"))
                 .hover(|s| s.bg(color("--control-secondary-background-hover")))
                 .cursor_pointer()
@@ -1185,7 +1185,7 @@ impl Root {
                 img(picture)
                     .flex_none()
                     .size(px(32.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .object_fit(ObjectFit::Cover)
             }))
             .child(
@@ -1428,7 +1428,7 @@ impl Root {
                 .gap(px(8.))
                 .py(px(12.))
                 .px(px(16.))
-                .rounded_t(px(12.))
+                .rounded_t(px(crate::ui::theme_radius(12.)))
                 .bg(color("--opacity-4"))
                 .child(self.member_avatar(&known, status, false, false, cx))
                 .child(

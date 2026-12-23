@@ -140,7 +140,7 @@ impl Root {
                             .id("game-org-error-modal")
                             .w(px(440.))
                             .max_w(px(440.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))
@@ -186,7 +186,7 @@ impl Root {
                                         div()
                                             .id("game-org-error-close-x")
                                             .size(px(28.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .cursor_pointer()
                                             .hover(|s| s.bg(color("--background-mod-subtle")))
                                             .flex()
@@ -214,7 +214,7 @@ impl Root {
                                             .id("game-org-error-action")
                                             .h(px(38.))
                                             .px(px(18.))
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .bg(color(if in_linked_guild {
                                                 "--control-primary-background-default"
                                             } else {

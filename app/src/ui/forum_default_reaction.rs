@@ -119,12 +119,12 @@ impl Root {
             div()
                 .w(gpui::relative(w_pct))
                 .h(px(h_px))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .bg(color("--background-mod-strong"))
         };
         let preview_card = div()
             .p(px(14.))
-            .rounded(px(10.))
+            .rounded(px(crate::ui::theme_radius(10.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-base-lower"))
@@ -152,7 +152,7 @@ impl Root {
                                 div()
                                     .px(px(8.))
                                     .h(px(26.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .border_1()
                                     .border_color(color("--control-primary-background-default"))
                                     .bg(rgba(0x5865f226))
@@ -180,14 +180,14 @@ impl Root {
                                 div()
                                     .w(px(52.))
                                     .h(px(10.))
-                                    .rounded(px(4.))
+                                    .rounded(px(crate::ui::theme_radius(4.)))
                                     .bg(color("--background-mod-subtle")),
                             )
                             .child(
                                 div()
                                     .w(px(36.))
                                     .h(px(10.))
-                                    .rounded(px(4.))
+                                    .rounded(px(crate::ui::theme_radius(4.)))
                                     .bg(color("--background-mod-subtle")),
                             ),
                     ),
@@ -196,7 +196,7 @@ impl Root {
                 div()
                     .flex_none()
                     .size(px(72.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--background-mod-strong")),
             );
 
@@ -220,7 +220,7 @@ impl Root {
                         div()
                             .id("forum-default-reaction-modal")
                             .w(px(460.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))
@@ -266,7 +266,7 @@ impl Root {
                                             .id("forum-default-reaction-close")
                                             .flex_none()
                                             .size(px(30.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .cursor_pointer()
                                             .flex()
                                             .items_center()
@@ -298,7 +298,7 @@ impl Root {
                                                     .cursor_pointer()
                                                     .px(px(14.))
                                                     .h(px(32.))
-                                                    .rounded(px(6.))
+                                                    .rounded(px(crate::ui::theme_radius(6.)))
                                                     .bg(color(
                                                         "--control-primary-background-default",
                                                     ))
@@ -325,7 +325,7 @@ impl Root {
                                                         .cursor_pointer()
                                                         .px(px(14.))
                                                         .h(px(32.))
-                                                        .rounded(px(6.))
+                                                        .rounded(px(crate::ui::theme_radius(6.)))
                                                         .bg(color(
                                                             "--control-critical-secondary-background-default",
                                                         ))
@@ -358,7 +358,7 @@ impl Root {
                                         col.child(
                                             div()
                                                 .p(px(8.))
-                                                .rounded(px(8.))
+                                                .rounded(px(crate::ui::theme_radius(8.)))
                                                 .border_1()
                                                 .border_color(color("--border-subtle"))
                                                 .bg(color("--background-base-lower"))
@@ -371,7 +371,7 @@ impl Root {
                                                             .id(("fdr-quick-emoji", idx))
                                                             .cursor_pointer()
                                                             .size(px(34.))
-                                                            .rounded(px(6.))
+                                                            .rounded(px(crate::ui::theme_radius(6.)))
                                                             .hover(|s| {
                                                                 s.bg(color(
                                                                     "--background-mod-subtle",
@@ -433,7 +433,7 @@ impl Root {
                                             .cursor_pointer()
                                             .px(px(16.))
                                             .h(px(36.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .bg(color("--control-secondary-background-default"))
                                             .flex()
                                             .items_center()
@@ -453,7 +453,7 @@ impl Root {
                                             .when(!can_save, |b| b.opacity(0.5))
                                             .px(px(18.))
                                             .h(px(36.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .bg(color("--control-primary-background-default"))
                                             .flex()
                                             .items_center()

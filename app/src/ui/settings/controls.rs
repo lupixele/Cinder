@@ -251,7 +251,7 @@ impl Root {
             .self_start()
             .h(px(32.))
             .px(px(12.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .flex()
             .items_center()
             .gap(px(4.))
@@ -283,14 +283,14 @@ impl Root {
                         div()
                             .w(px(3.))
                             .h(px(10.))
-                            .rounded(px(1.))
+                            .rounded(px(crate::ui::theme_radius(1.)))
                             .bg(color("--control-primary-text-default")),
                     )
                     .child(
                         div()
                             .w(px(3.))
                             .h(px(10.))
-                            .rounded(px(1.))
+                            .rounded(px(crate::ui::theme_radius(1.)))
                             .bg(color("--control-primary-text-default")),
                     )
                     .into_any_element()

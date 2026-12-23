@@ -1074,7 +1074,7 @@ impl Root {
                     .mx(px(8.))
                     .h(px(32.))
                     .px(px(12.))
-                    .rounded(px(99.))
+                    .rounded(px(crate::ui::theme_radius(99.)))
                     .border_1()
                     .border_color(if chosen {
                         color("--brand-500")
@@ -1141,7 +1141,7 @@ impl Root {
             div()
                 .id(id)
                 .size(px(40.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--control-overlay-secondary-border-default"))
                 .bg(color("--control-overlay-secondary-background-default"))
@@ -1228,7 +1228,7 @@ impl Root {
             .id("gift-card-promotion-banner")
             .w_full()
             .p(px(32.))
-            .rounded(px(16.))
+            .rounded(px(crate::ui::theme_radius(16.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-mod-muted"))
@@ -1251,7 +1251,7 @@ impl Root {
                 img(pic)
                     .w(px(232.))
                     .h(px(130.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .object_fit(ObjectFit::Cover)
                     .into_any_element()
             })
@@ -1260,7 +1260,7 @@ impl Root {
                     .flex_none()
                     .w(px(232.))
                     .h(px(130.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(linear_gradient(
                         135.,
                         linear_color_stop(gpui::rgba(0x8c3297ff), 0.),
@@ -1326,7 +1326,7 @@ impl Root {
                                         .id("gift-card-promo-learn-more")
                                         .h(px(38.))
                                         .px(px(16.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .bg(color("--control-secondary-background-default"))
                                         .hover(|s| {
                                             s.bg(color("--control-secondary-background-hover"))
@@ -1378,7 +1378,7 @@ impl Root {
             .child(
                 div()
                     .w_full()
-                    .rounded(px(16.))
+                    .rounded(px(crate::ui::theme_radius(16.)))
                     .border_1()
                     .border_color(color("--border-muted"))
                     .bg(color("--card-background-default"))
@@ -1470,7 +1470,7 @@ impl Root {
                             .id("nitro-home-bar-gift")
                             .h(px(32.))
                             .px(px(12.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--control-overlay-secondary-background-default"))
                             .hover(|style| {
                                 style.bg(color("--control-overlay-secondary-background-hover"))

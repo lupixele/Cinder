@@ -204,7 +204,7 @@ impl Root {
         let btn = div()
             .id("random-voice-panel-btn")
             .size(px(32.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .flex()
             .items_center()
             .justify_center()

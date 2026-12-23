@@ -363,7 +363,7 @@ fn focus_ring() -> gpui::Div {
         .left_0()
         .right_0()
         .bottom_0()
-        .rounded(px(7.))
+        .rounded(px(crate::ui::theme_radius(7.)))
         .border_1()
         .border_color(color("--input-border-active"))
 }
@@ -706,7 +706,7 @@ impl Root {
             .w(px(192.))
             .h(px(40.))
             .flex_none()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(if open {
                 color("--input-border-active")
@@ -803,7 +803,7 @@ impl Root {
                         .flex_none()
                         .w(px(166.))
                         .h(px(COUNTRY_ROW))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .cursor_pointer()
                         .when(form.country_active == Some(row), |this| {
                             this.bg(color("--background-mod-normal"))
@@ -853,7 +853,7 @@ impl Root {
                 .left_0()
                 .w(px(192.))
                 .p(px(4.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(color("--background-surface-higher"))
@@ -2242,7 +2242,7 @@ impl Root {
             .flex_none()
             .h(px(32.))
             .px(px(11.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color(&format!("--control-{family}-border-default")))
             .bg(color(&format!("--control-{family}-background-default")))
@@ -2458,7 +2458,7 @@ impl Root {
     fn critical_notice(&self, message: &str) -> AnyElement {
         div()
             .p(px(12.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--inlinenotice-border-critical"))
             .bg(color("--background-feedback-mod-critical"))
@@ -2881,7 +2881,7 @@ impl Root {
     pub(in crate::ui) fn warning_notice(&self, message: &'static str) -> AnyElement {
         div()
             .p(px(12.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--inlinenotice-border-warning"))
             .bg(color("--background-feedback-mod-warning"))
@@ -2997,7 +2997,7 @@ impl Root {
                     .px(px(12.))
                     // The number box keeps its dialing code 8px in (`leadingText`, dump of the Add phone dialog).
                     .when(name == "phone", |this| this.pl(px(8.)))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(border)
                     .bg(color("--input-background-default"))

@@ -607,7 +607,7 @@ impl Root {
                     .py(px(4.))
                     .pl(px(8.))
                     .pr(px(4.))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .border_1()
                     .border_color(color("--control-secondary-border-default"))
                     .bg(color("--control-secondary-background-default"))
@@ -627,7 +627,7 @@ impl Root {
                             .id(SharedString::from(format!("{key}/remove/{id}")))
                             .flex_none()
                             .size(px(20.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .border_1()
                             .border_color(gpui::transparent_black())
                             .flex()
@@ -658,7 +658,7 @@ impl Root {
                                 .left(px(-3.))
                                 .right(px(-3.))
                                 .bottom(px(-3.))
-                                .rounded(px(6.))
+                                .rounded(px(crate::ui::theme_radius(6.)))
                                 .border_1()
                                 .border_color(color("--border-focus")),
                         )
@@ -740,7 +740,7 @@ impl Root {
             .min_h(px(OPTION_HEIGHT))
             .flex()
             .items_stretch()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color(if focused.is_some() {
                 "--input-border-active"
@@ -823,7 +823,7 @@ impl Root {
                         .left_0()
                         .right_0()
                         .bottom_0()
-                        .rounded(px(7.))
+                        .rounded(px(crate::ui::theme_radius(7.)))
                         .border_1()
                         .border_color(color("--input-border-active")),
                 )
@@ -847,7 +847,7 @@ impl Root {
                             .flex_none()
                             .flex()
                             .items_stretch()
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .cursor_pointer()
                             .text_color(color("--text-strong"))
                             .when(active == Some(row), |row| {
@@ -978,7 +978,7 @@ impl Root {
                     })
                     .child(self.anchor_probe(list_key.clone()))
                     .p(px(4.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(client_theme::solid("--background-surface-higher"))
@@ -1025,7 +1025,7 @@ fn checkbox(checked: bool) -> gpui::Div {
     div()
         .flex_none()
         .size(px(20.))
-        .rounded(px(4.))
+        .rounded(px(crate::ui::theme_radius(4.)))
         .border_1()
         .border_color(color(if checked {
             "--checkbox-border-selected-default"

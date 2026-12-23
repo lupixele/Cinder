@@ -62,7 +62,7 @@ fn render_tag_pill(text: String, cozy: bool) -> AnyElement {
         .when(cozy, |this| this.mt(px(3.6)))
         .h(px(if cozy { 15. } else { 16. }))
         .px(px(if cozy { 4.4 } else { 4. }))
-        .rounded(px(4.))
+        .rounded(px(crate::ui::theme_radius(4.)))
         .flex()
         .flex_none()
         .items_center()

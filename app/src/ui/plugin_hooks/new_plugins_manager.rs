@@ -202,7 +202,7 @@ impl Root {
                                 div()
                                     .id(SharedString::from(format!("npm-row-{id}")))
                                     .p(px(10.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--background-base-lower"))
                                     .flex()
                                     .items_center()

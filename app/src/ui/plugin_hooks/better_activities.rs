@@ -647,7 +647,7 @@ impl Root {
         div()
             .mt(px(10.))
             .p(px(5.))
-            .rounded(px(3.))
+            .rounded(px(crate::ui::theme_radius(3.)))
             .bg(color("--user-profile-overlay-background"))
             .flex()
             .flex_row()

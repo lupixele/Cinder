@@ -479,13 +479,13 @@ impl Root {
         let preview = div()
             .w_full()
             .mb(px(20.))
-            .rounded(px(20.))
+            .rounded(px(crate::ui::theme_radius(20.)))
             .overflow_hidden()
             .bg(color("--background-base-lowest"))
             // The picture's own 2:1; before the first one is drawn, the empty `<img>` takes no room.
             .when_some(preview, |this, preview| {
                 this.aspect_ratio(2.)
-                    .child(img(preview).size_full().rounded(px(20.)))
+                    .child(img(preview).size_full().rounded(px(crate::ui::theme_radius(20.))))
             });
         // The modal's content scrolls when the window is too short for it (the watermark's box comes last).
         let tall = (f32::from(window.viewport_size().height) - 220.).max(200.);
@@ -526,7 +526,7 @@ impl Root {
                         .min_h(px(40.))
                         .px(px(12.))
                         .py(px(10.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--input-border-default"))
                         .bg(color("--input-background-default"))

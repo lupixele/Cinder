@@ -66,7 +66,7 @@ impl Root {
                 .mt(px(4.))
                 .px(px(8.))
                 .py(px(4.))
-                .rounded(px(6.))
+                .rounded(px(crate::ui::theme_radius(6.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(color("--background-base-lower"))

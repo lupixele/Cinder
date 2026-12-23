@@ -216,7 +216,7 @@ impl Root {
                                 .id(SharedString::from(format!("fc-card-{}", inv.code)))
                                 .w(px(260.))
                                 .p(px(10.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(color("--background-surface-high"))
                                 .border_1()
                                 .border_color(color("--border-subtle"))

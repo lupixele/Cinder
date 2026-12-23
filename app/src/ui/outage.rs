@@ -128,14 +128,14 @@ pub(super) fn channel_list_placeholder(banner: bool) -> AnyElement {
         .flex()
         .flex_col()
         .children(ROWS.iter().map(|row| match row {
-            Row::Category => bar().w(px(77.)).rounded(px(4.)).mb(px(18.)),
+            Row::Category => bar().w(px(77.)).rounded(px(crate::ui::theme_radius(4.))).mb(px(18.)),
             Row::Channel(width) => div()
                 .flex_none()
                 .flex()
                 .items_center()
                 .mb(px(18.))
-                .child(bar().w(px(16.)).rounded(px(16.)).mx(px(8.)))
-                .child(bar().w(px(*width)).rounded(px(8.))),
+                .child(bar().w(px(16.)).rounded(px(crate::ui::theme_radius(16.))).mx(px(8.)))
+                .child(bar().w(px(*width)).rounded(px(crate::ui::theme_radius(8.)))),
             Row::Spacer => div().flex_none().w(px(100.)).h(px(1.)).my(px(16.)),
         }))
         .with_animation(

@@ -208,7 +208,7 @@ impl Root {
             .w_full()
             .flex()
             .flex_row()
-            .rounded_b(px(8.))
+            .rounded_b(px(crate::ui::theme_radius(8.)))
             .text_color(color("--white"))
             .when(danger, |this| {
                 this.items_start()
@@ -227,7 +227,7 @@ impl Root {
                 .id(SharedString::from(format!("safety-notice-{id}")))
                 .flex()
                 .flex_col()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color("--card-background-default"))
                 .child(
                     // `noticeContent_LQmP0J`: 12px around a column.

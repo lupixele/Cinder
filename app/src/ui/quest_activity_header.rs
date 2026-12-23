@@ -67,9 +67,10 @@ impl Root {
         let header_bar = div()
             .id("quest-activity-header-bar")
             .w(px(740.))
+            .max_w(gpui::relative(0.96))
             .h(px(48.))
             .px(px(12.))
-            .rounded(px(10.))
+            .rounded(px(crate::ui::theme_radius(10.)))
             .bg(color("--background-base-lowest"))
             .border_1()
             .border_color(color("--border-subtle"))
@@ -87,8 +88,8 @@ impl Root {
                     .child(
                         div()
                             .size(px(32.))
-                            .rounded(px(6.))
-                            .bg(rgba(0x5865f233))
+                            .rounded(px(crate::ui::theme_radius(6.)))
+                            .bg(color("--mention-background"))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -100,7 +101,7 @@ impl Root {
                             .cursor_pointer()
                             .px(px(10.))
                             .h(px(30.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .bg(color("--control-secondary-background-default"))
                             .flex()
                             .items_center()
@@ -139,13 +140,13 @@ impl Root {
                                 div()
                                     .w(px(260.))
                                     .h(px(5.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(rgba(0xffffff1f))
                                     .overflow_hidden()
-                                    .child(div().h_full().w(px(fill_w)).rounded_full().bg(
+                                    .child(div().h_full().w(px(fill_w)).rounded(px(crate::ui::theme_radius(9999.))).bg(
                                         linear_gradient(
                                             90.,
-                                            linear_color_stop(rgba(0x5865f2ff), 0.),
+                                            linear_color_stop(color("--brand-500"), 0.),
                                             linear_color_stop(rgba(0x44fc7eff), 1.),
                                         ),
                                     )),
@@ -168,7 +169,7 @@ impl Root {
                             .cursor_pointer()
                             .px(px(12.))
                             .h(px(30.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .bg(color("--control-primary-background-default"))
                             .flex()
                             .items_center()
@@ -194,9 +195,9 @@ impl Root {
                 .id("quest-activity-coachmark")
                 .occlude()
                 .w(px(320.))
-                .rounded(px(12.))
+                .rounded(px(crate::ui::theme_radius(12.)))
                 .border_1()
-                .border_color(rgba(0x5865f288))
+                .border_color(color("--brand-500").opacity(0.53))
                 .bg(color("--background-surface-high"))
                 .overflow_hidden()
                 .flex()
@@ -207,7 +208,7 @@ impl Root {
                         .h(px(72.))
                         .bg(linear_gradient(
                             135.,
-                            linear_color_stop(rgba(0x5865f266), 0.),
+                            linear_color_stop(color("--brand-500").opacity(0.40), 0.),
                             linear_color_stop(rgba(0x44fc7e33), 1.),
                         ))
                         .flex()
@@ -243,7 +244,7 @@ impl Root {
                                 .cursor_pointer()
                                 .w_full()
                                 .h(px(34.))
-                                .rounded(px(6.))
+                                .rounded(px(crate::ui::theme_radius(6.)))
                                 .bg(color("--control-primary-background-default"))
                                 .flex()
                                 .items_center()
@@ -274,7 +275,7 @@ impl Root {
                 .id("quest-activity-popout")
                 .occlude()
                 .w(px(320.))
-                .rounded(px(12.))
+                .rounded(px(crate::ui::theme_radius(12.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(color("--background-surface-high"))
@@ -305,7 +306,7 @@ impl Root {
                                 .aria_label(dc_intl::t("cpT0Cq"))
                                 .flex_none()
                                 .size(px(26.))
-                                .rounded(px(6.))
+                                .rounded(px(crate::ui::theme_radius(6.)))
                                 .cursor_pointer()
                                 .flex()
                                 .items_center()
@@ -328,7 +329,7 @@ impl Root {
                             div()
                                 .flex_none()
                                 .size(px(48.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .border_2()
                                 .border_color(color("--status-positive"))
                                 .bg(color("--background-base-lower"))
@@ -356,7 +357,7 @@ impl Root {
                         .cursor_pointer()
                         .w_full()
                         .h(px(34.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .bg(color("--control-secondary-background-default"))
                         .flex()
                         .items_center()
@@ -392,7 +393,8 @@ impl Root {
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .relative()
                     .w(px(480.))
-                    .rounded(px(12.))
+            .max_w(gpui::relative(0.96))
+                    .rounded(px(crate::ui::theme_radius(12.)))
                     .overflow_hidden()
                     .border_1()
                     .border_color(color("--border-subtle"))
@@ -406,7 +408,7 @@ impl Root {
                             .bg(linear_gradient(
                                 135.,
                                 linear_color_stop(rgba(0x3b82f6ff), 0.),
-                                linear_color_stop(rgba(0x5865f2ff), 1.),
+                                linear_color_stop(color("--brand-500"), 1.),
                             ))
                             .flex()
                             .items_center()
@@ -415,7 +417,7 @@ impl Root {
                             .child(
                                 div()
                                     .size(px(105.))
-                                    .rounded(px(16.))
+                                    .rounded(px(crate::ui::theme_radius(16.)))
                                     .border_1()
                                     .border_color(rgba(0xffffff3d))
                                     .bg(rgba(0x00000033))
@@ -427,7 +429,7 @@ impl Root {
                             .child(
                                 div()
                                     .size(px(105.))
-                                    .rounded(px(16.))
+                                    .rounded(px(crate::ui::theme_radius(16.)))
                                     .border_1()
                                     .border_color(rgba(0xffffff3d))
                                     .bg(rgba(0xffffff22))
@@ -444,7 +446,7 @@ impl Root {
                             .top(px(10.))
                             .right(px(10.))
                             .size(px(28.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .bg(rgba(0x00000044))
                             .hover(|s| s.bg(rgba(0x00000066)))
                             .cursor_pointer()
@@ -491,7 +493,7 @@ impl Root {
                                     .mt(px(8.))
                                     .w_full()
                                     .h(px(40.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--control-primary-background-default"))
                                     .hover(|s| s.bg(color("--control-primary-background-hover")))
                                     .when(enrolling, |d| d.opacity(0.65))

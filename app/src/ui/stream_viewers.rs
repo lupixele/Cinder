@@ -156,7 +156,7 @@ impl Root {
                 .when(index > 0, |row| row.mt(px(8.)))
                 .px(px(8.))
                 .py(px(4.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .flex()
                 .items_center()
                 .when(interactive, |row| {
@@ -207,7 +207,7 @@ impl Root {
                         .w_full()
                         .max_h(px(self.viewport.1 * 0.4))
                         .overflow_y_scroll()
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .bg(color("--background-surface-high"))
                         .px(px(16.))
                         .pt(px(8.))

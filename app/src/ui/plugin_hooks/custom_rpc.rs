@@ -584,7 +584,7 @@ impl Root {
                 .id(key)
                 .h(px(32.))
                 .px(px(16.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -604,7 +604,7 @@ impl Root {
         let card = |title: &str, text: &str, critical: bool| {
             div()
                 .p(px(16.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color(if critical {
                     "--background-feedback-mod-critical"
                 } else {
@@ -727,7 +727,7 @@ impl Root {
                 about.push(
                     div()
                         .w(px(284.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--background-mod-muted"))
                         .children(cards)
                         .into_any_element(),
@@ -749,7 +749,7 @@ impl Root {
                 .min_h(px(40.))
                 .px(px(12.))
                 .py(px(10.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color(if error {
                     "--text-feedback-critical"
@@ -792,7 +792,7 @@ impl Root {
                 div()
                     .id(SharedString::from(format!("crpc-preset-{index}")))
                     .p(px(8.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .cursor_pointer()
                     .when(chosen, |this| this.bg(color("--background-mod-normal")))
                     .hover(|style| style.bg(color("--background-mod-muted")))
@@ -848,7 +848,7 @@ impl Root {
                             div()
                                 .id(SharedString::from(format!("crpc-{key}-{option}")))
                                 .p(px(8.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .cursor_pointer()
                                 .when(value == option, |this| {
                                     this.bg(color("--background-mod-normal"))

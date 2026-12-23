@@ -535,7 +535,7 @@ impl Root {
                     .h(px(40.))
                     .pl(px(12.))
                     .pr(px(6.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(color("--background-base-lowest"))
@@ -566,7 +566,7 @@ impl Root {
                             .flex_none()
                             .h(px(28.))
                             .px(px(12.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .bg(color(match modal.copy_mode {
                                 CopyMode::Success => "--status-positive",
                                 CopyMode::Error => "--text-feedback-critical",
@@ -629,7 +629,7 @@ impl Root {
                             .min_w(px(0.))
                             .h(px(38.))
                             .px(px(10.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color(if modal.picker_open {
                                 "--text-link"
@@ -695,7 +695,7 @@ impl Root {
                                             .right(px(-1.))
                                             .top(px(41.))
                                             .p(px(6.))
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .border_1()
                                             .border_color(color("--border-subtle"))
                                             .bg(color("--background-surface-highest"))
@@ -727,7 +727,7 @@ impl Root {
                                                 div()
                                                     .px(px(8.))
                                                     .py(px(5.))
-                                                    .rounded(px(6.))
+                                                    .rounded(px(crate::ui::theme_radius(6.)))
                                                     .bg(color("--background-base-lowest"))
                                                     .child(
                                                         div()
@@ -819,7 +819,7 @@ impl Root {
                                                                         .flex_none()
                                                                         .px(px(8.))
                                                                         .py(px(6.))
-                                                                        .rounded(px(4.))
+                                                                        .rounded(px(crate::ui::theme_radius(4.)))
                                                                         .hover(|s| {
                                                                             s.bg(color(
                                                                                 "--background-mod-subtle",
@@ -933,7 +933,7 @@ impl Root {
                             .flex_none()
                             .h(px(38.))
                             .px(px(14.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--control-primary-background-default"))
                             .when(can_send, |el| {
                                 el.hover(|s| s.bg(color("--control-primary-background-hover")))
@@ -978,7 +978,7 @@ impl Root {
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .relative()
             .w(px(460.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-base-low"))
@@ -991,7 +991,7 @@ impl Root {
                     .top(px(14.))
                     .right(px(14.))
                     .size(px(28.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .hover(|s| s.bg(color("--background-mod-subtle")))
                     .cursor_pointer()
                     .flex()
@@ -1062,7 +1062,7 @@ impl Root {
                         .border_t_1()
                         .border_color(color("--border-subtle"))
                         .bg(color("--background-base-lower"))
-                        .rounded_b(px(12.))
+                        .rounded_b(px(crate::ui::theme_radius(12.)))
                         .flex()
                         .items_center()
                         .justify_end()
@@ -1073,7 +1073,7 @@ impl Root {
                                     .id("gift-ready-view-dm")
                                     .h(px(38.))
                                     .px(px(16.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--control-secondary-background-default"))
                                     .hover(|s| {
                                         s.bg(color("--control-secondary-background-hover"))
@@ -1097,7 +1097,7 @@ impl Root {
                                     .when(sent_to_id.is_none(), |d| d.w_full())
                                     .when(sent_to_id.is_some(), |d| d.px(px(18.)))
                                     .h(px(38.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--control-primary-background-default"))
                                     .hover(|s| s.bg(color("--control-primary-background-hover")))
                                     .cursor_pointer()

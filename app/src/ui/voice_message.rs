@@ -756,7 +756,7 @@ impl Root {
                     div()
                         .id(("voice-speed-label", salt))
                         .w(px(32.))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .text_center()
                         .text_size(px(12.))
                         .line_height(px(16.))
@@ -798,7 +798,7 @@ impl Root {
             .p(px(12.))
             .max_w_full()
             .min_w_0()
-            .rounded(px(24.))
+            .rounded(px(crate::ui::theme_radius(24.)))
             .bg(color("--background-mod-subtle"))
             .child(ripple(playing, &key))
             .child(play_button)
@@ -1087,7 +1087,7 @@ impl Root {
             .id(("voice-slider", salt))
             .w(px(14.))
             .h(px(88.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--opacity-black-68"))
             .cursor_pointer()
             .on_mouse_down(
@@ -1688,7 +1688,7 @@ impl Root {
                     .min_h(px(48.))
                     .mx(px(-8.))
                     .px(px(8.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .flex()
                     .items_center()
                     .gap(px(12.))
@@ -2074,7 +2074,7 @@ impl Root {
             .justify_center()
             .cursor_pointer()
             // The composer's own buttons (`.button_hfM7yP`): 8px corners, selected background on hover.
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .text_color(color(tint))
             .hover(|style| style.bg(color("--interactive-background-selected")))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -2103,7 +2103,7 @@ impl Root {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .when(disabled, |style| {
                 style.cursor_not_allowed().text_color(color("--icon-muted"))
             })

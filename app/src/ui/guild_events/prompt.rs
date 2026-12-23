@@ -187,7 +187,7 @@ impl Root {
             .id(SharedString::from(format!("event-prompt-{id}")))
             .w(px(400.))
             .p(px(16.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(color("--opacity-black-52"))
             .hover(|style| style.bg(color("--opacity-black-64")))
             .active(|style| style.bg(color("--opacity-black-48")))

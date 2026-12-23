@@ -345,8 +345,8 @@ impl Root {
             .w_full()
             .p(px(12.))
             .bg(color("--background-base-lowest"))
-            .rounded_t(px(8.))
-            .when(is_forum, |d| d.rounded_b(px(8.)))
+            .rounded_t(px(crate::ui::theme_radius(8.)))
+            .when(is_forum, |d| d.rounded_b(px(crate::ui::theme_radius(8.))))
             .border_1()
             .border_color(color("--border-subtle"))
             .flex()
@@ -513,7 +513,7 @@ impl Root {
                         .child(
                             div()
                                 .h(px(4.))
-                                .rounded(px(3.))
+                                .rounded(px(crate::ui::theme_radius(3.)))
                                 .overflow_hidden()
                                 .bg(color("--background-mod-normal"))
                                 .child(
@@ -555,7 +555,7 @@ impl Root {
                         .h(px(row_h - 2.))
                         .w(px(self.sidebar_row_width() + 8. - space_xs))
                         .px(px(space_xs))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .when(self.guild_guide_open, |row| {
                             row.bg(color("--background-mod-normal"))
                         })
@@ -633,7 +633,7 @@ impl Root {
             .ml(px(-16.))
             .w(px(art_width))
             .h(px(art_height))
-            .rounded(px(16.))
+            .rounded(px(crate::ui::theme_radius(16.)))
             .overflow_hidden()
             .bg(color("--background-base-lowest"))
             .children(self.images.get(&art_url).cloned().map(|picture| {
@@ -649,7 +649,7 @@ impl Root {
                 })
                 .w(px(art_width))
                 .h(px(art_height))
-                .rounded(px(16.))
+                .rounded(px(crate::ui::theme_radius(16.)))
             }));
         let guild_icon = div()
             .parity_with_border("guide-icon", 4.)
@@ -659,13 +659,13 @@ impl Root {
             .size(px(108.))
             .border(px(4.))
             .border_color(color("--background-base-low"))
-            .rounded(px(30.))
+            .rounded(px(crate::ui::theme_radius(30.)))
             .bg(color("--background-base-low"))
             .children(
                 self.images
                     .get(&format!("guide-icon:{id}"))
                     .cloned()
-                    .map(|picture| img(picture).size(px(100.)).rounded(px(26.))),
+                    .map(|picture| img(picture).size(px(100.)).rounded(px(crate::ui::theme_radius(26.)))),
             );
         let name = div()
             .parity("guide-name")
@@ -737,7 +737,7 @@ impl Root {
                         div()
                             .parity("guide-welcome")
                             .relative()
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--card-background-default"))
                             .child(
                                 div()
@@ -813,7 +813,7 @@ impl Root {
                             .h(px(64.))
                             .px(px(20.))
                             .py(px(12.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--card-background-default"))
                             .hover(|style| style.bg(color("--background-mod-subtle")))
                             .cursor_pointer()
@@ -827,7 +827,7 @@ impl Root {
                                 div()
                                     .size(px(40.))
                                     .flex_none()
-                                    .rounded(px(20.))
+                                    .rounded(px(crate::ui::theme_radius(20.)))
                                     .bg(color("--background-base-lowest"))
                                     .flex()
                                     .items_center()
@@ -886,7 +886,7 @@ impl Root {
                             .h(px(64.))
                             .px(px(20.))
                             .py(px(12.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--card-background-default"))
                             .hover(|style| style.bg(color("--background-mod-subtle")))
                             .cursor_pointer()
@@ -899,7 +899,7 @@ impl Root {
                             .child(
                                 div()
                                     .size(px(40.))
-                                    .rounded(px(20.))
+                                    .rounded(px(crate::ui::theme_radius(20.)))
                                     .bg(color("--background-base-lowest"))
                                     .flex()
                                     .items_center()
@@ -953,7 +953,7 @@ impl Root {
                             self.want_image(url.clone(), url, cx);
                         }
                         if let Some(pic) = pic {
-                            img(pic).size(px(40.)).rounded(px(8.)).into_any_element()
+                            img(pic).size(px(40.)).rounded(px(crate::ui::theme_radius(8.))).into_any_element()
                         } else {
                             icon("ob_book_check", 20., "--channel-icon").into_any_element()
                         }
@@ -992,7 +992,7 @@ impl Root {
                             .min_h(px(64.))
                             .px(px(20.))
                             .py(px(12.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--card-background-default"))
                             .hover(|style| style.bg(color("--background-mod-subtle")))
                             .cursor_pointer()
@@ -1008,7 +1008,7 @@ impl Root {
                                 div()
                                     .size(px(40.))
                                     .flex_none()
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--background-base-lowest"))
                                     .flex()
                                     .items_center()

@@ -612,7 +612,7 @@ impl Root {
                     .id(SharedString::from(format!("kn-item-{idx}-{}", item.id)))
                     .px(px(10.))
                     .py(px(7.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .bg(color(if is_sel {
                         "--background-mod-strong"
                     } else {
@@ -648,7 +648,7 @@ impl Root {
                     div()
                         .px(px(10.))
                         .py(px(8.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .bg(color("--input-background-default"))
                         .border_1()
                         .border_color(color("--input-border-default"))
@@ -683,7 +683,7 @@ impl Root {
             .flex_col()
             .gap(px(8.))
             .p(px(12.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-base-lowest"))
             .border_1()
             .border_color(color("--border-subtle"))

@@ -144,7 +144,7 @@ impl Root {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .cursor_pointer()
             .hover(|s| s.bg(color("--background-feedback-critical")))
             .child(icon("clips_trash", 14., "--text-feedback-critical"))

@@ -1051,7 +1051,7 @@ impl Root {
             .bg(color("--background-surface-higher"))
             .border_1()
             .border_color(color("--border-subtle"))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .overflow_hidden()
             .children(
                 items
@@ -1158,7 +1158,7 @@ impl Root {
                         .min_h(px(3. * 21. + 24. + 2.))
                         .px(px(10.))
                         .py(px(12.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--input-border-default"))
                         .bg(color("--input-background-default"))
@@ -1414,7 +1414,7 @@ impl Root {
             .w(px(444.))
             .min_h(px(220.))
             .max_h(px(720.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-normal"))
             .bg(color("--modal-background"))
@@ -1438,7 +1438,7 @@ impl Root {
                     .pt(px(16.))
                     .pb(px(16.))
                     .px(px(24.))
-                    .rounded_b(px(12.))
+                    .rounded_b(px(crate::ui::theme_radius(12.)))
                     .bg(color("--modal-footer-background"))
                     .child(footer)
             }));

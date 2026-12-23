@@ -507,7 +507,7 @@ impl Root {
                     .h(px(13.))
                     .pl(px(1.))
                     .pr(px(4.))
-                    .rounded_r(px(4.))
+                    .rounded_r(px(crate::ui::theme_radius(4.)))
                     .bg(red)
                     .text_size(px(10.))
                     .line_height(px(13.))
@@ -552,7 +552,7 @@ impl Root {
                         .h(px(super::motion::new_messages::BAR_HEIGHT))
                         .pl(px(16.))
                         .pr(px(16.))
-                        .rounded_b(px(8.))
+                        .rounded_b(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--border-subtle"))
                         .bg(color("--brand-500"))
@@ -984,7 +984,7 @@ pub(super) fn pulsing_ellipsis(key: &'static str, tint: gpui::Rgba) -> gpui::Div
             .flex()
             .items_center()
             .justify_center()
-            .child(div().rounded(px(3.)).bg(tint).size(px(6.)).with_animation(
+            .child(div().rounded(px(crate::ui::theme_radius(3.))).bg(tint).size(px(6.)).with_animation(
                 gpui::SharedString::from(format!("{key}-dot-{index}")),
                 Animation::new(std::time::Duration::from_millis(1400)).repeat(),
                 move |element, delta| {

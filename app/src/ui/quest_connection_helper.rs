@@ -127,7 +127,8 @@ impl Root {
                         div()
                             .id("quest-conn-helper-modal")
                             .w(px(460.))
-                            .rounded(px(12.))
+            .max_w(gpui::relative(0.96))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))
@@ -176,7 +177,7 @@ impl Root {
                                             .id("quest-conn-helper-close")
                                             .flex_none()
                                             .size(px(32.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .cursor_pointer()
                                             .flex()
                                             .items_center()
@@ -241,7 +242,7 @@ impl Root {
                                     // Row 1: This PC
                                     .child(
                                         div()
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .border_1()
                                             .border_color(color("--border-subtle"))
                                             .bg(color("--background-base-lower"))
@@ -269,7 +270,7 @@ impl Root {
                                     // Row 2: Connected Consoles
                                     .child(
                                         div()
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .border_1()
                                             .border_color(if has_errors {
                                                 color("--status-danger")
@@ -391,7 +392,7 @@ impl Root {
                                             .cursor_pointer()
                                             .px(px(14.))
                                             .h(px(36.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .bg(color("--control-secondary-background-default"))
                                             .flex()
                                             .items_center()
@@ -410,7 +411,7 @@ impl Root {
                                             .cursor_pointer()
                                             .px(px(18.))
                                             .h(px(36.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .bg(color("--control-primary-background-default"))
                                             .flex()
                                             .items_center()

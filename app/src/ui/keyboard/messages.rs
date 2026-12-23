@@ -225,7 +225,7 @@ fn ring_overlay() -> impl IntoElement {
         .right(px(0.))
         .top(px(-4.))
         .bottom(px(-4.))
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .border(px(4.))
         .border_color(rgba(0x00b0f4ff))
 }

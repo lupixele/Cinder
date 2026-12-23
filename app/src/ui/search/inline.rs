@@ -325,7 +325,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .rounded(px(6.))
+                .rounded(px(crate::ui::theme_radius(6.)))
                 .text_size(px(14.))
                 .text_color(color("--text-strong"))
                 .cursor_pointer()

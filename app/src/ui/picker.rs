@@ -1741,11 +1741,11 @@ impl Root {
         let base = div()
             .size(px(size))
             .flex_none()
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .overflow_hidden();
         if let Some(picture) = picture {
             return base
-                .child(img(picture).size(px(size)).rounded(px(4.)))
+                .child(img(picture).size(px(size)).rounded(px(crate::ui::theme_radius(4.))))
                 .into_any_element();
         }
         let acronym: String = dc_state::Guild::acronym_of(name).chars().take(3).collect();
@@ -1780,7 +1780,7 @@ impl Root {
                         )))
                         .px(px(8.))
                         .h(px(22.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .bg(color("--control-secondary-background-default"))
                         .border_1()
                         .border_color(color("--control-secondary-border-default"))
@@ -1909,7 +1909,7 @@ impl Root {
                             .relative()
                             .size(px(CELL))
                             .p(px(4.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .cursor_pointer()
                             .when(selected, |this| {
                                 this.debug_selector(|| "picker-highlighted-cell".into())
@@ -2118,13 +2118,13 @@ impl Root {
                         .and_then(|id| self.images.get(&format!("custom:{id}")).cloned());
                     div()
                         .size(px(24.))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .overflow_hidden()
                         .flex()
                         .items_center()
                         .justify_center()
                         .children(
-                            picture.map(|picture| img(picture).size(px(24.)).rounded(px(4.))),
+                            picture.map(|picture| img(picture).size(px(24.)).rounded(px(crate::ui::theme_radius(4.)))),
                         )
                         .when(representative_emoji_id.is_none(), |this| {
                             this.child(
@@ -2161,7 +2161,7 @@ impl Root {
                             .id(SharedString::from(format!("picker-rail-pack-bg-{index}")))
                             .absolute()
                             .inset_0()
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .size(px(32.)),
                     )
                 })
@@ -2184,7 +2184,7 @@ impl Root {
                             .top(px(4.))
                             .w(px(4.))
                             .h(px(24.))
-                            .rounded_r(px(4.))
+                            .rounded_r(px(crate::ui::theme_radius(4.)))
                             .bg(color("--interactive-text-active")),
                     )
                 })
@@ -2229,7 +2229,7 @@ impl Root {
             .w(px(48.))
             .flex_none()
             .h_full()
-            .rounded_bl(px(7.))
+            .rounded_bl(px(crate::ui::theme_radius(7.)))
             .bg(bg)
             // `174554`: `.high-contrast-mode .wrapper_6AvvhR { border-inline-end: 1px solid var(--border-subtle) }`.
             .when(super::settings::client_theme::high_contrast_enabled(), |rail| {
@@ -2253,7 +2253,7 @@ impl Root {
                     .id("emoji-rail-jump-to-unicode")
                     .debug_selector(|| "picker-unicode-shortcut".into())
                     .size(px(32.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .cursor_pointer()
                     .hover(|style| style.bg(color("--interactive-background-hover")))
                     .flex()
@@ -2380,7 +2380,7 @@ impl Root {
         div()
             .h(px(48.))
             .flex_none()
-            .rounded_br(px(7.))
+            .rounded_br(px(crate::ui::theme_radius(7.)))
             .px(px(16.))
             .bg(super::settings::client_theme::solid(
                 "--background-base-lower",
@@ -2572,7 +2572,7 @@ impl Root {
             .id("picker-upload")
             .debug_selector(|| "picker-upload".into())
             .size(px(30.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .cursor_pointer()
             .flex()
             .items_center()
@@ -2757,7 +2757,7 @@ impl Root {
                 )
                 .h(px(30.))
                 .px(px(12.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .flex()
                 .items_center()
                 .cursor_pointer()
@@ -2826,7 +2826,7 @@ impl Root {
                     .flex_1()
                     .min_w(px(0.))
                     .h(px(40.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(if focused {
                         color("--input-border-active")
@@ -2872,7 +2872,7 @@ impl Root {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded(px(6.))
+                                .rounded(px(crate::ui::theme_radius(6.)))
                                 .hover(|style| style.bg(color("--interactive-background-hover")))
                                 .child(super::icon("close", 16., "--interactive-text-default"))
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -2986,7 +2986,7 @@ impl Root {
                                     .left(px(-1.))
                                     .top(px(-1.))
                                     .w(px(40.))
-                                    .rounded(px(4.))
+                                    .rounded(px(crate::ui::theme_radius(4.)))
                                     .border_1()
                                     .border_color(color("--border-subtle"))
                                     .bg(color("--background-surface-higher"))
@@ -3055,7 +3055,7 @@ impl Root {
                 .child(
                     div()
                         .h(px(40.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(if focused {
                             color("--input-border-active")
@@ -3161,7 +3161,7 @@ impl Root {
                     .w(px(width))
                     .h(px(height))
                     .pt(px(16.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .when(inventory_reply, |d| d.border_0())
                     // `148326`: `.high-contrast-mode .wrapper_-sZhZn:not(.emojiPickerHasTabWrapper_-sZhZn)`
@@ -3281,7 +3281,7 @@ impl Root {
                                     .id("picker-inline-nitro-upsell-sheet")
                                     .relative()
                                     .w_full()
-                                    .rounded_t(px(12.))
+                                    .rounded_t(px(crate::ui::theme_radius(12.)))
                                     .bg(color("--background-base-low"))
                                     .overflow_hidden()
                                     .flex()
@@ -3309,7 +3309,7 @@ impl Root {
                                                     .top(px(12.))
                                                     .right(px(12.))
                                                     .size(px(28.))
-                                                    .rounded(px(6.))
+                                                    .rounded(px(crate::ui::theme_radius(6.)))
                                                     .cursor_pointer()
                                                     .hover(|s| {
                                                         s.bg(color("--background-mod-subtle"))
@@ -3372,7 +3372,7 @@ impl Root {
                                                     .w_full()
                                                     .px(px(16.))
                                                     .py(px(12.))
-                                                    .rounded(px(10.))
+                                                    .rounded(px(crate::ui::theme_radius(10.)))
                                                     .bg(color("--background-mod-muted"))
                                                     .hover(|s| {
                                                         s.bg(color("--background-mod-subtle"))
@@ -3451,7 +3451,7 @@ impl Root {
                                                     .id("picker-inline-nitro-upsell-view-all")
                                                     .w_full()
                                                     .h(px(36.))
-                                                    .rounded(px(8.))
+                                                    .rounded(px(crate::ui::theme_radius(8.)))
                                                     .bg(color(
                                                         "--control-secondary-background-default",
                                                     ))
@@ -3480,7 +3480,7 @@ impl Root {
                                                     .id("picker-inline-nitro-upsell-cta")
                                                     .w_full()
                                                     .h(px(38.))
-                                                    .rounded(px(8.))
+                                                    .rounded(px(crate::ui::theme_radius(8.)))
                                                     .bg(gpui::rgba(0xeb459eff))
                                                     .cursor_pointer()
                                                     .flex()

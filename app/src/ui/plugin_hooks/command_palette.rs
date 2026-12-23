@@ -536,7 +536,7 @@ impl Root {
                     .id(SharedString::from(format!("cmdpal-row-{idx}")))
                     .px(px(10.))
                     .py(px(8.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .bg(color(if active {
                         "--interactive-background-selected"
                     } else {
@@ -584,7 +584,7 @@ impl Root {
                                 div()
                                     .px(px(6.))
                                     .py(px(2.))
-                                    .rounded(px(4.))
+                                    .rounded(px(crate::ui::theme_radius(4.)))
                                     .bg(color("--background-mod-strong"))
                                     .text_size(px(11.))
                                     .font_weight(FontWeight(600.))
@@ -618,7 +618,7 @@ impl Root {
                 div()
                     .h(px(38.))
                     .px(px(12.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--input-background-default"))
                     .border_1()
                     .border_color(color("--input-border-default"))

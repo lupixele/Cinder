@@ -91,7 +91,7 @@ impl Root {
             .id("appsub-cancel-close")
             .flex_shrink_0()
             .size(px(30.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .cursor_pointer()
             .hover(|s| s.bg(color("--background-mod-subtle")))
             .flex()
@@ -155,7 +155,7 @@ impl Root {
                                     .child(
                                         div()
                                             .size(px(40.))
-                                            .rounded(px(10.))
+                                            .rounded(px(crate::ui::theme_radius(10.)))
                                             .bg(rgba(0x00000033))
                                             .flex()
                                             .items_center()
@@ -202,7 +202,7 @@ impl Root {
                                 col.child(
                                     div()
                                         .p(px(10.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .bg(rgba(0xf23f421f))
                                         .border_1()
                                         .border_color(color("--text-feedback-critical"))
@@ -214,7 +214,7 @@ impl Root {
                             .child(
                                 div()
                                     .p(px(12.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--background-base-lower"))
                                     .border_1()
                                     .border_color(color("--border-subtle"))
@@ -255,7 +255,7 @@ impl Root {
                                     .id("appsub-cancel-confirm-btn")
                                     .h(px(38.))
                                     .px(px(18.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--control-critical-primary-background-default"))
                                     .hover(|s| {
                                         s.bg(color("--control-critical-primary-background-hover"))
@@ -329,7 +329,7 @@ impl Root {
                                 // Official `.answerChoicesContainer_11vtwc`: bg --background-mod-subtle, radius 8px, padding 12px.
                                 div()
                                     .p(px(12.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--background-mod-subtle"))
                                     .flex()
                                     .flex_col()
@@ -343,7 +343,7 @@ impl Root {
                                                 )))
                                                 .px(px(10.))
                                                 .py(px(8.))
-                                                .rounded(px(6.))
+                                                .rounded(px(crate::ui::theme_radius(6.)))
                                                 .bg(if active {
                                                     color("--background-surface-higher")
                                                 } else {
@@ -407,7 +407,7 @@ impl Root {
                                         .min_w(px(0.))
                                         .overflow_hidden()
                                         .p(px(10.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .border_1()
                                         .border_color(color("--input-border-default"))
                                         .bg(color("--input-background-default"))
@@ -425,7 +425,7 @@ impl Root {
                                         div()
                                             .flex_shrink_0()
                                             .size(px(18.))
-                                            .rounded(px(4.))
+                                            .rounded(px(crate::ui::theme_radius(4.)))
                                             .border_1()
                                             .border_color(if dont_show {
                                                 color("--control-primary-background-default")
@@ -473,7 +473,7 @@ impl Root {
                                     .id("appsub-survey-submit")
                                     .h(px(38.))
                                     .px(px(18.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--control-primary-background-default"))
                                     .when(can_submit, |b| {
                                         b.hover(|s| {
@@ -504,7 +504,7 @@ impl Root {
             .id("appsub-cancel-modal")
             .occlude()
             .w(px(460.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-surface-high"))

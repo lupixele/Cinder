@@ -413,7 +413,7 @@ impl Root {
                 div()
                     .id("settings-nested-back")
                     .size(px(32.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -439,7 +439,7 @@ impl Root {
             .settings_stop(
                 div()
                     .id("settings-breadcrumb-parent")
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .cursor_pointer()
                     .text_color(color("--text-subtle"))
                     .hover(|style| style.text_color(color("--text-default"))),
@@ -695,7 +695,7 @@ impl Root {
         div()
             .border_1()
             .border_color(color("--border-subtle"))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(solid("--background-surface-high"))
     }
 
@@ -822,7 +822,7 @@ impl Root {
                     )
                     .child(
                         div()
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .overflow_hidden()
                             .bg(color("--background-surface-higher"))
                             .flex()

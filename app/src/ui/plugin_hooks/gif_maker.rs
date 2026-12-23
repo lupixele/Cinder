@@ -541,7 +541,7 @@ impl Root {
             .id(SharedString::from(format!("gifmaker-mode-{}", mode.key())))
             .h(px(32.))
             .px(px(12.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .flex()
             .items_center()
             .cursor_pointer()
@@ -605,7 +605,7 @@ impl Root {
                 .min_h(px(40.))
                 .px(px(12.))
                 .py(px(10.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--input-border-default"))
                 .bg(color("--input-background-default"))
@@ -641,7 +641,7 @@ impl Root {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .overflow_hidden()
             .bg(color("--background-base-lowest"));
         if let Some(preview) = preview {

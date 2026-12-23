@@ -101,7 +101,7 @@ impl Root {
                         .id("stream-failed-close")
                         .h(px(if small { 32. } else { 40. }))
                         .px(px(if small { 12. } else { 16. }))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(mid("--control-secondary-border-default"))
                         .bg(mid("--control-secondary-background-default"))

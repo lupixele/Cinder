@@ -499,13 +499,13 @@ impl Root {
             .items_center()
             .justify_between()
             .gap(px(8.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .cursor_default()
             .opacity(opacity)
             .when(more, |this| {
                 // `controlsWithChildren_PkSv2u`.
                 this.bg(mid("--background-scrim"))
-                    .rounded(px(12.))
+                    .rounded(px(crate::ui::theme_radius(12.)))
                     .m(px(-4.))
                     .p(px(4.))
             })
@@ -554,7 +554,7 @@ impl Root {
             .flex_none()
             .w(px(width))
             .h(px(MINIMAP_HEIGHT))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .overflow_hidden()
             .map(|this| {
                 if self.stream_zoom.minimap_drag {
@@ -579,7 +579,7 @@ impl Root {
                     .top_0()
                     .left_0()
                     .size_full()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .object_fit(gpui::ObjectFit::Contain)
             }))
             .child(
@@ -589,7 +589,7 @@ impl Root {
                     .top(px(MINIMAP_HEIGHT * top))
                     .w(px(width * across))
                     .h(px(MINIMAP_HEIGHT * down))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_2()
                     .border_color(mid("--opacity-blurple-64"))
                     .bg(mid("--opacity-blurple-16")),
@@ -615,7 +615,7 @@ impl Root {
             .id(id)
             .size(px(32.))
             .flex_none()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(mid("--control-overlay-secondary-border-default"))
             .bg(mid("--control-overlay-secondary-background-default"))
@@ -730,7 +730,7 @@ impl Root {
                     .top(px((24. - bar) / 2.))
                     .w_full()
                     .h(px(bar))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .overflow_hidden()
                     .bg(mid("--slider-track-background"))
                     .child(

@@ -167,7 +167,7 @@ fn boxes(entry: &Entry, waiting: bool) -> impl IntoElement {
             div()
                 .w(px(44.))
                 .h(px(52.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color("--input-background-default"))
                 .border_1()
                 .border_color(color(if index == typed && idle {
@@ -741,7 +741,7 @@ impl Root {
                     .id("passcode-leave")
                     .h(px(34.))
                     .px(px(16.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .bg(color("--control-critical-primary-background-default"))
                     .hover(|style| {
                         style.bg(color("--control-critical-primary-background-hover"))

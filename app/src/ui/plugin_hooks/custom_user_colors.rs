@@ -176,7 +176,7 @@ impl Root {
                 div()
                     .id(SharedString::from(format!("custom-color-swatch-{hex}")))
                     .size(px(26.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .border_1()
                     .border_color(color("--border-strong"))
                     .bg(rgb(color_val))
@@ -206,7 +206,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(28.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(rgb(preview_rgb)),
@@ -224,7 +224,7 @@ impl Root {
                 div()
                     .px(px(10.))
                     .py(px(8.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(color("--input-background-default"))

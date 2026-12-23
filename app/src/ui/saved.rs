@@ -367,7 +367,7 @@ fn toast_pill_variant(
         // `padding: var(--space-12)` with the edge on the absolute `baselayer_O41c2-`, so the 1px border
         // comes out of the padding: 44 tall for one line (`toasts/forwarded`).
         .p(px(11.))
-        .rounded(px(12.))
+        .rounded(px(crate::ui::theme_radius(12.)))
         .border_1()
         .when(!success && !critical, |this| {
             this.border_color(color("--border-normal"))
@@ -394,7 +394,7 @@ fn toast_pill_variant(
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(12.))
+                    .rounded(px(crate::ui::theme_radius(12.)))
                     .bg(color(if critical {
                         "--toast-critical-background"
                     } else {
@@ -537,12 +537,12 @@ impl Root {
                 .id(id)
                 .h(px(34.))
                 .p(px(8.))
-                .rounded(px(2.))
+                .rounded(px(crate::ui::theme_radius(2.)))
                 .cursor_pointer()
                 .hover(|style| {
                     style
                         .bg(color("--interactive-background-hover"))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                 })
                 .text_size(px(14.))
                 .line_height(px(18.))
@@ -637,7 +637,7 @@ impl Root {
                                 .top(px(0.))
                                 // The toast blocks no pointer: a web view under it steps aside (`web_frames.rs`).
                                 .child(super::web_frames::layer_probe())
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(color("--background-surface-high"))
                                 .border_1()
                                 .border_color(color("--border-subtle"))

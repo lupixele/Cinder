@@ -318,7 +318,7 @@ impl Root {
             .h(px(40.))
             // `.button_9OQtot` at the medium size: 7px over 15px inside the 1px border.
             .px(px(15.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(if filled {
                 rgba(0xffffff14)
@@ -431,7 +431,7 @@ impl Root {
             .flex_1()
             .min_w(px(0.))
             .p(px(24.))
-            .rounded(px(16.))
+            .rounded(px(crate::ui::theme_radius(16.)))
             .bg(linear_gradient(
                 90.,
                 linear_color_stop(from, 0.),
@@ -470,7 +470,7 @@ impl Root {
         let (name, _, art_w, art_h) = PERK_ART[index];
         div()
             .w(px(340.))
-            .rounded(px(16.))
+            .rounded(px(crate::ui::theme_radius(16.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(solid("--background-surface-high"))
@@ -515,7 +515,7 @@ impl Root {
                                     .mt(px(8.))
                                     .h(px(28.))
                                     .px(px(12.))
-                                    .rounded(px(6.))
+                                    .rounded(px(crate::ui::theme_radius(6.)))
                                     .bg(color("--background-mod-subtle"))
                                     .opacity(0.65)
                                     .flex()
@@ -660,7 +660,7 @@ impl Root {
                                     .right_0()
                                     .bottom_0()
                                     .w(px(212.))
-                                    .rounded(px(12.))
+                                    .rounded(px(crate::ui::theme_radius(12.)))
                                     .border_2()
                                     .border_color(rgb(184, 69, 193))
                                     .bg(linear_gradient(
@@ -682,7 +682,7 @@ impl Root {
                                         div()
                                             .h(px(24.))
                                             .px(px(12.))
-                                            .rounded(px(12.))
+                                            .rounded(px(crate::ui::theme_radius(12.)))
                                             .bg(rgb(89, 31, 114))
                                             .flex()
                                             .items_center()
@@ -712,7 +712,7 @@ impl Root {
             .relative()
             .w_full()
             .h(px(330.))
-            .rounded(px(16.))
+            .rounded(px(crate::ui::theme_radius(16.)))
             .bg(linear_gradient(
                 180.,
                 linear_color_stop(rgb(52, 51, 190), 0.),
@@ -729,7 +729,7 @@ impl Root {
                     .left_0()
                     .right_0()
                     .h(px(70.))
-                    .rounded_b(px(16.))
+                    .rounded_b(px(crate::ui::theme_radius(16.)))
                     .bg(linear_gradient(
                         180.,
                         linear_color_stop(oklab(0.6, 0.1, -0.16, 0.), 0.),
@@ -801,7 +801,7 @@ impl Root {
                         div()
                             .id("settings-nitro-hero-wishlist")
                             .size(px(40.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(rgba(0x0000008f))
                             .hover(|s| s.bg(rgba(0x000000b3)))
                             .border_1()
@@ -959,7 +959,7 @@ impl Root {
                 .w_full()
                 .max_w(px(1000.))
                 .p(px(8.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .bg(solid("--background-base-lower"))
                 .flex()
                 .items_center()

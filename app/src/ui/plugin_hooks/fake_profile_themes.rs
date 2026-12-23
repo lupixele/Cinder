@@ -114,7 +114,7 @@ impl Root {
                 div()
                     .h(px(28.))
                     .w_full()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(linear_gradient(
                         90.,
                         linear_color_stop(rgba((p_hex << 8) | 0xff), 0.),
@@ -131,7 +131,7 @@ impl Root {
                             .w(px(110.))
                             .px(px(8.))
                             .py(px(4.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .bg(color("--input-background-default"))
                             .border_1()
                             .border_color(color("--input-border-default"))
@@ -142,7 +142,7 @@ impl Root {
                             .w(px(110.))
                             .px(px(8.))
                             .py(px(4.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .bg(color("--input-background-default"))
                             .border_1()
                             .border_color(color("--input-border-default"))

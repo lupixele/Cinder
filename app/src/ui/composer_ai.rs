@@ -338,7 +338,7 @@ impl Root {
                     .overflow_hidden()
                     .px(px(pad_x))
                     .py(px(pad_y))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--input-border-default"))
                     .bg(color("--input-background-default"))
@@ -423,7 +423,7 @@ impl Root {
                         div()
                             .id(gpui::SharedString::from(key))
                             .size(px(32.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color(if critical {
                                 "--control-critical-secondary-border-default"

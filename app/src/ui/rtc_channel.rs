@@ -377,7 +377,7 @@ impl Root {
                     .id("rtc-voice-users-toggle")
                     .flex_none()
                     .size(px(24.))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .cursor_pointer()
                     .flex()
                     .items_center()

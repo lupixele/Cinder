@@ -481,7 +481,7 @@ impl Root {
             self.mr_list(&ids, cx)
         };
         // `p.A` hands `tb` the width of the content area.
-        let page_width = f32::from(window.viewport_size().width) - self.combined_sidebar_width();
+        let page_width = self.page_width_for(f32::from(window.viewport_size().width));
         let stored = self.message_requests.width.or_else(|| {
             crate::storage::get("messageRequestSidebarWidth")
                 .and_then(|value| value.as_f64())
@@ -552,7 +552,7 @@ impl Root {
         let Some((start_x, start_width)) = self.message_requests.resize_from else {
             return;
         };
-        let page_width = f32::from(window.viewport_size().width) - self.combined_sidebar_width();
+        let page_width = self.page_width_for(f32::from(window.viewport_size().width));
         let wanted = start_width + start_x - f32::from(event.position.x);
         let (width, _) = panel_layout(page_width, Some(wanted));
         self.message_requests.width = Some(width);
@@ -581,7 +581,7 @@ impl Root {
                 .h(px(32.))
                 .px(px(12.))
                 .py(px(4.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .cursor_pointer()
                 .flex()
                 .items_center()
@@ -970,11 +970,11 @@ impl Root {
             })
             .when(selected && !hovered, |this| {
                 this.bg(color("--interactive-background-selected"))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
             })
             .when(hovered, |this| {
                 this.bg(color("--interactive-background-hover"))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
             })
             .on_hover(cx.listener(move |this, inside: &bool, _, cx| {
                 if *inside {
@@ -1102,10 +1102,10 @@ impl Root {
                             .size(px(16.))
                             .flex_none()
                             .when(index + 1 < count.min(3), |this| this.mr(px(-3.)))
-                            .rounded(px(5.))
+                            .rounded(px(crate::ui::theme_radius(5.)))
                             .overflow_hidden()
                             .bg(color("--background-base-lowest"))
-                            .children(image.map(|image| img(image).size(px(16.)).rounded(px(5.))))
+                            .children(image.map(|image| img(image).size(px(16.)).rounded(px(crate::ui::theme_radius(5.)))))
                     })),
             )
             .child(text(if count == 1 {
@@ -1126,7 +1126,7 @@ impl Root {
                 .and_then(|value| value.as_f64())
                 .map(|width| width as f32)
         });
-        panel_layout(viewport_width - self.combined_sidebar_width(), stored).0
+        panel_layout(self.page_width_for(viewport_width), stored).0
     }
 
     /// The opened request (`tf` / `B` of 793706): module 812771's frame (`container_FrbQJp`, drawn as the channel
@@ -1280,7 +1280,7 @@ impl Root {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded_tl(px(12.))
+            .rounded_tl(px(crate::ui::theme_radius(12.)))
             .border_t_1()
             .border_l_1()
             .border_r_1()

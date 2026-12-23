@@ -73,7 +73,7 @@ impl Root {
             .id(SharedString::from(format!("cw-cover-{msg_id}")))
             .absolute()
             .inset_0()
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .backdrop_blur(px(5.))
             .bg(rgba(0x00000080))
             .when(!settings.on_click, |this| {

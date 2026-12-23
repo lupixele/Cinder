@@ -396,7 +396,7 @@ impl Root {
                 .id("accept-invite-loading")
                 .w(px(440.))
                 .h(px(210.))
-                .rounded(px(12.))
+                .rounded(px(crate::ui::theme_radius(12.)))
                 .bg(color("--background-surface-high"))
                 .border_1()
                 .border_color(color("--border-subtle"))
@@ -423,7 +423,7 @@ impl Root {
             AcceptInvitePhase::Invalid { header, body } => div()
                 .id("accept-invite-invalid")
                 .w(px(420.))
-                .rounded(px(12.))
+                .rounded(px(crate::ui::theme_radius(12.)))
                 .bg(color("--background-surface-high"))
                 .border_1()
                 .border_color(color("--border-subtle"))
@@ -436,7 +436,7 @@ impl Root {
                 .child(
                     div()
                         .size(px(52.))
-                        .rounded(px(26.))
+                        .rounded(px(crate::ui::theme_radius(26.)))
                         .bg(rgba(0xda373c22))
                         .flex()
                         .items_center()
@@ -469,7 +469,7 @@ impl Root {
                         .mt(px(8.))
                         .w_full()
                         .h(px(40.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--control-primary-background-default"))
                         .cursor_pointer()
                         .flex()
@@ -538,7 +538,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(64.))
-                            .rounded(px(16.))
+                            .rounded(px(crate::ui::theme_radius(16.)))
                             .overflow_hidden()
                             .bg(rgb(0x5865f2))
                             .flex()
@@ -550,7 +550,7 @@ impl Root {
                             .child(match icon_img {
                                 Some(pic) => img(pic)
                                     .size_full()
-                                    .rounded(px(16.))
+                                    .rounded(px(crate::ui::theme_radius(16.)))
                                     .object_fit(gpui::ObjectFit::Cover)
                                     .into_any_element(),
                                 None => SharedString::from(
@@ -625,7 +625,7 @@ impl Root {
                                                 .child(
                                                     div()
                                                         .size(px(8.))
-                                                        .rounded(px(4.))
+                                                        .rounded(px(crate::ui::theme_radius(4.)))
                                                         .bg(rgb(0x23a55a)),
                                                 )
                                                 .child(
@@ -647,7 +647,7 @@ impl Root {
                                                 .child(
                                                     div()
                                                         .size(px(8.))
-                                                        .rounded(px(4.))
+                                                        .rounded(px(crate::ui::theme_radius(4.)))
                                                         .bg(color("--text-muted")),
                                                 )
                                                 .child(
@@ -675,7 +675,7 @@ impl Root {
                             col.child(
                                 div()
                                     .w_full()
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--background-base-lower"))
                                     .border_1()
                                     .border_color(color("--border-subtle"))
@@ -735,7 +735,7 @@ impl Root {
                                                             .id("accept-invite-nickname-box")
                                                             .h(px(32.))
                                                             .px(px(10.))
-                                                            .rounded(px(6.))
+                                                            .rounded(px(crate::ui::theme_radius(6.)))
                                                             .bg(color("--background-base-lowest"))
                                                             .border_1()
                                                             .border_color(color("--border-subtle"))
@@ -819,7 +819,7 @@ impl Root {
                             div()
                                 .w_full()
                                 .p(px(10.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(rgba(0x5865f224))
                                 .border_1()
                                 .border_color(rgb(0x5865f2))
@@ -842,7 +842,7 @@ impl Root {
                                         .flex_none()
                                         .h(px(30.))
                                         .px(px(12.))
-                                        .rounded(px(6.))
+                                        .rounded(px(crate::ui::theme_radius(6.)))
                                         .bg(color("--control-primary-background-default"))
                                         .cursor_pointer()
                                         .flex()
@@ -864,7 +864,7 @@ impl Root {
                             div()
                                 .w_full()
                                 .p(px(8.))
-                                .rounded(px(6.))
+                                .rounded(px(crate::ui::theme_radius(6.)))
                                 .bg(rgba(0xda373c22))
                                 .border_1()
                                 .border_color(color("--status-danger"))
@@ -912,7 +912,7 @@ impl Root {
                                             .id("accept-invite-spectate")
                                             .flex_1()
                                             .h(px(40.))
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .bg(color("--control-secondary-background-default"))
                                             .cursor_pointer()
                                             .flex()
@@ -932,7 +932,7 @@ impl Root {
                                             .id("accept-invite-play")
                                             .flex_1()
                                             .h(px(40.))
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .bg(color("--control-primary-background-default"))
                                             .cursor_pointer()
                                             .flex()
@@ -967,7 +967,7 @@ impl Root {
                                     .id("accept-invite-primary")
                                     .w_full()
                                     .h(px(40.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--control-primary-background-default"))
                                     .when(!at_limit && !is_busy, |s| s.cursor_pointer())
                                     .when(at_limit || is_busy, |s| s.opacity(0.5))
@@ -1028,7 +1028,7 @@ impl Root {
                 div()
                     .id("accept-invite-ready")
                     .w(px(if has_splash { 740. } else { 440. }))
-                    .rounded(px(12.))
+                    .rounded(px(crate::ui::theme_radius(12.)))
                     .bg(color("--background-surface-high"))
                     .border_1()
                     .border_color(color("--border-subtle"))
@@ -1040,13 +1040,13 @@ impl Root {
                         row.child(
                             div()
                                 .w(px(300.))
-                                .rounded_r(px(12.))
+                                .rounded_r(px(crate::ui::theme_radius(12.)))
                                 .bg(color("--background-base-lowest"))
                                 .overflow_hidden()
                                 .children(splash_img.map(|pic| {
                                     img(pic)
                                         .size_full()
-                                        .rounded_r(px(12.))
+                                        .rounded_r(px(crate::ui::theme_radius(12.)))
                                         .object_fit(gpui::ObjectFit::Cover)
                                 })),
                         )

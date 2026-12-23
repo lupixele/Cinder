@@ -232,7 +232,7 @@ impl Root {
                             div()
                                 .id("sensitive-fp-expired-modal")
                                 .w(px(440.))
-                                .rounded(px(12.))
+                                .rounded(px(crate::ui::theme_radius(12.)))
                                 .border_1()
                                 .border_color(color("--border-subtle"))
                                 .bg(color("--background-surface-high"))
@@ -278,7 +278,7 @@ impl Root {
                                                 .id("sensitive-fp-expired-ok")
                                                 .h(px(38.))
                                                 .px(px(18.))
-                                                .rounded(px(8.))
+                                                .rounded(px(crate::ui::theme_radius(8.)))
                                                 .bg(color("--control-primary-background-default"))
                                                 .cursor_pointer()
                                                 .flex()
@@ -336,7 +336,7 @@ impl Root {
                             div()
                                 .id("sensitive-fp-confirm-modal")
                                 .w(px(440.))
-                                .rounded(px(12.))
+                                .rounded(px(crate::ui::theme_radius(12.)))
                                 .border_1()
                                 .border_color(color("--border-subtle"))
                                 .bg(color("--background-surface-high"))
@@ -364,7 +364,7 @@ impl Root {
                                             div()
                                                 .id("sensitive-fp-close")
                                                 .size(px(30.))
-                                                .rounded(px(6.))
+                                                .rounded(px(crate::ui::theme_radius(6.)))
                                                 .cursor_pointer()
                                                 .flex()
                                                 .items_center()
@@ -393,7 +393,7 @@ impl Root {
                                                 .mx(px(24.))
                                                 .mb(px(16.))
                                                 .h(px(160.))
-                                                .rounded(px(8.))
+                                                .rounded(px(crate::ui::theme_radius(8.)))
                                                 .overflow_hidden()
                                                 .bg(color("--background-base-lower"))
                                                 .border_1()
@@ -405,7 +405,7 @@ impl Root {
                                                     Some(art) => img(art)
                                                         .max_w_full()
                                                         .max_h(px(160.))
-                                                        .rounded(px(7.))
+                                                        .rounded(px(crate::ui::theme_radius(7.)))
                                                         .into_any_element(),
                                                     None => icon("eye_slash", 32., "--text-muted")
                                                         .into_any_element(),
@@ -431,7 +431,7 @@ impl Root {
                                                 .when(loading, |b| b.opacity(0.5))
                                                 .px(px(16.))
                                                 .h(px(36.))
-                                                .rounded(px(6.))
+                                                .rounded(px(crate::ui::theme_radius(6.)))
                                                 .bg(color("--control-secondary-background-default"))
                                                 .hover(|s| {
                                                     s.bg(color(
@@ -458,7 +458,7 @@ impl Root {
                                                 .when(loading, |b| b.opacity(0.6))
                                                 .px(px(18.))
                                                 .h(px(36.))
-                                                .rounded(px(6.))
+                                                .rounded(px(crate::ui::theme_radius(6.)))
                                                 .bg(color("--control-primary-background-default"))
                                                 .hover(|s| {
                                                     s.bg(color(
@@ -541,7 +541,7 @@ impl Root {
                         div()
                             .id("sensitive-media-modal")
                             .w(px(440.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))
@@ -579,7 +579,7 @@ impl Root {
                                             .id("sensitive-media-modal-close")
                                             .flex_none()
                                             .size(px(30.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .cursor_pointer()
                                             .flex()
                                             .items_center()
@@ -620,7 +620,7 @@ impl Root {
                                                 .cursor_pointer()
                                                 .px(px(14.))
                                                 .h(px(36.))
-                                                .rounded(px(6.))
+                                                .rounded(px(crate::ui::theme_radius(6.)))
                                                 .bg(color("--control-secondary-background-default"))
                                                 .hover(|s| {
                                                     s.bg(color(
@@ -650,7 +650,7 @@ impl Root {
                                             .cursor_pointer()
                                             .px(px(16.))
                                             .h(px(36.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .bg(color("--control-primary-background-default"))
                                             .hover(|s| {
                                                 s.bg(color("--control-primary-background-hover"))

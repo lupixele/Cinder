@@ -153,7 +153,7 @@ impl Root {
         let card = div()
             .id("app-test-mode-modal")
             .w(px(460.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(color("--background-surface-high"))
             .border_1()
             .border_color(color("--border-subtle"))
@@ -217,7 +217,7 @@ impl Root {
                         col.child(
                             div()
                                 .p(px(10.))
-                                .rounded(px(6.))
+                                .rounded(px(crate::ui::theme_radius(6.)))
                                 .bg(rgba(0xda373c22))
                                 .border_1()
                                 .border_color(color("--status-danger"))
@@ -264,7 +264,7 @@ impl Root {
                                 div()
                                     .h(px(40.))
                                     .px(px(12.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(color("--background-base-lowest"))
                                     .border_1()
                                     .border_color(if !valid_id {
@@ -318,7 +318,7 @@ impl Root {
                                             .relative()
                                             .h(px(40.))
                                             .px(px(12.))
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .bg(color("--background-base-lowest"))
                                             .border_1()
                                             .border_color(color("--border-subtle"))
@@ -375,7 +375,7 @@ impl Root {
                                                 }
                                             },
                                         ))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .bg(color("--background-base-lower"))
                                         .border_1()
                                         .border_color(color("--border-subtle"))
@@ -389,7 +389,7 @@ impl Root {
                                                 .flex_none()
                                                 .px(px(10.))
                                                 .py(px(8.))
-                                                .rounded(px(6.))
+                                                .rounded(px(crate::ui::theme_radius(6.)))
                                                 .cursor_pointer()
                                                 .hover(|s| {
                                                     s.bg(color("--interactive-background-hover"))
@@ -413,7 +413,7 @@ impl Root {
                                                 .flex_none()
                                                 .px(px(10.))
                                                 .py(px(8.))
-                                                .rounded(px(6.))
+                                                .rounded(px(crate::ui::theme_radius(6.)))
                                                 .cursor_pointer()
                                                 .hover(|s| {
                                                     s.bg(color("--interactive-background-hover"))
@@ -463,7 +463,7 @@ impl Root {
                                     div()
                                         .h(px(40.))
                                         .px(px(12.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .bg(color("--background-base-lowest"))
                                         .border_1()
                                         .border_color(color("--border-subtle"))
@@ -491,7 +491,7 @@ impl Root {
                             .id("app-test-mode-submit")
                             .h(px(38.))
                             .px(px(20.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(if is_authorized_match {
                                 color("--control-critical-primary-background-default")
                             } else {

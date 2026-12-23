@@ -330,7 +330,7 @@ impl Root {
                 .mt(px(8.))
                 .h(px(28.))
                 .px(px(8.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color("--background-surface-highest"))
                 .flex()
                 .items_center()

@@ -333,7 +333,7 @@ impl Root {
                         .id(SharedString::from(format!("instant-screen-opt-{idx}")))
                         .px(px(10.))
                         .py(px(8.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .border_1()
                         .border_color(color(if selected {
                             "--control-primary-background-default"
@@ -377,7 +377,7 @@ impl Root {
                             .id(SharedString::from(format!("instant-cam-opt-{idx}")))
                             .px(px(10.))
                             .py(px(8.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .border_1()
                             .border_color(color(if selected {
                                 "--control-primary-background-default"
@@ -447,7 +447,7 @@ impl Root {
                             .id("instant-screenshare-refresh")
                             .px(px(12.))
                             .h(px(30.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .flex()
                             .items_center()
                             .cursor_pointer()

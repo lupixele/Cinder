@@ -66,7 +66,7 @@ impl Root {
                     .cursor_pointer()
                     // A placeholder square while the platform icon loads.
                     .when(loading, |this| {
-                        this.rounded(px(4.)).bg(color("--background-mod-subtle"))
+                        this.rounded(px(crate::ui::theme_radius(4.))).bg(color("--background-mod-subtle"))
                     })
                     .children(picture.map(|picture| img(picture).size(px(size))))
                     .on_click(move |_, _, cx| match (&url, kind.as_str()) {

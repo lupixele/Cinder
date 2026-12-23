@@ -139,7 +139,7 @@ impl Root {
                         div()
                             .flex_1()
                             .h(px(34.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .border_1()
                             .border_color(color("--input-border-default"))
                             .bg(color("--input-background-default"))
@@ -185,7 +185,7 @@ impl Root {
                         div()
                             .w(px(150.))
                             .h(px(34.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .border_1()
                             .border_color(color("--input-border-default"))
                             .bg(color("--input-background-default"))
@@ -198,7 +198,7 @@ impl Root {
                         div()
                             .flex_1()
                             .h(px(34.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .border_1()
                             .border_color(color("--input-border-default"))
                             .bg(color("--input-background-default"))
@@ -242,7 +242,7 @@ impl Root {
                 div()
                     .px(px(10.))
                     .py(px(6.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .bg(color("--background-base-low"))
                     .flex()
                     .items_center()
@@ -344,7 +344,7 @@ impl Root {
                 div()
                     .id(SharedString::from(format!("ms-rail-{i}")))
                     .size(px(34.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .cursor_pointer()
                     .bg(if active {
                         color("--background-mod-normal")
@@ -359,7 +359,7 @@ impl Root {
                         SELECTED_PACK_ID.with(|cell| *cell.borrow_mut() = Some(pid.clone()));
                         cx.notify();
                     }))
-                    .children(logo.map(|pic| img(pic).size(px(26.)).rounded(px(4.))))
+                    .children(logo.map(|pic| img(pic).size(px(26.)).rounded(px(crate::ui::theme_radius(4.)))))
                     .when(
                         self.images.get(&format!("ms-logo:{}", pack.id)).is_none(),
                         |d| {
@@ -390,7 +390,7 @@ impl Root {
                         div()
                             .id(SharedString::from(format!("ms-cell-{idx}")))
                             .size(px(94.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .cursor_pointer()
                             .hover(|s| s.bg(color("--background-mod-subtle")))
                             .flex()
@@ -426,7 +426,7 @@ impl Root {
                     div()
                         .w_full()
                         .h(px(40.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(if focused {
                             color("--input-border-active")

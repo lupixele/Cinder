@@ -50,7 +50,7 @@ impl Root {
                         .mt(px(24.))
                         .h(px(40.))
                         .px(px(16.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--control-primary-border-default"))
                         .bg(color("--control-primary-background-default"))

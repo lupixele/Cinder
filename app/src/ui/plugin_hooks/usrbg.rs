@@ -696,7 +696,7 @@ impl Root {
             .min_h(px(38.))
             .px(px(15.))
             .py(px(7.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .flex()
             .items_center()
             .justify_center()
