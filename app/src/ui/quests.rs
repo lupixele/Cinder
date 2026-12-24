@@ -2797,6 +2797,18 @@ impl Root {
             }))
             .pr(px(GUTTER))
             .child(body);
+        if let Some(layout) = super::theme_layout() {
+            let header = self.quests_header(cx);
+            let body = div()
+                .relative()
+                .flex_1()
+                .min_h(px(0.))
+                .w_full()
+                .child(scroller)
+                .child(gutter_scrollbar(scroll))
+                .into_any_element();
+            return self.theme_page_panels(layout, header, body, cx);
+        }
         div()
             .flex_1()
             .min_w(px(0.))
@@ -2848,7 +2860,7 @@ impl Root {
                             .absolute()
                             .left_0()
                             .right_0()
-                            .bottom(px(-1.))
+                            .bottom(px(if super::theme_layout().is_some() { 0. } else { -1. }))
                             .h(px(2.))
                             .bg(color("--text-strong")),
                     )
@@ -2863,8 +2875,9 @@ impl Root {
             .h(px(HEADER))
             .pl(px(16.))
             .pr(px(12.))
-            .border_b_1()
-            .border_color(color("--background-mod-subtle"))
+            .when(super::theme_layout().is_none(), |h| {
+                h.border_b_1().border_color(color("--background-mod-subtle"))
+            })
             .bg(color("--background-base-lower"))
             .flex()
             .items_center()

@@ -355,20 +355,21 @@ impl Root {
                             "--background-mod-subtle"
                         }))
                         .when(!selected, |this| {
-                            this.group_hover(group, |style| style.bg(color("--background-brand")))
+                            this.group_hover(group.clone(), |style| {
+                                style.bg(color("--background-brand"))
+                            })
                         })
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(icon(
-                            "discover",
-                            20.,
-                            if selected {
-                                "--white"
-                            } else {
-                                "--text-default"
-                            },
-                        )),
+                        .child(if selected {
+                            icon("discover", 20., "--white").into_any_element()
+                        } else {
+                            icon("discover", 20., "--text-default")
+                                .id("discover-rail-icon")
+                                .group_hover(group, |style| style.text_color(color("--white")))
+                                .into_any_element()
+                        }),
                     cx,
                 )
                 .cursor_pointer()

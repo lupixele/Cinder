@@ -9548,7 +9548,7 @@ impl Root {
             style: Default::default(),
         };
         let piece = self.piece(&span, color.into(), size, 500., size);
-        inline(vec![piece], px(line)).selectable(
+        inline(vec![piece], px(line)).nowrap().selectable(
             (
                 id,
                 if self.compact_messages() {
@@ -11390,8 +11390,10 @@ impl Root {
             theme_radii().rail_icon_or(12.)
         };
         let tool = |name: &str, size: f32| {
+            let group = SharedString::from(format!("rail-tool-{name}"));
             div()
-                .id(SharedString::from(format!("rail-tool-{name}")))
+                .id(group.clone())
+                .group(group.clone())
                 .flex_none()
                 .size(px(40.))
                 .rounded(px(rail_icon_radius))
@@ -11402,7 +11404,11 @@ impl Root {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icon(name, size, "--text-default"))
+                .child(
+                    icon(name, size, "--text-default")
+                        .id(SharedString::from(format!("rail-tool-{name}-icon")))
+                        .group_hover(group, |style| style.text_color(color("--white"))),
+                )
         };
         let bar = horizontal_rail();
         let scroller = div()
@@ -23724,6 +23730,7 @@ impl Render for Root {
                         } else if self.guild.is_none() && self.channel.is_none() && self.nitro_open {
                             self.nitro_page(window, cx)
                         } else if self.quests_active() {
+                            chat_page = layout.is_some();
                             self.quests_page(window, cx)
                         } else if self.shop_active() {
                             chat_page = layout.is_some();

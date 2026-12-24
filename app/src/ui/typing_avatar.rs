@@ -326,7 +326,7 @@ fn status_corner_inner(
                     .top(px(hole.y))
                     .w(px(hole.w))
                     .h(px(hole.h))
-                    .rounded(px(hole.radius))
+                    .rounded(px(crate::ui::theme_radius(hole.radius)))
                     .bg(color(ring)),
             )
         })
@@ -337,7 +337,7 @@ fn status_corner_inner(
                 .top(px(shape.y))
                 .w(px(shape.w))
                 .h(px(shape.h))
-                .rounded(px(shape.radius))
+                .rounded(px(crate::ui::theme_radius(shape.radius)))
                 .bg(color(status_tint(status))),
         )
         .when(show_dots, |corner| {
