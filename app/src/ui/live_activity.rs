@@ -1946,7 +1946,7 @@ impl Root {
                     })
                     .overflow_hidden()
                     .p(px(if large { 12. } else { 8. }))
-                    .rounded(px(if large { 12. } else { 8. }))
+                    .rounded(px(crate::ui::theme_radius(if large { 12. } else { 8. })))
                     .when_some(card_border, |card, edge| {
                         card.border_1().border_color(edge)
                     })

@@ -18135,12 +18135,19 @@ impl Root {
                         number,
                         spans,
                     } => {
-                        let indent = 16. * (f32::from(depth) + 1.);
+                        let indent = if number.is_some() {
+                            28. + 16. * f32::from(depth)
+                        } else {
+                            16. * (f32::from(depth) + 1.)
+                        };
                         let marker = match number {
                             Some(number) => div()
                                 .absolute()
-                                .left(px(-18.))
+                                .left(px(-28.))
                                 .top(px(0.))
+                                .w(px(22.))
+                                .flex()
+                                .justify_end()
                                 .line_height(px(22.))
                                 .text_color(marker_color)
                                 .child(format!("{number}."))
@@ -19093,6 +19100,8 @@ impl Root {
                                             // sets it; without one the stock colour stays.
                                             div()
                                                 .parity("message-timestamp")
+                                                .flex_none()
+                                                .whitespace_nowrap()
                                                 .text_size(px(12.))
                                                 .line_height(px(22.))
                                                 .font_weight(FontWeight(500.))
@@ -19118,6 +19127,8 @@ impl Root {
                                                 ),
                                             cx,
                                         )
+                                        .flex_none()
+                                        .whitespace_nowrap()
                                         .ml(px(8.)),
                                     )
                                     // Not in the pinned client: UserMessagesPronouns

@@ -336,11 +336,19 @@ fn list_item(line: &str) -> Option<(usize, Option<u32>, &str)> {
     (body.len() != after.len() && !body.is_empty()).then_some((indent, number, body))
 }
 
-/// `^```(?:([a-z0-9_+\-.#]+?)\n)?\n*([^\n][^]*?)\n*```` (case-insensitive).
+/// `^ *```(?:([a-z0-9_+\-.#]+?)\n)?\n*([^\n][^]*?)\n* *```` (case-insensitive).
+/// Supports leading spaces on the fence lines (such as fenced blocks nested inside list items)
+/// and dedents body lines by up to the opening fence's indentation.
 fn code_block(source: &str) -> Option<(Option<String>, String, usize)> {
-    let after = source.strip_prefix("```")?;
+    let indent = source.bytes().take_while(|&b| b == b' ').count();
+    let after = source[indent..].strip_prefix("```")?;
     let end = after.find("```")?;
-    let body = &after[..end];
+    let raw_body = &after[..end];
+    let body = if indent > 0 {
+        raw_body.trim_end_matches(' ')
+    } else {
+        raw_body
+    };
     let (language, text) = match body.split_once('\n') {
         Some((first, rest))
             if !first.is_empty()
@@ -353,11 +361,26 @@ fn code_block(source: &str) -> Option<(Option<String>, String, usize)> {
         _ => (None, body),
     };
     let text = text.trim_start_matches('\n').trim_end_matches('\n');
-    if text.is_empty() {
+    let text = if indent > 0 && text.contains('\n') || (indent > 0 && text.starts_with(' ')) {
+        text.split('\n')
+            .map(|line| {
+                let strip = line
+                    .bytes()
+                    .take(indent)
+                    .take_while(|&b| b == b' ')
+                    .count();
+                &line[strip..]
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        text.to_owned()
+    };
+    if text.trim().is_empty() {
         return None;
     }
-    let consumed = 3 + end + 3;
-    Some((language, text.to_owned(), consumed))
+    let consumed = indent + 3 + end + 3;
+    Some((language, text, consumed))
 }
 
 pub fn parse(source: &str) -> Vec<Block> {
@@ -1907,6 +1930,41 @@ mod tests {
     fn nested_items_carry_their_depth() {
         let blocks = parse("- a\n  - b");
         assert!(matches!(&blocks[1], Block::ListItem { depth: 1, .. }));
+    }
+
+    #[test]
+    fn indented_code_block_inside_ordered_list_parses_and_dedents() {
+        let src = "1. Create a restore point.\n2. Open **Terminal (Admin)**.\n3. Run:\n   ```\n   revitool winpackage --install ai-removal --force\n   ```\n4. Restart your PC.";
+        let blocks = parse(src);
+        assert_eq!(blocks.len(), 5);
+        assert!(matches!(
+            &blocks[0],
+            Block::ListItem {
+                number: Some(1),
+                ..
+            }
+        ));
+        assert!(matches!(
+            &blocks[2],
+            Block::ListItem {
+                number: Some(3),
+                ..
+            }
+        ));
+        assert_eq!(
+            blocks[3],
+            Block::Code {
+                language: None,
+                text: "revitool winpackage --install ai-removal --force".into(),
+            }
+        );
+        assert!(matches!(
+            &blocks[4],
+            Block::ListItem {
+                number: Some(4),
+                ..
+            }
+        ));
     }
 
     #[test]

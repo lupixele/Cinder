@@ -1287,7 +1287,7 @@ impl Root {
             selected,
             Placement::MemberList,
             text_width,
-            Corners::all(px(8.)),
+            Corners::all(px(crate::ui::theme_radius(8.))),
             probe,
         )
     }
@@ -1307,7 +1307,7 @@ impl Root {
             selected,
             Placement::Channel,
             text_width,
-            Corners::all(px(8.)),
+            Corners::all(px(crate::ui::theme_radius(8.))),
             probe,
         )
     }
@@ -1328,10 +1328,18 @@ impl Root {
             Placement::Account { light },
             Rc::new(Cell::new(0.)),
             Corners {
-                top_left: px(if top_rounded { 7. } else { 0. }),
-                top_right: px(if top_rounded { 7. } else { 0. }),
-                bottom_right: px(7.),
-                bottom_left: px(7.),
+                top_left: px(if top_rounded {
+                    crate::ui::theme_radius(7.)
+                } else {
+                    0.
+                }),
+                top_right: px(if top_rounded {
+                    crate::ui::theme_radius(7.)
+                } else {
+                    0.
+                }),
+                bottom_right: px(crate::ui::theme_radius(7.)),
+                bottom_left: px(crate::ui::theme_radius(7.)),
             },
             probe,
         )

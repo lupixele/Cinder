@@ -455,6 +455,7 @@ impl Root {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
+                    .active(|s| s.top(px(1.)))
                     .on_click(cx.listener(|this, _, _, cx| {
                         // Module 396655 `nO`: when unacknowledged Nitro offers are the entire Home badge, open Nitro.
                         let offers = this.unacknowledged_nitro_offer_count();

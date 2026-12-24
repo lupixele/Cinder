@@ -536,6 +536,17 @@ fn compose_with_hover(
             };
             over(&mut output, pixel, deco_cutout);
         }
+        // Paint the 12x12 System24 outer border around the 8x8 square status badge.
+        if let Some(border) = spec.square_status_border
+            && !matches!(spec.status, Status::Hidden | Status::Typing)
+        {
+            let left = geometry.base - 8.;
+            over(
+                &mut output,
+                Rgba(border),
+                rounded_rect(ax, ay, [left, left, 12., 12.], 0., feather),
+            );
+        }
         // Keep the 8px fill inside the 12px cutout's 2px border, centered at base - 2.
         let origin = geometry.base - 6.;
         let origin_y = origin;
@@ -562,7 +573,7 @@ fn compose_with_hover(
 
 /// Applies the official `573435.js` status cutout mask to one decoded animated decoration frame.
 fn mask_decoration_frame(mut frame: RgbaImage, spec: Spec) -> RgbaImage {
-    if spec.status == Status::Hidden || spec.square_status_border.is_some() {
+    if spec.status == Status::Hidden {
         return frame;
     }
     let (w, h) = frame.dimensions();
@@ -3019,7 +3030,9 @@ mod tests {
         let composed = compose_with_hover(&avatar, None, spec, false);
         // Top-left corner of the 32x32 avatar is fully opaque (square, not masked to a circle).
         assert_eq!(composed.get_pixel(pad, pad).0, [40, 80, 160, 255]);
-        // Bottom-right corner carries the square status color inside its dark border.
+        // Bottom-right corner carries the square status color inside its 2px dark border.
+        let border_px = composed.get_pixel(pad + 25, pad + 25).0;
+        assert_eq!(border_px, border);
         let status_px = composed.get_pixel(pad + 30, pad + 30).0;
         assert_eq!(status_px, tint);
 
@@ -3032,6 +3045,7 @@ mod tests {
             .with_theme(true, Some(border));
         let mcomposed = compose_with_hover(&modal_avatar, None, mspec, false);
         assert_eq!(mcomposed.get_pixel(mpad, mpad).0, [40, 80, 160, 255]);
+        assert_eq!(mcomposed.get_pixel(mpad + 113, mpad + 113).0, border);
         assert_eq!(mcomposed.get_pixel(mpad + 118, mpad + 118).0, tint);
         // Inside the avatar, well away from the 12x12 outer corner badge, stays avatar blue.
         assert_eq!(

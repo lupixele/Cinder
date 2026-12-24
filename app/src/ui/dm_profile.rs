@@ -2497,7 +2497,7 @@ impl Root {
             .top_0()
             .left_0()
             .size_full()
-            .child(ring)
+            .when(super::theme_layout().is_none(), |el| el.child(ring))
             .child(avatar)
     }
 
@@ -3037,12 +3037,13 @@ impl Root {
                 this.profile_effect_hover("dm-profile", *inside, cx);
             }))
             .relative()
-            .w(px(304.))
+            .when(unrounded && !framed, |card| card.w_full())
+            .when(!(unrounded && !framed), |card| card.w(px(304.)))
             .flex_1()
             .min_h(px(0.))
             .flex()
             .flex_col()
-            .p(px(2.))
+            .when(!(unrounded && !framed), |card| card.p(px(2.)))
             .rounded(px(if unrounded { 0. } else { 8. }))
             // `box-shadow: var(--shadow-border)`: a 1px ring outside the card, `unset` on a framed one.
             .when(!framed && !unrounded, |card| {
@@ -3073,7 +3074,8 @@ impl Root {
         // layers paint before the card and the front ones after, and none is clipped.
         let framed_card = div()
             .relative()
-            .w(px(304.))
+            .when(unrounded && !framed, |el| el.w_full())
+            .when(!(unrounded && !framed), |el| el.w(px(304.)))
             .mt(px(margins.top))
             .mb(px(margins.bottom))
             .mx(px(margins.side))
@@ -3341,7 +3343,17 @@ pub(super) fn round_button_themed(name: &'static str, themed: bool, light: bool)
         .flex()
         .items_center()
         .justify_center()
-        .child(icon(name, 16., "--white"))
+        .child(
+            icon(
+                name,
+                16.,
+                if super::theme_layout().is_some() {
+                    "--text-1"
+                } else {
+                    "--white"
+                },
+            ),
+        )
 }
 
 /// Capture only: a realistic Nitro profile for the DM's other person, shaped like the profile answer module 851767
