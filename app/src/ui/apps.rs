@@ -504,7 +504,7 @@ impl Root {
         Some(
             img(picture)
                 .size(px(20.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .flex_none()
                 .into_any_element(),
         )
@@ -585,21 +585,21 @@ impl Root {
             .child(
                 div()
                     .size(px(8.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--text-muted"))
                     .opacity(0.4),
             )
             .child(
                 div()
                     .size(px(8.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--text-muted"))
                     .opacity(0.7),
             )
             .child(
                 div()
                     .size(px(8.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--text-muted"))
                     .opacity(1.0),
             )

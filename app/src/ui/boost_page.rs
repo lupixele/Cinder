@@ -2714,7 +2714,7 @@ impl Root {
                             .child(
                                 div()
                                     .size(px(40.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(rgb(0x5865f2))
                                     .flex()
                                     .items_center()
@@ -2834,7 +2834,7 @@ impl Root {
                                     .child(
                                         div()
                                             .size(px(24.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(rgb(0x5865f2))
                                             .flex()
                                             .items_center()
@@ -2948,7 +2948,7 @@ impl Root {
                             .child(
                                 div()
                                     .size(px(40.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(linear_gradient(
                                         135.,
                                         linear_color_stop(rgb(c1), 0.),
@@ -2980,7 +2980,7 @@ impl Root {
                                                     .text_color(rgb(c1))
                                                     .child(dc_intl::tr("Cherry")),
                                             )
-                                            .child(div().h(px(10.)).w(px(36.)).rounded_full().bg(
+                                            .child(div().h(px(10.)).w(px(36.)).rounded(px(crate::ui::theme_radius(9999.))).bg(
                                                 linear_gradient(
                                                     90.,
                                                     linear_color_stop(rgb(c1), 0.),
@@ -3000,7 +3000,7 @@ impl Root {
                             div()
                                 .id(SharedString::from(format!("powerup-grad-{i}")))
                                 .size(px(32.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(linear_gradient(
                                     135.,
                                     linear_color_stop(rgb(a), 0.),
@@ -3673,7 +3673,7 @@ impl Root {
                             .child(
                                 div()
                                     .size(px(40.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(if is_active {
                                         super::hsla("--guild-boosting-pink-refresh")
                                     } else {
@@ -4676,7 +4676,7 @@ impl Root {
                                                     div()
                                                         .id("hbw-play-toggle")
                                                         .size(px(64.))
-                                                        .rounded_full()
+                                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                                         .bg(rgba(0x00000099))
                                                         .hover(|s| s.bg(rgba(0x000000cc)))
                                                         .cursor_pointer()

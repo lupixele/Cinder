@@ -994,9 +994,9 @@ impl Root {
             message,
             div()
                 .size(px(40.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .overflow_hidden()
-                .children(avatar.map(|image| img(image).size(px(40.)).rounded_full())),
+                .children(avatar.map(|image| img(image).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.))))),
             cx,
         );
         let author_trigger = self.message_author_trigger(

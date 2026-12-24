@@ -513,7 +513,7 @@ fn card_status_dot(status: &str) -> impl IntoElement {
         .right(px(-2.))
         .bottom(px(-2.))
         .size(px(16.))
-        .rounded_full()
+        .rounded(px(crate::ui::theme_radius(9999.)))
         .bg(cut)
         .flex()
         .items_center()
@@ -522,7 +522,7 @@ fn card_status_dot(status: &str) -> impl IntoElement {
             div()
                 .relative()
                 .size(px(12.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color(tint))
                 .flex()
                 .items_center()
@@ -531,7 +531,7 @@ fn card_status_dot(status: &str) -> impl IntoElement {
                     dot.child(div().w(px(7.2)).h(px(2.4)).rounded(px(crate::ui::theme_radius(1.2))).bg(cut))
                 })
                 .when(matches!(status, "offline" | "invisible"), |dot| {
-                    dot.child(div().size(px(6.)).rounded_full().bg(cut))
+                    dot.child(div().size(px(6.)).rounded(px(crate::ui::theme_radius(9999.))).bg(cut))
                 })
                 .when(status == "idle", |dot| {
                     dot.child(
@@ -540,7 +540,7 @@ fn card_status_dot(status: &str) -> impl IntoElement {
                             .left(px(-1.5))
                             .top(px(-1.5))
                             .size(px(9.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(cut),
                     )
                 }),
@@ -1228,8 +1228,8 @@ impl Root {
                             div()
                                 .size(px(16.))
                                 .flex_none()
-                                .rounded_full()
-                                .children(picture.map(|image| img(image).size(px(16.)).rounded_full())),
+                                .rounded(px(crate::ui::theme_radius(9999.)))
+                                .children(picture.map(|image| img(image).size(px(16.)).rounded(px(crate::ui::theme_radius(9999.))))),
                         )
                         .child(small(name).text_color(tint))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1758,7 +1758,7 @@ impl Root {
                                 .p(px(4.))
                                 .rounded(px(crate::ui::theme_radius(4.)))
                                 .bg(back)
-                                .child(div().size(px(12.)).rounded_full().bg(tint))
+                                .child(div().size(px(12.)).rounded(px(crate::ui::theme_radius(9999.))).bg(tint))
                                 .child(text(12., 16., 500., "--text-default", name).mr(px(4.)))
                                 // `editable_6JOTb4`: the pointer for every role but `@everyone`; the click opens
                                 // the settings on any of them.
@@ -1795,7 +1795,7 @@ impl Root {
                                     "--text-brand",
                                     dc_intl::t("k7Kqj7").to_owned(),
                                 ));
-                            line.child(div().size(px(4.)).rounded_full().bg(color("--icon-muted")))
+                            line.child(div().size(px(4.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color("--icon-muted")))
                                 .child(self.with_tip(
                                     format!("mod-view-elevated-{flag}"),
                                     super::tooltip::Tip::text(
@@ -1807,7 +1807,7 @@ impl Root {
                                 ))
                         })
                         .when(moderator, |line| {
-                            line.child(div().size(px(4.)).rounded_full().bg(color("--icon-muted")))
+                            line.child(div().size(px(4.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color("--icon-muted")))
                                 .child(text(
                                     12.,
                                     16.,
@@ -2028,11 +2028,11 @@ impl Root {
         let glyph =
             |name: &'static str| icon(name, 16., "--interactive-icon-default").into_any_element();
         let guild_glyph = match self.images.get(&format!("guild:{guild_id}")).cloned() {
-            Some(picture) => img(picture).size(px(16.)).rounded_full().into_any_element(),
+            Some(picture) => img(picture).size(px(16.)).rounded(px(crate::ui::theme_radius(9999.))).into_any_element(),
             None => div()
                 .size(px(16.))
                 .flex_none()
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(tone(ITEM))
                 .flex()
                 .items_center()
@@ -2066,7 +2066,7 @@ impl Root {
                             .relative()
                             .size(px(48.))
                             .flex_none()
-                            .children(avatar.map(|image| img(image).size(px(48.)).rounded_full()))
+                            .children(avatar.map(|image| img(image).size(px(48.)).rounded(px(crate::ui::theme_radius(9999.)))))
                             .child(card_status_dot(&presence)),
                     )
                     .child(
@@ -2431,7 +2431,7 @@ impl Root {
                         (info.color << 8) | if index == 0 { 0x99 } else { 0x33 },
                     ))
                     .bg(gpui::rgba((info.color << 8) | 0x27))
-                    .child(div().size(px(12.)).rounded_full().bg(tint))
+                    .child(div().size(px(12.)).rounded(px(crate::ui::theme_radius(9999.))).bg(tint))
                     .child(
                         div()
                             .text_size(px(12.))

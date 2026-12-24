@@ -2378,7 +2378,7 @@ impl Root {
                     .top(px(12. - grabber / 2.))
                     .left(px(5. + track * fraction - grabber / 2.))
                     .size(px(grabber))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .border_1()
                     .border_color(color(super::client_theme::slider_grabber_border_token()))
                     .bg(gpui::white())

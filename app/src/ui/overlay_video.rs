@@ -113,7 +113,7 @@ impl Root {
                     .justify_center()
                     .rounded(px(TILE_RADIUS))
                     .bg(self.tile_color(&person, cx))
-                    .children(avatar.map(|avatar| img(avatar).size(px(side)).rounded_full()))
+                    .children(avatar.map(|avatar| img(avatar).size(px(side)).rounded(px(crate::ui::theme_radius(9999.)))))
                     .into_any_element()
             }
         };

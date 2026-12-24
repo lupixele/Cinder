@@ -577,7 +577,7 @@ pub(crate) fn radio_dot(selected: bool) -> impl IntoElement {
         .relative()
         .flex_none()
         .size(px(20.))
-        .rounded_full()
+        .rounded(px(crate::ui::theme_radius(9999.)))
         .border_2()
         .border_color(color("--radio-border-default"))
         .bg(color("--radio-background-default"))
@@ -607,7 +607,7 @@ pub(crate) fn radio_dot(selected: bool) -> impl IntoElement {
                 .left(px(-2.))
                 .top(px(-2.))
                 .size(px(20.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .border_2()
                 .border_color(ring_border)
                 .bg(ring_background)
@@ -625,7 +625,7 @@ pub(crate) fn radio_dot(selected: bool) -> impl IntoElement {
             div()
                 .id("radio-dot")
                 .size(px(8.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color("--radio-thumb-background-active"))
                 .style_transition(move |style, id, _, _| {
                     style.opacity = Some(motion::controls::radio_dot(id, selected).opacity);
@@ -920,7 +920,7 @@ pub(super) fn slider(
                     div()
                         .w(px(2.))
                         .h(px(24.))
-                        .rounded(px(12.))
+                        .rounded(px(crate::ui::theme_radius(12.)))
                         .bg(color("--slider-track-background")),
                 )
         }))
@@ -931,7 +931,7 @@ pub(super) fn slider(
                 .left_0()
                 .w_full()
                 .h(px(4.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .overflow_hidden()
                 .bg(color("--slider-track-background"))
                 .child(
@@ -949,7 +949,7 @@ pub(super) fn slider(
                 .top(px(4. + offset))
                 .left(px(5. + track * value - 8.))
                 .size(px(16.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .border_1()
                 .border_color(color(super::client_theme::slider_grabber_border_token()))
                 .bg(gpui::white()),
@@ -1168,7 +1168,7 @@ impl Root {
                     (key == super::privacy::GUILD_SELECTOR && chosen == 0).then(|| {
                         div()
                             .size(px(24.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .bg(color("--control-primary-background-default"))
                             .flex()
                             .items_center()

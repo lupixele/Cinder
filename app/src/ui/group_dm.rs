@@ -320,7 +320,7 @@ impl Root {
             .flex()
             .items_center()
             .gap(px(4.))
-            .children(avatar.map(|image| img(image).size(px(12.)).rounded_full()))
+            .children(avatar.map(|image| img(image).size(px(12.)).rounded(px(crate::ui::theme_radius(9999.)))))
             .child(
                 div()
                     .text_size(px(14.))
@@ -387,9 +387,9 @@ impl Root {
                     .size(px(32.))
                     .flex_none()
                     .when(loading_avatar, |this| {
-                        this.rounded_full().bg(color("--background-mod-subtle"))
+                        this.rounded(px(crate::ui::theme_radius(9999.))).bg(color("--background-mod-subtle"))
                     })
-                    .children(avatar.map(|image| img(image).size(px(32.)).rounded_full()))
+                    .children(avatar.map(|image| img(image).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.)))))
                     .child(status_dot(&status, "--background-surface-high")),
             )
             .child(

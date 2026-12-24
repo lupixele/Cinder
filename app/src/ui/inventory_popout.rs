@@ -950,7 +950,7 @@ impl Root {
                                 .get(&self.inventory_avatar_url(user))
                                 .or_else(|| self.images.get(&self.guild_avatar_source(user).0))
                                 .cloned()
-                                .map(|image| img(image).size(px(24.)).rounded_full()),
+                                .map(|image| img(image).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.)))),
                         ),
                     )
                     .child(div().w(px(8.)).flex_none())

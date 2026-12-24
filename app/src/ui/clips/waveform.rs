@@ -206,7 +206,7 @@ pub(super) fn row(bars: Option<Arc<Vec<f32>>>, width: f32) -> AnyElement {
         .flex_none()
         .w(px(width))
         .h(px(HEIGHT))
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .overflow_hidden()
         .children(bars.map(|bars| {
             canvas(

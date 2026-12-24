@@ -890,9 +890,9 @@ impl Root {
                             .left(px(16.))
                             .top(px(4.))
                             .size(px(40.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .children(
-                                avatar.map(|picture| img(picture).size(px(40.)).rounded_full()),
+                                avatar.map(|picture| img(picture).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             ),
                     )
                     .child(

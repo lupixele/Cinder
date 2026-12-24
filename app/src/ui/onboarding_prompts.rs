@@ -1030,7 +1030,7 @@ impl Root {
                         .top(px(-10.))
                         .right(px(-10.))
                         .size(px(20.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--brand-500"))
                         .flex()
                         .items_center()

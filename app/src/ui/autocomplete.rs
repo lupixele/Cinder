@@ -1228,12 +1228,12 @@ impl Root {
                     .child(
                         div()
                             .size(px(24.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .overflow_hidden()
                             .children(
                                 self.images
                                     .get(&key)
-                                    .map(|image| img(image.clone()).size(px(24.)).rounded_full()),
+                                    .map(|image| img(image.clone()).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             ),
                     )
                     .child(status_dot_sized(

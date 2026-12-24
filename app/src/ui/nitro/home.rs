@@ -887,10 +887,10 @@ impl Root {
                             .child(
                                 div()
                                     .size(px(56.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .overflow_hidden()
                                     .children(
-                                        avatar.map(|image| img(image).size(px(56.)).rounded_full()),
+                                        avatar.map(|image| img(image).size(px(56.)).rounded(px(crate::ui::theme_radius(9999.)))),
                                     ),
                             ),
                     )

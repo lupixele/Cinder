@@ -331,7 +331,7 @@ impl Root {
                                                 .top(px(10.))
                                                 .right(px(10.))
                                                 .size(px(30.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(rgba(0x00000055))
                                                 .cursor_pointer()
                                                 .flex()
@@ -481,7 +481,7 @@ impl Root {
             } else {
                 div()
                     .size(px(88.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(rgba(0xffffff22))
                     .border_1()
                     .border_color(rgba(0xffffff44))
@@ -669,7 +669,7 @@ impl Root {
                         .child(
                             div()
                                 .size(px(88.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(rgba(0xffffff22))
                                 .border_1()
                                 .border_color(rgba(0xffffff44))
@@ -847,7 +847,7 @@ impl Root {
                 div()
                     .px(px(10.))
                     .h(px(22.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(rgba(0xffffffff))
                     .flex()
                     .items_center()
@@ -911,7 +911,7 @@ impl Root {
                             div()
                                 .px(px(12.))
                                 .h(px(24.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(linear_gradient(
                                     90.,
                                     linear_color_stop(rgba(0x8547c6ff), 0.),
@@ -929,7 +929,7 @@ impl Root {
                         col.child(
                             div()
                                 .size(px(56.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(rgba(0x5865f226))
                                 .flex()
                                 .items_center()

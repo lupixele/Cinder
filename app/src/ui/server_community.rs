@@ -518,7 +518,7 @@ impl Root {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(div().size(px(6.)).rounded_full().bg(if warning {
+                    .child(div().size(px(6.)).rounded(px(crate::ui::theme_radius(9999.))).bg(if warning {
                         gpui::rgb(0xfdb833)
                     } else {
                         color("--background-mod-muted")
@@ -1199,7 +1199,7 @@ impl Root {
             .child(
                 div()
                     .size(px(40.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(solid("--background-base-lowest"))
                     .flex()
                     .items_center()

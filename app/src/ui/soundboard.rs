@@ -2302,7 +2302,7 @@ impl Root {
                                 .right(px(-1.))
                                 .bottom(px(-1.))
                                 .size(px(16.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .border_1()
                                 .border_color(color("--background-base-lowest"))
                                 .bg(color("--background-base-low"))
@@ -3009,7 +3009,7 @@ impl Root {
             Kind::Guild(guild) => {
                 let picture = self.images.get(&format!("guild:{guild}")).cloned();
                 Some(match picture {
-                    Some(picture) => img(picture).size(px(16.)).rounded_full().into_any_element(),
+                    Some(picture) => img(picture).size(px(16.)).rounded(px(crate::ui::theme_radius(9999.))).into_any_element(),
                     None => div()
                         .size(px(16.))
                         .flex()

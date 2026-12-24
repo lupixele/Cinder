@@ -1027,7 +1027,7 @@ impl Root {
                 .left(px(24. * 58. / 48. - 13.))
                 .top(px(12. - 13.))
                 .size(px(26.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radii().avatar_or(13.)))
                 .bg(color("--background-surface-high"))
         };
         let mut items: Vec<AnyElement> = Vec::new();
@@ -1045,7 +1045,11 @@ impl Root {
                     .size(px(24.))
                     .when(!last, |item| item.mr(px(-6.)))
                     // `avatar_m-EqeQ`: round.
-                    .children(picture.map(|picture| img(picture).size_full().rounded_full()))
+                    .children(picture.map(|picture| {
+                        img(picture)
+                            .size_full()
+                            .rounded(px(crate::ui::theme_radii().avatar_or(12.)))
+                    }))
                     .when(!last, |item| item.child(hole()))
                     .into_any_element(),
             );
@@ -1113,13 +1117,17 @@ impl Root {
                         .left_0()
                         .top_0()
                         .size(px(part))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radii().avatar_or(part / 2.)))
                         .bg(color("--background-mod-subtle"))
                         .children(
                             images
                                 .first()
                                 .and_then(Clone::clone)
-                                .map(|image| img(image).size(px(part)).rounded_full()),
+                                .map(|image| {
+                                    img(image)
+                                        .size(px(part))
+                                        .rounded(px(crate::ui::theme_radii().avatar_or(part / 2.)))
+                                }),
                         ),
                 )
                 .child(
@@ -1128,7 +1136,7 @@ impl Root {
                         .left(px(offset - gap))
                         .top(px(offset - gap))
                         .size(px(part + 2. * gap))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radii().avatar_or((part + 2. * gap) / 2.)))
                         .bg(color(background)),
                 )
                 .child(
@@ -1137,13 +1145,17 @@ impl Root {
                         .left(px(offset))
                         .top(px(offset))
                         .size(px(part))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radii().avatar_or(part / 2.)))
                         .bg(color("--background-mod-subtle"))
                         .children(
                             images
                                 .get(1)
                                 .and_then(Clone::clone)
-                                .map(|image| img(image).size(px(part)).rounded_full()),
+                                .map(|image| {
+                                    img(image)
+                                        .size(px(part))
+                                        .rounded(px(crate::ui::theme_radii().avatar_or(part / 2.)))
+                                }),
                         ),
                 );
             return div()
@@ -1170,14 +1182,19 @@ impl Root {
                 return Some(
                     img(render_img)
                         .size(px(40.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radii().rail_icon_or(20.)))
                         .into_any_element(),
                 );
             }
             self.images
                 .get(&key)
                 .cloned()
-                .map(|image| img(image).size(px(40.)).rounded_full().into_any_element())
+                .map(|image| {
+                    img(image)
+                        .size(px(40.))
+                        .rounded(px(crate::ui::theme_radii().rail_icon_or(20.)))
+                        .into_any_element()
+                })
         });
         div()
             .flex_none()
@@ -1251,7 +1268,7 @@ impl Root {
                     .when(probe, |tile| tile.parity("dm-rail-tile"))
                     .id(SharedString::from(format!("rail-dm-{id}")))
                     .size(px(40.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radii().rail_icon_or(20.)))
                     .when_some(tile_bg, |tile, bg| tile.bg(color(bg)))
                     .overflow_hidden()
                     .flex()

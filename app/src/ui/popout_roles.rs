@@ -260,7 +260,7 @@ impl Root {
                                 .mr(px(4.))
                                 .size(px(12.))
                                 .flex_none()
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(tint),
                         },
                     )
@@ -543,7 +543,7 @@ impl Root {
                             div()
                                 .when(index == 0, |dot| dot.parity("profile-role-picker-dot"))
                                 .size(px(12.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(if entry.color == 0 {
                                     // DEFAULT_ROLE_COLOR (`652215.TpD`) in the picker differs from the profile chip fallback.
                                     rgb(0x99aab5)
@@ -710,7 +710,7 @@ impl Root {
                             .mx(px(4.))
                             .size(px(12.))
                             .flex_none()
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(tint)
                             .into_any_element()
                     })

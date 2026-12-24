@@ -335,7 +335,7 @@ impl Root {
             _ => div()
                 .size(px(48.))
                 .flex_none()
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color("--background-base-lower"))
                 .flex()
                 .items_center()
@@ -531,7 +531,7 @@ impl Root {
                     .flex()
                     .items_center()
                     .gap(px(3.))
-                    .children(picture.map(|picture| img(picture).size(px(20.)).rounded_full()))
+                    .children(picture.map(|picture| img(picture).size(px(20.)).rounded(px(crate::ui::theme_radius(9999.)))))
                     .child(
                         div()
                             .px(px(2.))
@@ -660,7 +660,7 @@ impl Root {
                     Some(
                         div()
                             .size(px(20.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .overflow_hidden()
                             .bg(color("--background-base-low"))
                             .flex()
@@ -670,7 +670,7 @@ impl Root {
                             .font_weight(FontWeight(600.))
                             .text_color(color("--text-default"))
                             .map(|this| match picture {
-                                Some(picture) => this.child(img(picture).size_full().rounded_full()),
+                                Some(picture) => this.child(img(picture).size_full().rounded(px(crate::ui::theme_radius(9999.)))),
                                 None => this.child(acronym(&known.name).to_uppercase()),
                             }),
                     )
@@ -702,7 +702,7 @@ impl Root {
                     .relative()
                     .size(px(32.))
                     .flex_none()
-                    .children(picture.map(|picture| img(picture).size(px(32.)).rounded_full()))
+                    .children(picture.map(|picture| img(picture).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.)))))
                     .child(super::super::status_dot(&status, "--background-base-low")),
             )
             .child(

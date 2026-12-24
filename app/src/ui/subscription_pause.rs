@@ -241,7 +241,7 @@ impl Root {
                                         div()
                                             .flex_shrink_0()
                                             .size(px(18.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .border_2()
                                             .border_color(if active {
                                                 if is_cancel {
@@ -258,7 +258,7 @@ impl Root {
                                             .items_center()
                                             .justify_center()
                                             .when(active, |d| {
-                                                d.child(div().size(px(8.)).rounded_full().bg(
+                                                d.child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(
                                                     if is_cancel {
                                                         color("--text-feedback-critical")
                                                     } else {

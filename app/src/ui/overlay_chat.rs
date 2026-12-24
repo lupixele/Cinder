@@ -191,7 +191,7 @@ impl Root {
                 self.request_image(key.clone(), url);
             }
             if let Some(image) = self.images.get(&key).cloned() {
-                return img(image).size(px(40.)).rounded_full().into_any_element();
+                return img(image).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.))).into_any_element();
             }
         }
         let letter = self
@@ -202,7 +202,7 @@ impl Root {
             .unwrap_or_default();
         div()
             .size(px(40.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .flex()
             .items_center()
             .justify_center()
@@ -225,7 +225,7 @@ impl Root {
             // `tivNavItemIconContainer`: the channel-type icon in a 40 px box, brand at 90% while open.
             div()
                 .size(px(40.))
-                .rounded(px(12.))
+                .rounded(px(crate::ui::theme_radius(12.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -294,7 +294,7 @@ impl Root {
                         .top(px(8. + 10.))
                         .w(px(4.))
                         .h(px(20.))
-                        .rounded_r(px(4.))
+                        .rounded_r(px(crate::ui::theme_radius(4.)))
                         .bg(onyx("--white")),
                 )
             })
@@ -500,7 +500,7 @@ impl Root {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .cursor_pointer()
                     .hover(|style| style.bg(onyx("--interactive-background-hover")))
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -551,7 +551,7 @@ impl Root {
             .flex_col()
             .relative()
             .overflow_hidden()
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(onyx("--border-subtle"))
             .bg(rgba(CHAT_BG))
@@ -740,7 +740,7 @@ impl Root {
                 .justify_center()
                 .gap(px(12.))
                 .p(px(4.))
-                .rounded(px(12.))
+                .rounded(px(crate::ui::theme_radius(12.)))
                 .border_1()
                 .border_color(onyx("--border-muted"))
                 .bg(if in_voice && index + 1 == section_count {
@@ -766,7 +766,7 @@ impl Root {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .when_some(background, |this, background| this.bg(background))
                         .when(!tray.disabled, |this| {
                             this.cursor_pointer()
@@ -796,7 +796,7 @@ impl Root {
             .justify_center()
             .gap(px(8.))
             .p(px(8.))
-            .rounded(px(16.))
+            .rounded(px(crate::ui::theme_radius(16.)))
             .border_1()
             .border_color(onyx("--border-subtle"))
             .bg(onyx("--black"))
@@ -979,7 +979,7 @@ impl Root {
                 .cursor_pointer()
                 .px(px(10.))
                 .py(px(8.))
-                .rounded(px(6.))
+                .rounded(px(crate::ui::theme_radius(6.)))
                 .hover(|s| s.bg(gpui::hsla(0., 0., 1., 0.08)))
                 .flex()
                 .items_center()
@@ -1035,7 +1035,7 @@ impl Root {
                             .flex_none()
                             .px(px(6.))
                             .py(px(2.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(gpui::rgba(0x23a55a33))
                             .text_size(px(11.))
                             .font_weight(FontWeight(600.))
@@ -1127,7 +1127,7 @@ impl Root {
                         div()
                             .id("overlay-voice-switcher-popout")
                             .w(px(340.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(onyx("--border-subtle"))
                             .bg(onyx("--background-surface-high"))
@@ -1164,7 +1164,7 @@ impl Root {
                                                     .flex_none()
                                                     .cursor_pointer()
                                                     .size(px(24.))
-                                                    .rounded(px(6.))
+                                                    .rounded(px(crate::ui::theme_radius(6.)))
                                                     .flex()
                                                     .items_center()
                                                     .justify_center()
@@ -1183,7 +1183,7 @@ impl Root {
                                         let box_div = div()
                                             .h(px(34.))
                                             .px(px(10.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .border_1()
                                             .border_color(onyx("--border-subtle"))
                                             .bg(onyx("--background-base-lowest"))

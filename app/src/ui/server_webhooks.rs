@@ -334,12 +334,12 @@ impl Root {
                 div()
                     .size(px(48.))
                     .flex_none()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .overflow_hidden()
                     .children(
                         picture
                             .clone()
-                            .map(|picture| img(picture).size(px(48.)).rounded_full()),
+                            .map(|picture| img(picture).size(px(48.)).rounded(px(crate::ui::theme_radius(9999.)))),
                     ),
             )
             .child(
@@ -425,7 +425,7 @@ impl Root {
                                                 .top_0()
                                                 .right_0()
                                                 .size(px(28.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(gpui::white())
                                                 .flex()
                                                 .items_center()

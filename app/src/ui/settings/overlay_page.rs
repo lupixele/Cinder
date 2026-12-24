@@ -818,7 +818,7 @@ impl Root {
             div()
                 .m(px(2.))
                 .size(px(8.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color("--text-feedback-positive"))
                 .into_any_element()
         };

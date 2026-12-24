@@ -813,7 +813,7 @@ impl Root {
                                 div()
                                     .size(px(18.))
                                     .flex_none()
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .border_2()
                                     .border_color(color(if checked {
                                         "--text-brand"
@@ -827,7 +827,7 @@ impl Root {
                                         d.child(
                                             div()
                                                 .size(px(10.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(color("--text-brand")),
                                         )
                                     }),

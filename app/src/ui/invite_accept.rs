@@ -765,7 +765,7 @@ impl Root {
                                             .child(
                                                 div()
                                                     .size(px(8.))
-                                                    .rounded_full()
+                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                     .bg(gpui::rgb(0x23a55a)),
                                             )
                                             .child(format!("{n} Online"))
@@ -780,7 +780,7 @@ impl Root {
                                             .child(
                                                 div()
                                                     .size(px(8.))
-                                                    .rounded_full()
+                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                     .bg(color("--text-muted")),
                                             )
                                             .child(format!("{n} Members"))

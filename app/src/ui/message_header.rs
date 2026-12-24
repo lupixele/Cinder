@@ -1204,7 +1204,7 @@ impl Root {
                     .children((0..3).map(|_| {
                         div()
                             .size(px(8.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--text-muted"))
                             .into_any_element()
                     }))
@@ -1358,7 +1358,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .gap(px(4.))
-                .child(div().size(px(8.)).rounded_full().bg(color(dot)))
+                .child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color(dot)))
                 .child(text(14., 18., 400., "--text-subtle").child(SharedString::from(label)))
         };
         let adopted_tag = tag.map(str::to_owned).unwrap_or_default();

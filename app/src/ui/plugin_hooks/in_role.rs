@@ -137,7 +137,7 @@ impl Root {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(div().size(px(12.)).rounded_full().bg(dot_color))
+            .child(div().size(px(12.)).rounded(px(crate::ui::theme_radius(9999.))).bg(dot_color))
             .child(
                 div()
                     .text_size(px(15.))
@@ -200,11 +200,11 @@ impl Root {
                         }))
                         .child(match avatar {
                             Some(image) => {
-                                img(image).size(px(28.)).rounded_full().into_any_element()
+                                img(image).size(px(28.)).rounded(px(crate::ui::theme_radius(9999.))).into_any_element()
                             }
                             None => div()
                                 .size(px(28.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--background-surface-higher"))
                                 .flex()
                                 .items_center()

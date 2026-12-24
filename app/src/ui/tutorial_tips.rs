@@ -1058,7 +1058,7 @@ impl Root {
             .left(px((INDICATOR - outer_size) / 2.))
             .top(px((INDICATOR - outer_size) / 2.))
             .size(px(outer_size))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .border_2()
             .border_color(color("--brand-500"))
             .opacity(outer_opacity.clamp(0.15, 1.));
@@ -1067,7 +1067,7 @@ impl Root {
             .left(px((INDICATOR - inner_size) / 2.))
             .top(px((INDICATOR - inner_size) / 2.))
             .size(px(inner_size))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .bg(color("--brand-500"))
             .border_2()
             .border_color(color("--white"))
@@ -1090,7 +1090,7 @@ impl Root {
                         div()
                             .mt(px(2. + dot_y * 0.25))
                             .size(px(2.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--white")),
                     )
             });

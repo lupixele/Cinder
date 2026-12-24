@@ -258,7 +258,7 @@ impl Root {
                                                                 .child(
                                                                     div()
                                                                         .size(px(8.))
-                                                                        .rounded_full()
+                                                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                                                         .bg(rgba(
                                                                             (col << 8) | 0xff,
                                                                         )),

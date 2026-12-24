@@ -290,7 +290,7 @@ pub(in crate::ui) fn transcriber_embed(key: &str, salt: usize) -> Option<AnyElem
                             .text_size(px(12.))
                             .font_weight(FontWeight(600.))
                             .text_color(color("--text-strong"))
-                            .child(div().size(px(8.)).rounded_full().bg(dot))
+                            .child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(dot))
                             .child(status.heading()),
                     )
                     .child(
@@ -656,7 +656,7 @@ impl Root {
                 .child(
                     div()
                         .size(px(20.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .border_2()
                         .border_color(color(if selected {
                             "--control-brand-foreground"
@@ -670,7 +670,7 @@ impl Root {
                             this.child(
                                 div()
                                     .size(px(10.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(color("--control-brand-foreground")),
                             )
                         }),

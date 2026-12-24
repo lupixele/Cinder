@@ -480,7 +480,7 @@ impl Root {
                 let avatar = div()
                     .size(px(16.))
                     .flex_none()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .overflow_hidden()
                     .bg(rgba(0x00000085))
                     .when(i > 0, |d| d.ml(px(-3.)));
@@ -494,7 +494,7 @@ impl Root {
                 };
                 let (key, url) = super::avatar_source(user);
                 if let Some(pic) = self.images.get(&key) {
-                    avatar.child(gpui::img(pic.clone()).size(px(16.)).rounded_full())
+                    avatar.child(gpui::img(pic.clone()).size(px(16.)).rounded(px(crate::ui::theme_radius(9999.))))
                 } else {
                     self.want_image(key, url, cx);
                     avatar
@@ -1658,7 +1658,7 @@ impl Root {
                 ActivityInviteRowKind::GroupDm => div()
                     .flex_none()
                     .size(px(32.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--brand-500"))
                     .flex()
                     .items_center()
@@ -1677,7 +1677,7 @@ impl Root {
                     .relative()
                     .flex_none()
                     .size(px(32.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-mod-strong"))
                     .flex()
                     .items_center()
@@ -1697,7 +1697,7 @@ impl Root {
                             .right(px(-1.))
                             .bottom(px(-1.))
                             .size(px(10.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .border_2()
                             .border_color(color("--background-surface-high"))
                             .bg(color("--status-positive")),

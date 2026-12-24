@@ -2473,7 +2473,7 @@ impl Root {
         match self.app_picture(command) {
             Some(picture) => img(picture)
                 .size(px(16.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .flex_none()
                 .into_any_element(),
             None => self.command_icon(command, 16.),
@@ -2522,7 +2522,7 @@ impl Root {
             match self.app_picture(command) {
                 Some(picture) => img(picture)
                     .size(px(32.))
-                    .rounded(px(16.))
+                    .rounded(px(crate::ui::theme_radius(16.)))
                     .into_any_element(),
                 None => self.command_icon(command, 32.),
             }
@@ -2573,7 +2573,7 @@ impl Root {
                 .debug_selector(move || format!("slash-rail-{index}"))
                 .group(group.clone())
                 .size(px(32.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .cursor_pointer()
                 .rule(super::motion::Rule::SlashRail)
                 .when(marked, |item| item.bg(color("--background-base-low")))
@@ -2651,7 +2651,7 @@ impl Root {
                     .when(ends_section, |row| row.mb(px(SECTION_GAP)))
                     .px(px(8.))
                     .pt(px(8.))
-                    .rounded(px(3.))
+                    .rounded(px(crate::ui::theme_radius(3.)))
                     .cursor_pointer()
                     .when(selected, |row| row.bg(color("--background-mod-subtle")))
                     .hover(|row| row.bg(color("--background-mod-subtle")))
@@ -2710,7 +2710,7 @@ impl Root {
                 .mb(px(8.))
                 .max_h(px(LIST_HEIGHT))
                 .occlude()
-                .rounded(px(5.))
+                .rounded(px(crate::ui::theme_radius(5.)))
                 .overflow_hidden()
                 .bg(color("--background-surface-high"))
                 .flex()
@@ -2842,7 +2842,7 @@ impl Root {
                     .child(
                         div()
                             .p(px(8.))
-                            .rounded(px(3.))
+                            .rounded(px(crate::ui::theme_radius(3.)))
                             .when(selected, |row| {
                                 row.bg(color("--interactive-background-hover"))
                             })
@@ -2878,7 +2878,7 @@ impl Root {
             .mb(px(8.))
             .occlude()
             .overflow_hidden()
-            .rounded(px(5.))
+            .rounded(px(crate::ui::theme_radius(5.)))
             .bg(color("--background-surface-high"))
             .when_some(
                 super::theme_interactions::Popup::Autocomplete.surface(),
@@ -2916,7 +2916,7 @@ impl Root {
                 .h(px(22.))
                 .px(px(6.))
                 .mr(px(4.))
-                .rounded(px(3.))
+                .rounded(px(crate::ui::theme_radius(3.)))
                 .flex()
                 .items_center()
                 .text_size(px(14.))
@@ -3005,7 +3005,7 @@ impl Root {
                     .id(("slash-choice", index))
                     .h(px(32.))
                     .px(px(8.))
-                    .rounded(px(3.))
+                    .rounded(px(crate::ui::theme_radius(3.)))
                     .flex()
                     .items_center()
                     .cursor_pointer()
@@ -3034,7 +3034,7 @@ impl Root {
                 .mb(px(8.))
                 .max_h(px(LIST_HEIGHT))
                 .occlude()
-                .rounded(px(5.))
+                .rounded(px(crate::ui::theme_radius(5.)))
                 .bg(color("--background-surface-high"))
                 .p(px(8.))
                 .child(
@@ -3141,7 +3141,7 @@ impl Root {
                         .id(("launcher-app", apps.len()))
                         .w(px(224.))
                         .h(px(56.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--background-surface-high"))
                         .p(px(8.))
                         .flex()
@@ -3202,7 +3202,7 @@ impl Root {
                         .h(px(56.))
                         .px(px(8.))
                         .pt(px(8.))
-                        .rounded(px(3.))
+                        .rounded(px(crate::ui::theme_radius(3.)))
                         .cursor_pointer()
                         .hover(|row| row.bg(color("--background-mod-subtle")))
                         .child(
@@ -3249,7 +3249,7 @@ impl Root {
                     div()
                         .h(px(40.))
                         .px(px(12.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(gpui::hsla(0., 0., 0., 0.12))
                         .border_1()
                         .border_color(color("--border-focus"))
@@ -3293,7 +3293,7 @@ impl Root {
                 .w(px(500_f32.min((self.viewport.0 - 24.).max(320.))))
                 .h(px(680_f32.min((self.viewport.1 - 48.).max(260.))))
                 .occlude()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .overflow_hidden()
                 .bg(color("--background-base-lower"))
                 // `contentWrapper_Z0Mo0M`: a 1px ring outside the box (a shadow, no border), over `--shadow-high`.

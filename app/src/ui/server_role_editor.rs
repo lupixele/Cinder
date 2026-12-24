@@ -1222,7 +1222,7 @@ impl Root {
         div()
             .size(px(size))
             .flex_none()
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .bg(rgb(if value == 0 { NO_COLOR } else { value }))
     }
 
@@ -2594,10 +2594,10 @@ impl Root {
                                 .left(px(12.))
                                 .top(px(12.))
                                 .size(px(40.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .overflow_hidden()
                                 .children(avatar.clone().map(|picture| {
-                                    gpui::img(picture).size(px(40.)).rounded_full()
+                                    gpui::img(picture).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.)))
                                 })),
                         )
                         .child(
@@ -2820,7 +2820,7 @@ impl Root {
                     "server-role-gradient-stop-{index}"
                 )))
                 .size(px(34.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(ring)
                 .when(!locked, |d| d.cursor_pointer())
                 .when(locked, |d| d.cursor_not_allowed())
@@ -2830,7 +2830,7 @@ impl Root {
                 .child(
                     div()
                         .size(px(32.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(rgb(value))
                         .shadow(vec![
                             gpui::BoxShadow {
@@ -3491,9 +3491,9 @@ impl Root {
                                 .ml(px(8.))
                                 .size(px(24.))
                                 .flex_none()
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .children(picture.map(|picture| {
-                                    gpui::img(picture).size(px(24.)).rounded_full()
+                                    gpui::img(picture).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.)))
                                 })),
                         )
                         .child(
@@ -3856,8 +3856,8 @@ impl Root {
                     .hover(|style| style.bg(color("--background-mod-subtle")))
                     .flex()
                     .items_center()
-                    .child(div().size(px(24.)).flex_none().rounded_full().children(
-                        picture.map(|picture| gpui::img(picture).size(px(24.)).rounded_full()),
+                    .child(div().size(px(24.)).flex_none().rounded(px(crate::ui::theme_radius(9999.))).children(
+                        picture.map(|picture| gpui::img(picture).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.)))),
                     ))
                     .child(
                         div()

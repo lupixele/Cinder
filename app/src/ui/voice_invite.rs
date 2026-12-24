@@ -147,7 +147,7 @@ pub(super) fn live_pill() -> gpui::Div {
         .flex_none()
         .h(px(16.))
         .px(px(8.))
-        .rounded_full()
+        .rounded(px(crate::ui::theme_radius(9999.)))
         .bg(color("--badge-critical-background"))
         .flex()
         .items_center()
@@ -493,9 +493,9 @@ impl Root {
                 div()
                     .size(px(24.))
                     .flex_none()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .overflow_hidden()
-                    .children(picture.map(|picture| img(picture).size(px(24.)).rounded_full())),
+                    .children(picture.map(|picture| img(picture).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.))))),
             )
             .child(
                 div()
@@ -786,7 +786,7 @@ impl Root {
                         .top_0()
                         .left(gpui::relative(0.7))
                         .size_full()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .shadow(vec![BoxShadow {
                             color: gpui::rgb(0x0e4f35).into(),
                             offset: point(px(0.), px(0.)),
@@ -926,11 +926,11 @@ impl Root {
                 }
                 let face = div()
                     .size(px(*size))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-surface-high"))
                     .shadow(shadow())
                     .overflow_hidden()
-                    .children(picture.map(|picture| img(picture).size(px(*size)).rounded_full()));
+                    .children(picture.map(|picture| img(picture).size(px(*size)).rounded(px(crate::ui::theme_radius(9999.)))));
                 div()
                     .absolute()
                     .left(px(width * left / 100.))
@@ -952,7 +952,7 @@ impl Root {
                     .left(px(width * left / 100.))
                     .top(px(height * top / 100.))
                     .size(px(40.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-mod-strong"))
                     .shadow(shadow())
                     .flex()

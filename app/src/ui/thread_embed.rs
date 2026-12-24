@@ -264,7 +264,7 @@ impl Root {
                     .size(px(16.))
                     .flex_none()
                     .mr(px(8.))
-                    .children(avatar.map(|image| img(image).size(px(16.)).rounded_full())),
+                    .children(avatar.map(|image| img(image).size(px(16.)).rounded(px(crate::ui::theme_radius(9999.))))),
             )
             .child(
                 div()

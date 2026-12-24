@@ -1336,7 +1336,7 @@ impl crate::ui::Root {
                     .child(
                         div()
                             .size(px(72.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(badge_bg)
                             .flex()
                             .items_center()

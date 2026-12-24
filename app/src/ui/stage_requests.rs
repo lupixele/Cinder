@@ -114,7 +114,7 @@ impl Root {
                 .h(px(16.))
                 .min_w(px(16.))
                 .px(px(4.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color("--background-feedback-notification"))
                 .flex()
                 .items_center()
@@ -184,7 +184,7 @@ impl Root {
                 .h(px(16.))
                 .min_w(px(16.))
                 .px(px(4.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color("--background-feedback-notification"))
                 .flex()
                 .items_center()
@@ -422,12 +422,12 @@ impl Root {
                                 div()
                                     .flex_none()
                                     .size(px(40.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .overflow_hidden()
                                     .bg(color("--background-mod-strong"))
                                     .children(
                                         picture.map(|picture| {
-                                            img(picture).size(px(40.)).rounded_full()
+                                            img(picture).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.)))
                                         }),
                                     ),
                             )
@@ -527,7 +527,7 @@ impl Root {
                             div()
                                 .mx(px(4.))
                                 .p(px(12.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--background-base-lowest"))
                                 .flex()
                                 .items_center()

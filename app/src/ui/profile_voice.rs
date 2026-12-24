@@ -77,9 +77,9 @@ impl Root {
                 div()
                     .size(avatar_size)
                     .flex_none()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(palette.token("--background-mod-strong"))
-                    .children(picture.map(|picture| img(picture).size(avatar_size).rounded_full()))
+                    .children(picture.map(|picture| img(picture).size(avatar_size).rounded(px(crate::ui::theme_radius(9999.)))))
             })
             .collect::<Vec<_>>();
         let can_connect =
@@ -447,7 +447,7 @@ impl Root {
                         .top(px(top))
                         .left(px(left))
                         .size(px(size))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .shadow(vec![super::shadow_high()]);
                     if overflow && index == count_at {
                         // `overflowCount_vg4rr1` fills with the same colour as the outline.
@@ -480,11 +480,11 @@ impl Root {
                             .top(px(-2.))
                             .left(px(-2.))
                             .size(px(size + 4.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(ring)
                             .p(px(2.))
                             .children(
-                                picture.map(|picture| img(picture).size(px(size)).rounded_full()),
+                                picture.map(|picture| img(picture).size(px(size)).rounded(px(crate::ui::theme_radius(9999.)))),
                             ),
                     )
                 });

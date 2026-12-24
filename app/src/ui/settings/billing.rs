@@ -620,7 +620,7 @@ impl Root {
                                 .id("subscription-offer-pill")
                                 .h(px(22.))
                                 .px(px(10.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(gpui::rgb(0xffffff))
                                 .flex()
                                 .items_center()
@@ -1090,9 +1090,9 @@ impl Root {
                     .left(px(60.))
                     .top(px(16.))
                     .size(px(56.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .overflow_hidden()
-                    .children(avatar.map(|image| gpui::img(image).size(px(56.)).rounded_full())),
+                    .children(avatar.map(|image| gpui::img(image).size(px(56.)).rounded(px(crate::ui::theme_radius(9999.))))),
             )
             .child(
                 div()

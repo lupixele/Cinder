@@ -226,10 +226,10 @@ impl Root {
             .get(&super::unread_dms::group_icon(known).0)
             .cloned();
         let avatar = match picture {
-            Some(image) => img(image).size(px(32.)).rounded_full().into_any_element(),
+            Some(image) => img(image).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.))).into_any_element(),
             None => div()
                 .size(px(32.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color("--background-mod-normal"))
                 .into_any_element(),
         };

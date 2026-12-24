@@ -1227,10 +1227,10 @@ impl Root {
                 div()
                     .flex_none()
                     .size(px(32.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .overflow_hidden()
                     .bg(color("--background-mod-strong"))
-                    .children(picture.map(|picture| img(picture).size(px(32.)).rounded_full())),
+                    .children(picture.map(|picture| img(picture).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.))))),
             )
             .child(
                 div()

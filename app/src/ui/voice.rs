@@ -2022,7 +2022,7 @@ impl Root {
                         div()
                             .flex_none()
                             .size(px(24.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-base-lowest"))
                             .flex()
                             .items_center()
@@ -2118,12 +2118,12 @@ impl Root {
                 .id(anchor_key.clone())
                 .cursor_pointer()
                 .size(px(24.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .overflow_hidden()
                 .border_2()
                 .border_color(color(ring_color))
                 .bg(color("--background-mod-subtle"))
-                .children(avatar.map(|picture| img(picture).size_full().rounded_full()))
+                .children(avatar.map(|picture| img(picture).size_full().rounded(px(crate::ui::theme_radius(9999.)))))
                 .on_mouse_up(
                     gpui::MouseButton::Right,
                     cx.listener(move |this, event: &gpui::MouseUpEvent, _, cx| {
@@ -2182,7 +2182,7 @@ impl Root {
                     .h(px(24.))
                     .min_w(px(24.))
                     .px(px(6.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-mod-subtle"))
                     .border_2()
                     .border_color(color("--background-base-lowest"))
@@ -2541,7 +2541,7 @@ impl Root {
                             .flex_none()
                             .h(px(16.))
                             .px(px(6.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-feedback-notification"))
                             .flex()
                             .items_center()
@@ -2668,11 +2668,11 @@ impl Root {
                         div()
                             .flex_none()
                             .size(px(24.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .when(avatar.is_none(), |d| d.bg(color("--background-mod-subtle")))
                             .relative()
                             .children(
-                                avatar.map(|picture| img(picture).size(px(24.)).rounded_full()),
+                                avatar.map(|picture| img(picture).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             )
                             // The ring is drawn over the avatar: a 3px `--background-base-lower` inset shadow
                             // under a 2px `--status-speaking` one (module 556525), both under a 50ms transition.
@@ -2686,7 +2686,7 @@ impl Root {
                                         div()
                                             .absolute()
                                             .inset_0()
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .border(px(backing))
                                             .border_color(color("--background-base-lower")),
                                     )
@@ -2694,7 +2694,7 @@ impl Root {
                                         div()
                                             .absolute()
                                             .inset_0()
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .border(px(inner))
                                             .border_color(color("--status-speaking")),
                                     )

@@ -887,7 +887,7 @@ impl Root {
                             .flex_none()
                             .size(px(4.))
                             .mx(px(8.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-mod-muted")),
                     );
                 row = if !join_button && !joined {

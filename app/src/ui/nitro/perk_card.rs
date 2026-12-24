@@ -209,7 +209,7 @@ impl Root {
                 .top(px(24.))
                 .px(px(8.))
                 .py(px(2.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color("--badge-expressive-background"))
                 .text_size(px(12.))
                 .line_height(px(16.))

@@ -753,7 +753,7 @@ impl Root {
             .id(id)
             .h(px(36.))
             .px(px(12.))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(if rules {
@@ -1070,7 +1070,7 @@ impl Root {
             div()
                 .id(SharedString::from(id))
                 .size(px(32.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(solid("--background-base-lowest"))
                 .cursor_pointer()
                 .flex()

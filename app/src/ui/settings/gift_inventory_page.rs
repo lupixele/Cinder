@@ -720,10 +720,10 @@ impl Root {
                         div()
                             .w_full()
                             .h(px(6.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-mod-subtle"))
                             .overflow_hidden()
-                            .child(div().w(px(480. * pct)).h_full().rounded_full().bg(
+                            .child(div().w(px(480. * pct)).h_full().rounded(px(crate::ui::theme_radius(9999.))).bg(
                                 linear_gradient(
                                     90.,
                                     linear_color_stop(rgb(0x3b82f6), 0.),

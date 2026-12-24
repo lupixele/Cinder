@@ -1094,7 +1094,7 @@ impl Root {
             div()
                 .id(SharedString::from(key))
                 .size(px(24.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(solid("--background-base-low"))
                 .cursor_pointer()
                 .flex()
@@ -1151,7 +1151,7 @@ impl Root {
                             .items_center()
                             .justify_center()
                             .child(div().size(px(16.)).mr(px(4.)).flex_none().children(
-                                avatar.map(|avatar| img(avatar).size(px(16.)).rounded_full()),
+                                avatar.map(|avatar| img(avatar).size(px(16.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             ))
                             .child(
                                 div()
@@ -1273,7 +1273,7 @@ impl Root {
                 .left(px(4.))
                 .top(px(0.))
                 .size(px(MARKER))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color("--guild-boosting-pink")),
         );
         for (tier, &offset) in offsets.iter().enumerate() {
@@ -1282,7 +1282,7 @@ impl Root {
             let marker = if tier == current && !disabled {
                 div()
                     .size(px(26.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--guild-boosting-pink"))
                     .shadow(vec![gpui::BoxShadow {
                         color: gpui::hsla(0., 0., 0., 0.24),
@@ -1298,7 +1298,7 @@ impl Root {
             } else {
                 div()
                     .size(px(MARKER))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(if reached && !disabled {
                         color("--guild-boosting-pink")
                     } else {

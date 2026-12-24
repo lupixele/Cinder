@@ -1230,7 +1230,7 @@ impl Root {
                     None => div()
                         .flex_none()
                         .size(px(24.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--background-mod-strong")),
                 };
                 // The overlap of a stack is not in the captures (one member only); 8 px is assumed.
@@ -1243,7 +1243,7 @@ impl Root {
                         .h(px(24.))
                         .min_w(px(24.))
                         .px(px(4.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--background-mod-strong"))
                         .text_size(px(12.))
                         .line_height(px(24.))
@@ -1352,13 +1352,13 @@ impl Root {
             Some(image) => div()
                 .flex_none()
                 .size(px(size))
-                .child(img(image).size(px(size)).rounded_full()),
+                .child(img(image).size(px(size)).rounded(px(crate::ui::theme_radius(9999.)))),
             None => {
                 self.want_image(key, url, cx);
                 div()
                     .flex_none()
                     .size(px(size))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-mod-strong"))
             }
         }
@@ -1860,7 +1860,7 @@ impl Root {
                         .left(px(0.))
                         .top(px(2.))
                         .size(px(40.))
-                        .children(avatar.map(|image| img(image).size(px(40.)).rounded_full())),
+                        .children(avatar.map(|image| img(image).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.))))),
                 )
                 .child(
                     div()
@@ -1974,7 +1974,7 @@ impl Root {
                         .child(
                             div()
                                 .size(px(64.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--background-mod-strong"))
                                 .flex()
                                 .items_center()

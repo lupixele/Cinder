@@ -727,9 +727,9 @@ impl Root {
                 let masked = index != last || overflow.is_some();
                 let avatar = div()
                     .size(px(24.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .overflow_hidden()
-                    .children(picture.map(|picture| img(picture).size(px(24.)).rounded_full()));
+                    .children(picture.map(|picture| img(picture).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.)))));
                 let face = self.with_tip(
                     format!("voice-card-avatar-{channel}-{}", person.user.id),
                     Tip::body(Body::Text(person.name.clone().into()), Side::Top),
@@ -748,7 +748,7 @@ impl Root {
                                 .left(px(16.))
                                 .top(px(-1.))
                                 .size(px(26.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(surface),
                         )
                     })
@@ -824,7 +824,7 @@ impl Root {
                             .to_string();
                         div()
                             .size(px(sz.px_size()))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--brand-500"))
                             .when(!is_last, |d| {
                                 d.border_2()
@@ -922,7 +922,7 @@ impl Root {
                                         .child(
                                             div()
                                                 .size(px(24.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(color("--brand-500"))
                                                 .flex()
                                                 .items_center()
@@ -1036,10 +1036,10 @@ impl Root {
                         div()
                             .flex_none()
                             .size(px(24.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .overflow_hidden()
                             .children(
-                                picture.map(|picture| img(picture).size(px(24.)).rounded_full()),
+                                picture.map(|picture| img(picture).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             ),
                     )
                     .child(

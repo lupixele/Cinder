@@ -789,7 +789,7 @@ impl Root {
                 div()
                     .flex_none()
                     .size(px(7.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color(bg))
                     .into_any_element(),
             );
@@ -803,7 +803,7 @@ impl Root {
                 .min_w(px(16.))
                 .h(px(16.))
                 .px(px(4.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .font_weight(FontWeight(700.))
                 .text_size(px(11.))
                 .text_color(color(if mentions > 0 {

@@ -810,7 +810,7 @@ impl Root {
                     .left(px(4.))
                     .top(px(12.))
                     .size(px(16.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--status-positive"))
                     .shadow(vec![gpui::BoxShadow {
                         color: with_alpha(color("--opacity-black-28"), 0.28).into(),

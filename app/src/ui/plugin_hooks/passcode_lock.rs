@@ -182,7 +182,7 @@ fn boxes(entry: &Entry, waiting: bool) -> impl IntoElement {
                     cell.child(
                         div()
                             .size(px(10.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--text-strong")),
                     )
                 })
@@ -663,7 +663,7 @@ impl Root {
                 div()
                     .size(px(64.))
                     .mb(px(8.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(solid("--background-surface-high"))
                     .flex()
                     .items_center()

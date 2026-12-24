@@ -488,8 +488,8 @@ impl Root {
                     .left(px(16.))
                     .top(px(4.))
                     .size(px(40.))
-                    .rounded_full()
-                    .children(avatar.map(|picture| img(picture).size(px(40.)).rounded_full())),
+                    .rounded(px(crate::ui::theme_radius(9999.)))
+                    .children(avatar.map(|picture| img(picture).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.))))),
             )
             .child(
                 div()
@@ -571,8 +571,8 @@ impl Root {
                     .items_center()
                     .gap(px(8.))
                     .child(
-                        div().size(px(40.)).rounded_full().children(
-                            picture.map(|picture| img(picture).size(px(40.)).rounded_full()),
+                        div().size(px(40.)).rounded(px(crate::ui::theme_radius(9999.))).children(
+                            picture.map(|picture| img(picture).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.)))),
                         ),
                     )
                     .child(

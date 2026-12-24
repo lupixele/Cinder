@@ -763,8 +763,8 @@ impl Root {
                             .flex()
                             .items_center()
                             .gap(px(12.))
-                            .child(div().size(px(24.)).rounded_full().children(
-                                picture.map(|picture| img(picture).size(px(24.)).rounded_full()),
+                            .child(div().size(px(24.)).rounded(px(crate::ui::theme_radius(9999.))).children(
+                                picture.map(|picture| img(picture).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             ))
                             .child(
                                 div()
@@ -2022,9 +2022,9 @@ impl Root {
                         div()
                             .size(px(32.))
                             .flex_none()
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .children(
-                                picture.map(|picture| img(picture).size(px(32.)).rounded_full()),
+                                picture.map(|picture| img(picture).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             ),
                     )
                     .child(div().w(px(16.)).flex_none())

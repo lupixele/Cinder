@@ -779,7 +779,7 @@ impl Root {
             .child(
                 div()
                     .size(px(48.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-base-lowest"))
                     .flex()
                     .items_center()

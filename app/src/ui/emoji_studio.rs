@@ -1634,13 +1634,13 @@ impl Root {
                             .relative()
                             .w_full()
                             .h(px(6.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-mod-strong"))
                             .child(
                                 div()
                                     .h_full()
                                     .w(gpui::relative(zoom_pct))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(color("--brand-500")),
                             ),
                     )
@@ -1650,7 +1650,7 @@ impl Root {
                             .left(gpui::relative(zoom_pct))
                             .ml(px(-7.))
                             .size(px(14.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(gpui::rgb(0xffffff))
                             .border_1()
                             .border_color(color("--border-strong")),
@@ -1817,7 +1817,7 @@ impl Root {
                             div()
                                 .id("emoji-studio-clear-name")
                                 .size(px(20.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .cursor_pointer()
                                 .hover(|s| s.bg(color("--background-mod-subtle")))
                                 .flex()

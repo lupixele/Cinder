@@ -393,7 +393,7 @@ impl Root {
         let source = self.image_zoom_source(&picture, cx);
         let id = picture.id();
         let half = px(held.size / 2.);
-        let shape = move |this: gpui::Div| this.when(!lens.square, |this| this.rounded_full());
+        let shape = move |this: gpui::Div| this.when(!lens.square, |this| this.rounded(px(crate::ui::theme_radius(9999.))));
         Some(
             shape(div())
                 .absolute()

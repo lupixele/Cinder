@@ -1209,11 +1209,11 @@ impl Root {
                     }
                     let icon = div()
                         .size(px(32.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
                         .bg(color("--background-mod-subtle"))
                         .children(
-                            picture.map(|picture| img(picture).size(px(32.)).rounded_full()),
+                            picture.map(|picture| img(picture).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.)))),
                         )
                         .into_any_element();
                     let name = self.private_channel_name(dm);
@@ -1238,9 +1238,9 @@ impl Root {
                     .relative()
                     .size(px(32.))
                     .when(loading_avatar, |this| {
-                        this.rounded_full().bg(color("--background-mod-subtle"))
+                        this.rounded(px(crate::ui::theme_radius(9999.))).bg(color("--background-mod-subtle"))
                     })
-                    .children(picture.map(|picture| img(picture).size(px(32.)).rounded_full()))
+                    .children(picture.map(|picture| img(picture).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.)))))
                     .child(status_dot(&presence, "--background-surface-high"))
                     .into_any_element();
                 (
@@ -1658,7 +1658,7 @@ impl Root {
             let rgb = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0x5865f2);
             div()
                 .size(px(28.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .border_2()
                 .border_color(color("--border-strong"))
                 .bg(gpui::rgb(rgb))
@@ -2551,11 +2551,11 @@ impl Root {
                 div()
                     .relative()
                     .size(px(40.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .when(loading_avatar, |this| {
                         this.bg(color("--background-mod-subtle"))
                     })
-                    .children(picture.map(|picture| img(picture).size(px(40.)).rounded_full()))
+                    .children(picture.map(|picture| img(picture).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.)))))
                     .child(super::status_dot_40(&presence, "--background-surface-high")),
             )
             .child(

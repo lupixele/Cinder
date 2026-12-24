@@ -251,7 +251,7 @@ impl Root {
                     div()
                         .size(px(28.))
                         .flex_none()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--background-mod-subtle"))
                         .border_1()
                         .border_color(color("--border-subtle"))

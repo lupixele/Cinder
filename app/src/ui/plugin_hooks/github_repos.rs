@@ -202,7 +202,7 @@ impl Root {
                                                 .child(
                                                     div()
                                                         .size(px(8.))
-                                                        .rounded_full()
+                                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                                         .bg(rgba((rgb << 8) | 0xff)),
                                                 )
                                                 .child(
@@ -318,7 +318,7 @@ impl Root {
                                     .child(
                                         div()
                                             .size(px(8.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(rgba((rgb << 8) | 0xff)),
                                     )
                                     .child(

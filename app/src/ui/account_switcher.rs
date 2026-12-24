@@ -352,10 +352,10 @@ impl Root {
         div()
             .size(px(size))
             .flex_none()
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .overflow_hidden()
             .bg(color("--brand-500"))
-            .children(picture.map(|picture| img(picture).size(px(size)).rounded_full()))
+            .children(picture.map(|picture| img(picture).size(px(size)).rounded(px(crate::ui::theme_radius(9999.)))))
             .into_any_element()
     }
 
@@ -412,7 +412,7 @@ impl Root {
                             div()
                                 .size(px(18.))
                                 .flex_none()
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--brand-500"))
                                 .flex()
                                 .items_center()

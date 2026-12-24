@@ -265,7 +265,7 @@ impl Root {
                         .id("server-subs-unavailable-art")
                         .aria_label(aria)
                         .size(px(64.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(rgba(0x5865f226))
                         .flex()
                         .items_center()

@@ -952,7 +952,7 @@ impl Root {
             .parity("sound-preview-play")
             .size(px(32.))
             .flex_none()
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .flex()
             .items_center()
             .justify_center();
@@ -1575,7 +1575,7 @@ impl Root {
                             .left(px(5. + SLIDER_WIDTH * fraction - grabber / 2.))
                             .top(px(12. - grabber / 2.))
                             .size(px(grabber))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(gpui::rgb(0xffffff))
                             .border_1()
                             .border_color(color("--border-normal"))
@@ -1770,7 +1770,7 @@ impl Root {
             div()
                 .id(SharedString::from(key))
                 .size(px(24.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(solid("--background-base-low"))
                 .cursor_pointer()
                 .flex()
@@ -1848,8 +1848,8 @@ impl Root {
                         }
                     }))
                     .child(
-                        div().size(px(24.)).flex_none().rounded_full().children(
-                            avatar.map(|avatar| img(avatar).size(px(24.)).rounded_full()),
+                        div().size(px(24.)).flex_none().rounded(px(crate::ui::theme_radius(9999.))).children(
+                            avatar.map(|avatar| img(avatar).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.)))),
                         ),
                     )
                     .child(

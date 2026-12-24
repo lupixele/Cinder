@@ -678,7 +678,7 @@ impl Root {
         let track = self.stream_zoom.track.clone();
         let knob = div()
             .size(px(grabber))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .border_1()
             .border_color(mid("--border-normal"))
             .bg(mid("--white"))

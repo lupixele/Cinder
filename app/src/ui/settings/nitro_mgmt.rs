@@ -722,7 +722,7 @@ pub(super) fn render_squad_card(
                         div()
                             .flex_none()
                             .size(px(24.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-mod-strong"))
                             .flex()
                             .items_center()
@@ -3257,7 +3257,7 @@ impl Root {
                                     .child(
                                         div()
                                             .size(px(32.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(color("--brand-500"))
                                             .flex()
                                             .items_center()
@@ -3645,7 +3645,7 @@ impl Root {
                                         .child(
                                             div()
                                                 .size(px(32.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(color("--brand-500"))
                                                 .flex()
                                                 .items_center()

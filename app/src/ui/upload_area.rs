@@ -212,7 +212,7 @@ impl Root {
                     .left(px(sx))
                     .top(px(sy))
                     .size(px(size))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(hsla(0., 0., 1., alpha))
             }))
             .children(
@@ -254,7 +254,7 @@ impl Root {
                     .top(px(-10.))
                     .w(px(330.))
                     .h(px(190.))
-                    .rounded(px(10.))
+                    .rounded(px(crate::ui::theme_radius(10.)))
                     .bg(color("--brand-500")),
             )
             .child(
@@ -271,7 +271,7 @@ impl Root {
                     .border_2()
                     .border_dashed()
                     .border_color(color("--opacity-white-40"))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .text_color(color("--white"))
                     .child(icons)
                     .child(

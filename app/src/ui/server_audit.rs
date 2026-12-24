@@ -1899,7 +1899,7 @@ impl Root {
             .flex()
             .items_center()
             .when(expanded, |this| {
-                this.rounded(px(4.)).bg(color("--card-secondary-bg"))
+                this.rounded(px(crate::ui::theme_radius(4.))).bg(color("--card-secondary-bg"))
             })
             .when(can_open, |this| {
                 this.cursor_pointer()
@@ -1920,8 +1920,8 @@ impl Root {
                     .ml(px(10.))
                     .size(px(40.))
                     .flex_none()
-                    .rounded_full()
-                    .children(avatar.map(|avatar| img(avatar).size(px(40.)).rounded_full())),
+                    .rounded(px(crate::ui::theme_radius(9999.)))
+                    .children(avatar.map(|avatar| img(avatar).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.))))),
             )
             .child(
                 div()
@@ -1978,7 +1978,7 @@ impl Root {
         div()
             .mb(px(8.))
             .p(px(4.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--card-background-default"))
@@ -2052,7 +2052,7 @@ impl Root {
                     .h(px(40.))
                     .pl(px(12.))
                     .pr(px(8.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(if open {
                         color("--text-brand")
@@ -2116,7 +2116,7 @@ impl Root {
                 .flex_none()
                 .h(px(40.))
                 .px(px(8.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .cursor_pointer()
                 .hover(|style| style.bg(color("--background-mod-normal")))
                 .flex()
@@ -2195,10 +2195,10 @@ impl Root {
                             div()
                                 .size(px(24.))
                                 .flex_none()
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .children(
                                     picture
-                                        .map(|picture| img(picture).size(px(24.)).rounded_full()),
+                                        .map(|picture| img(picture).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.)))),
                                 )
                                 .into_any_element(),
                             user.username.clone(),
@@ -2231,7 +2231,7 @@ impl Root {
                     .w(field.size.width)
                     .max_h(px(210.))
                     .p(px(4.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(color("--background-surface-higher"))
@@ -2396,7 +2396,7 @@ impl Root {
                             .id("audit-load-more")
                             .h(px(40.))
                             .px(px(15.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--control-secondary-border-default"))
                             .bg(color("--control-secondary-background-default"))

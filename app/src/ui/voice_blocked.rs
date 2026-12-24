@@ -423,14 +423,14 @@ impl Root {
                 div()
                     .flex_none()
                     .size(px(32.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .overflow_hidden()
                     .bg(color("--background-mod-strong"))
                     .flex()
                     .items_center()
                     .justify_center()
                     .when_some(picture, |this, picture| {
-                        this.child(img(picture).size(px(32.)).rounded_full())
+                        this.child(img(picture).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.))))
                     })
                     .when(!known, |this| {
                         this.child(icon("dm_profile", 20., "--icon-default"))
@@ -450,11 +450,11 @@ impl Root {
                             .left_0()
                             .top_0()
                             .size(px(20.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .overflow_hidden()
                             .bg(color("--background-mod-strong"))
                             .children(
-                                first.map(|picture| img(picture).size(px(20.)).rounded_full()),
+                                first.map(|picture| img(picture).size(px(20.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             ),
                     )
                     .child(
@@ -463,13 +463,13 @@ impl Root {
                             .right_0()
                             .bottom_0()
                             .size(px(22.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .border_2()
                             .border_color(color("--background-surface-high"))
                             .overflow_hidden()
                             .bg(color("--background-mod-strong"))
                             .children(
-                                second.map(|picture| img(picture).size(px(18.)).rounded_full()),
+                                second.map(|picture| img(picture).size(px(18.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             ),
                     )
                     .into_any_element()

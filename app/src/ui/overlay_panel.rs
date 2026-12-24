@@ -150,7 +150,7 @@ fn switch(on: bool) -> gpui::Div {
                 .top(px(2.))
                 .left(px(if on { 26. } else { 2. }))
                 .size(px(18.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(gpui::white()),
         )
 }
@@ -172,14 +172,14 @@ fn radio(on: bool) -> gpui::Div {
         .child(
             div()
                 .size(px(18.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .border_2()
                 .border_color(tint)
                 .flex()
                 .items_center()
                 .justify_center()
                 .when(on, |this| {
-                    this.child(div().size(px(8.)).rounded_full().bg(tint))
+                    this.child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(tint))
                 }),
         )
 }

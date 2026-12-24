@@ -627,7 +627,7 @@ impl Root {
                 .size(px(32.))
                 .my(px(-4.))
                 .ml(px(-4.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .cursor_pointer()
                 .on_click(move |_, window, _| {
                     super::plugin_hooks::voice_messages_in_background::record_started(
@@ -1712,11 +1712,11 @@ impl Root {
                         div()
                             .size(px(32.))
                             .flex_none()
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .overflow_hidden()
                             .bg(color("--background-base-lower"))
                             .when_some(picture, |this, picture| {
-                                this.child(gpui::img(picture).size(px(32.)).rounded_full())
+                                this.child(gpui::img(picture).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.))))
                             }),
                     )
                     .child(
@@ -2182,7 +2182,7 @@ impl Root {
                 this.child(
                     div()
                         .size(px(4.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--text-feedback-critical")),
                 )
             })

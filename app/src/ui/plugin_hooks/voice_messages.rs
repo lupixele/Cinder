@@ -572,7 +572,7 @@ impl Root {
                     .text_color(color("--text-default"))
                     .flex()
                     .items_center()
-                    .child(div().size(px(16.)).rounded_full().bg(color(if recording {
+                    .child(div().size(px(16.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color(if recording {
                         "--status-danger"
                     } else {
                         "--control-secondary-background-default"

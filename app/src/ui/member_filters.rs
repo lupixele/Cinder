@@ -869,7 +869,7 @@ impl Root {
                                 .left(px(5.25))
                                 .top(px(5.25))
                                 .size(px(7.5))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--control-brand-foreground")),
                         )
                         .into_any_element()
@@ -1027,7 +1027,7 @@ impl Root {
                 (false, Some(colors)) => div()
                     .size(px(12.))
                     .child(gpui::img(super::role_gradient::circle(&colors, 12, 1.)).size(px(12.))),
-                (false, None) => div().size(px(12.)).rounded_full().bg(gpui::rgb(tint)),
+                (false, None) => div().size(px(12.)).rounded(px(crate::ui::theme_radius(9999.))).bg(gpui::rgb(tint)),
             };
             let checked = filters.roles.contains(&role);
             rows.push(

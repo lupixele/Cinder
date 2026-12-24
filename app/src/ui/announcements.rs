@@ -430,7 +430,7 @@ impl Root {
         let face = div()
             .flex_none()
             .size(px(24.))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .bg(color("--background-base-lowest"))
             .overflow_hidden()
             .flex()
@@ -440,7 +440,7 @@ impl Root {
             .line_height(px(16.))
             .text_color(color("--text-strong"));
         match picture {
-            Some(image) => face.child(img(image).size(px(24.)).rounded_full()),
+            Some(image) => face.child(img(image).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.)))),
             None => face.child(user.display_name().chars().take(1).collect::<String>()),
         }
     }
@@ -580,7 +580,7 @@ impl Root {
                 // Module 63104 `sx.A` at `size = 12`: 12px role-coloured disc with a 9px contrast-picked LinkIcon.
                 div()
                     .size(px(12.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .flex_none()
                     .mr(px(4.))
                     .bg(role_rgba)
@@ -598,7 +598,7 @@ impl Root {
                 // `.roleColor_p3g15p`: 8px circle with 1px border (20% over `--border-muted`) and 4px trailing margin.
                 div()
                     .size(px(8.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .flex_none()
                     .mr(px(4.))
                     .bg(role_rgba)
@@ -831,7 +831,7 @@ impl Root {
                         .child(
                             div()
                                 .size(px(68.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(rgba(0x97979f14))
                                 .flex()
                                 .items_center()
@@ -1261,10 +1261,10 @@ impl Root {
             .items_center()
             .justify_center()
             .child(match picture {
-                Some(picture) => img(picture).size(px(50.)).rounded_full().into_any_element(),
+                Some(picture) => img(picture).size(px(50.)).rounded(px(crate::ui::theme_radius(9999.))).into_any_element(),
                 None => div()
                     .size(px(50.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-base-lower"))
                     .flex()
                     .items_center()
@@ -1458,7 +1458,7 @@ impl Root {
                                             div()
                                                 .mr(px(12.))
                                                 .size(px(16.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(color("--background-base-lowest"))
                                                 .flex()
                                                 .items_center()

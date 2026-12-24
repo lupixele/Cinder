@@ -103,7 +103,7 @@ impl Root {
                 div()
                     .id(SharedString::from(format!("whos-watching-avatar-{uid}")))
                     .size(px(20.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .overflow_hidden()
                     .bg(color("--background-mod-normal"))
                     .cursor_pointer()
@@ -114,7 +114,7 @@ impl Root {
                     .items_center()
                     .justify_center()
                     .child(match image {
-                        Some(image) => img(image).size(px(20.)).rounded_full().into_any_element(),
+                        Some(image) => img(image).size(px(20.)).rounded(px(crate::ui::theme_radius(9999.))).into_any_element(),
                         None => div()
                             .text_size(px(11.))
                             .text_color(color("--text-default"))
@@ -167,7 +167,7 @@ impl Root {
                                 div()
                                     .px(px(5.))
                                     .h(px(20.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(color("--background-mod-subtle"))
                                     .flex()
                                     .items_center()

@@ -194,7 +194,7 @@ impl Root {
                             .left(px(16.))
                             .px(px(8.))
                             .h(px(18.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(linear_gradient(
                                 90.,
                                 linear_color_stop(rgba(0xb845c1ff), 0.),
@@ -294,7 +294,7 @@ impl Root {
                                     .top(px(14.))
                                     .right(px(14.))
                                     .size(px(32.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(rgba(0x00000055))
                                     .hover(|s| s.bg(rgba(0x00000088)))
                                     .cursor_pointer()
@@ -357,7 +357,7 @@ impl Root {
                                         div()
                                             .px(px(10.))
                                             .py(px(4.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(rgba(0xb845c133))
                                             .border_1()
                                             .border_color(rgba(0xe060a888))

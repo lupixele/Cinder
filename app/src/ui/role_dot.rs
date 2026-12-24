@@ -13,7 +13,7 @@ pub(super) fn dot(role: u32) -> Div {
             .left(px(inset))
             .top(px(inset))
             .size(px(size))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
     };
     div()
         .relative()
@@ -32,7 +32,7 @@ pub(super) fn dot_gradient(colors: &dc_state::RoleColors) -> Div {
             .left(px(inset))
             .top(px(inset))
             .size(px(size))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
     };
     div()
         .relative()

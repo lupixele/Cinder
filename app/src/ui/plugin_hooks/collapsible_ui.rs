@@ -383,7 +383,7 @@ impl Root {
                             .items_center()
                             .gap(px(8.))
                             .when_some(avatar, |row, img_arc| {
-                                row.child(gpui::img(img_arc).size(px(28.)).rounded_full())
+                                row.child(gpui::img(img_arc).size(px(28.)).rounded(px(crate::ui::theme_radius(9999.))))
                             })
                             .child(
                                 div()

@@ -249,7 +249,7 @@ impl Root {
         let btn = div()
             .id(KEY)
             .size(px(24.))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             // `.copyButton_hpQ_E_{opacity:0}`, `.visible` while the popout is hovered or focused.
             .opacity(0.)
             .group_hover("status-popout", |style| style.opacity(1.))

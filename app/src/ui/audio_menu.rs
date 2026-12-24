@@ -295,12 +295,12 @@ impl Root {
             .id(id)
             .h(px(52.))
             .p(px(8.))
-            .rounded(px(2.))
+            .rounded(px(crate::ui::theme_radius(2.)))
             .flex()
             .items_center()
             .when(open, |this| {
                 this.bg(tone(call, "--interactive-background-hover"))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
             })
             .on_hover(cx.listener(move |this, inside: &bool, _, cx| {
                 if *inside && let Some(menu) = this.audio_menu.as_mut() {
@@ -406,14 +406,14 @@ impl Root {
                     .id(SharedString::from(format!("audio-sub-{index}")))
                     .h(px(if detail.is_some() { 52. } else { 36. }))
                     .p(px(8.))
-                    .rounded(px(2.))
+                    .rounded(px(crate::ui::theme_radius(2.)))
                     .cursor_pointer()
                     .flex()
                     .items_center()
                     .hover(|style| {
                         style
                             .bg(tone(call, "--interactive-background-hover"))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if device_row {
@@ -499,7 +499,7 @@ impl Root {
                         .max_w(px(SUBMENU_MAX_W))
                         .overflow_hidden()
                         .p(px(8.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(tone(call, "--border-subtle"))
                         .bg(tone(call, "--background-surface-higher"))
@@ -592,7 +592,7 @@ impl Root {
             .w(px(MENU_WIDTH))
             .overflow_hidden()
             .p(px(8.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(tone(call, "--border-subtle"))
             .bg(tone(call, "--background-surface-higher"))
@@ -687,14 +687,14 @@ impl Root {
                         .id("audio-deafen")
                         .h(px(36.))
                         .p(px(8.))
-                        .rounded(px(2.))
+                        .rounded(px(crate::ui::theme_radius(2.)))
                         .cursor_pointer()
                         .flex()
                         .items_center()
                         .hover(|style| {
                             style
                                 .bg(tone(call, "--interactive-background-hover"))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                         })
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_self_deaf(cx)))
                         .child(
@@ -713,7 +713,7 @@ impl Root {
                             div()
                                 .flex_none()
                                 .size(px(20.))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .border_1()
                                 .border_color(if deafened {
                                     color("--checkbox-border-selected-default")
@@ -752,14 +752,14 @@ impl Root {
                 .id("audio-voice-settings")
                 .h(px(36.))
                 .p(px(8.))
-                .rounded(px(2.))
+                .rounded(px(crate::ui::theme_radius(2.)))
                 .cursor_pointer()
                 .flex()
                 .items_center()
                 .hover(|style| {
                     style
                         .bg(tone(call, "--interactive-background-hover"))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                 })
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.audio_menu = None;

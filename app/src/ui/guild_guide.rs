@@ -411,7 +411,7 @@ impl Root {
                     div()
                         .flex_none()
                         .size(px(20.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--brand-500"))
                         .flex()
                         .items_center()
@@ -772,13 +772,13 @@ impl Root {
                                     .left(px(20.))
                                     .top(px(-20.))
                                     .size(px(48.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(color("--background-base-low"))
                                     .children(
                                         self.images
                                             .get(&avatar_source(author).0)
                                             .cloned()
-                                            .map(|picture| img(picture).size_full().rounded_full()),
+                                            .map(|picture| img(picture).size_full().rounded(px(crate::ui::theme_radius(9999.)))),
                                     ),
                             ),
                     );
@@ -872,7 +872,7 @@ impl Root {
                                 div()
                                     .size(px(20.))
                                     .m(px(2.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .border(px(2.))
                                     .border_color(color("--icon-muted"))
                                     .into_any_element()

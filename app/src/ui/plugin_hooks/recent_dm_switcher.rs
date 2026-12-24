@@ -342,7 +342,7 @@ impl Root {
                         card.child(
                             div()
                                 .size(px(36.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .overflow_hidden()
                                 .bg(color("--background-mod-subtle"))
                                 .flex()
@@ -350,7 +350,7 @@ impl Root {
                                 .justify_center()
                                 .child(match avatar {
                                     Some(pic) => {
-                                        img(pic).size(px(36.)).rounded_full().into_any_element()
+                                        img(pic).size(px(36.)).rounded(px(crate::ui::theme_radius(9999.))).into_any_element()
                                     }
                                     None => icon("chat_bubble", 18., "--interactive-text-default")
                                         .into_any_element(),

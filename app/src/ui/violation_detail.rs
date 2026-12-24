@@ -296,7 +296,7 @@ impl Root {
                                             .flex_shrink_0()
                                             .mt(px(7.))
                                             .size(px(5.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(color("--text-strong")),
                                     )
                                     .child(
@@ -325,7 +325,7 @@ impl Root {
                                                 .flex_shrink_0()
                                                 .mt(px(7.))
                                                 .size(px(5.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(color("--text-strong")),
                                         )
                                         .child(

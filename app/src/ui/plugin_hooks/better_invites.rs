@@ -94,7 +94,7 @@ impl Root {
         let tip = div()
             .id(SharedString::from(format!("bi-expiry-{key}")))
             .size(px(18.))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .flex()
             .items_center()
             .justify_center()
@@ -165,11 +165,11 @@ impl Root {
                         .id(SharedString::from(format!("bi-inviter-{key}-{uid}")))
                         .size(px(18.))
                         .flex_none()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
                         .bg(color("--background-mod-subtle"))
                         .cursor_pointer()
-                        .children(picture.map(|pic| img(pic).size(px(18.)).rounded_full()))
+                        .children(picture.map(|pic| img(pic).size(px(18.)).rounded(px(crate::ui::theme_radius(9999.)))))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             this.open_full_profile(uid, window, cx);

@@ -737,7 +737,7 @@ impl Root {
             let tile = div()
                 .id(SharedString::from(format!("em-guild-{id}")))
                 .size(px(64.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .overflow_hidden()
                 .bg(color("--background-base-lower"))
                 .flex()
@@ -746,7 +746,7 @@ impl Root {
                 .when(cloning, |this| this.opacity(0.5))
                 .when(!cloning, |this| this.cursor_pointer())
                 .child(match picture {
-                    Some(picture) => img(picture).size(px(64.)).rounded_full().into_any_element(),
+                    Some(picture) => img(picture).size(px(64.)).rounded(px(crate::ui::theme_radius(9999.))).into_any_element(),
                     None => div()
                         .w_full()
                         .text_center()

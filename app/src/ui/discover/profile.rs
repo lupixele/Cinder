@@ -468,7 +468,7 @@ impl Root {
             .children((0..3).map(|_| {
                 div()
                     .size(px(8.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--text-muted"))
                     .into_any_element()
             }))
@@ -728,7 +728,7 @@ impl Root {
                             .top(px(-4.))
                             .left(px(16.))
                             .size(px(14.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-surface-highest"))
                             .p(px(2.))
                             .child(icon("discover_fire", 10., "--orange-330")),
@@ -900,7 +900,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .gap(px(4.))
-                .child(div().flex_none().size(px(8.)).rounded_full().bg(color(dot)))
+                .child(div().flex_none().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color(dot)))
                 .child(text(14., 18., 400., "--text-subtle").child(label))
         };
         let body_present = !profile.description.is_empty() || games.is_some() || traits.is_some();

@@ -1709,7 +1709,8 @@ impl Root {
         }
         self.friends_fall_back_to_add(cx);
         let people = self.friends_people(window, cx);
-        let wide = f32::from(window.viewport_size().width) > 1200.;
+        let page_w = self.page_width_for(f32::from(window.viewport_size().width));
+        let wide = f32::from(window.viewport_size().width) > 1200. && page_w >= 680.;
         let layout = super::theme_layout();
         let header: AnyElement = match layout {
             Some(layout) => {
@@ -1762,20 +1763,24 @@ impl Root {
         let activity_panel = wide.then(|| {
             let col = self.active_now_column(cx);
             match layout {
-                Some(layout) => div()
-                    .flex_none()
-                    .h_full()
-                    .flex()
-                    .flex_row()
-                    .child(div().flex_none().w(px(layout.gap)).h_full())
-                    .child(
-                        super::theme_panel("panel-frame-activity", layout, col)
-                            .flex_none()
-                            .h_full()
-                            .flex()
-                            .flex_col(),
-                    )
-                    .into_any_element(),
+                Some(layout) => {
+                    let activity_w = (page_w * 0.32).clamp(320., 420.);
+                    div()
+                        .flex_none()
+                        .h_full()
+                        .flex()
+                        .flex_row()
+                        .child(div().flex_none().w(px(layout.gap)).h_full())
+                        .child(
+                            super::theme_panel("panel-frame-activity", layout, col)
+                                .flex_none()
+                                .w(px(activity_w))
+                                .h_full()
+                                .flex()
+                                .flex_col(),
+                        )
+                        .into_any_element()
+                }
                 None => col,
             }
         });
@@ -1837,7 +1842,7 @@ fn no_private_channels_art() -> impl IntoElement {
                         .left_0()
                         .top_0()
                         .size(px(32.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(fill),
                 )
                 .child(

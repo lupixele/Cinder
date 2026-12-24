@@ -3889,13 +3889,13 @@ impl Root {
                             .child(
                                 div()
                                     .size(px(16.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .overflow_hidden()
                                     // `avatar_XpIUHy:before`, seen when the picture is gone.
                                     .bg(color("--background-mod-subtle"))
                                     .children(
                                         picture.map(|picture| {
-                                            img(picture).size(px(16.)).rounded_full()
+                                            img(picture).size(px(16.)).rounded(px(crate::ui::theme_radius(9999.)))
                                         }),
                                     ),
                             )
@@ -4095,7 +4095,7 @@ impl Root {
                                 .left(px(2.))
                                 .top(px(2.))
                                 .size(px(20.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--white")),
                         )
                         .child(div().absolute().child(icon(
@@ -4272,10 +4272,10 @@ impl Root {
                     .left(px(20.))
                     .top(px(-20.))
                     .size(px(48.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(solid("--background-base-low"))
                     .overflow_hidden()
-                    .children(picture.map(|picture| img(picture).size(px(48.)).rounded_full())),
+                    .children(picture.map(|picture| img(picture).size(px(48.)).rounded(px(crate::ui::theme_radius(9999.))))),
             )
             .into_any_element()
     }
@@ -4753,7 +4753,7 @@ impl Root {
                                 div()
                                     .size(px(8.))
                                     .flex_none()
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(color("--text-brand")),
                             )
                         }),
@@ -4824,7 +4824,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(40.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(solid("--background-base-lowest"))
                             .flex()
                             .items_center()
@@ -5819,7 +5819,7 @@ impl Root {
                                             .w(px(48.))
                                             .h(px(51.))
                                             .flex_none()
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(solid("--background-base-lower"))
                                             .flex()
                                             .items_center()
@@ -6045,14 +6045,14 @@ impl Root {
                                 div()
                                     .size(px(48.))
                                     .flex_none()
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .overflow_hidden()
-                                    .child(img(picture).size(px(48.)).rounded_full())
+                                    .child(img(picture).size(px(48.)).rounded(px(crate::ui::theme_radius(9999.))))
                             } else {
                                 div()
                                     .size(px(48.))
                                     .flex_none()
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(solid("--background-base-lowest"))
                                     .flex()
                                     .items_center()
@@ -6125,7 +6125,7 @@ impl Root {
                         .w(px(46.))
                         .h(px(48.))
                         .flex_none()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(solid("--background-base-lowest"))
                         .flex()
                         .items_center()
@@ -6520,7 +6520,7 @@ impl Root {
                             .right(px(16.))
                             .top(px(16.))
                             .size(px(28.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(gpui::white())
                             .flex()
                             .items_center()
@@ -8867,7 +8867,7 @@ impl Root {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .children(picture.map(|picture| img(picture).size(px(20.)).rounded_full()))
+                    .children(picture.map(|picture| img(picture).size(px(20.)).rounded(px(crate::ui::theme_radius(9999.)))))
                     .child(
                         text(16., 20., 400., "--text-default")
                             .flex_1()

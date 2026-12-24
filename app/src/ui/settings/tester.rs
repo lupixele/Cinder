@@ -622,7 +622,7 @@ impl Root {
                                         div()
                                             .mt(px(7.))
                                             .size(px(5.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .flex_none()
                                             .bg(color("--text-subtle")),
                                     )

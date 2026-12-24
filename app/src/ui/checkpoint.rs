@@ -5420,7 +5420,7 @@ impl Root {
             div()
                 .id("checkpoint-status-menu-overlay")
                 .p(px(8.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(menu_bg)
                 .when(themed, |this| this.border_1().border_color(menu_border))
                 .flex()
@@ -5430,7 +5430,7 @@ impl Root {
                         .id("checkpoint-status-menu-entry")
                         .w_full()
                         .p(px(8.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .flex()
                         .items_center()
                         .gap(px(8.))
@@ -5511,7 +5511,7 @@ impl Root {
                 .id("checkpoint-user-profile-popout-card")
                 .debug_selector(|| "checkpoint-user-profile-popout-card".into())
                 .w_full()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(overlay_bg)
                 .when(palette.themed, |d| {
                     d.border_1().border_color(palette.token("--user-profile-border"))
@@ -5577,7 +5577,7 @@ impl Root {
             .id("checkpoint-intro-rail-tile")
             .relative()
             .size(px(40.))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .overflow_hidden()
             .bg(rgba(CYAN_PRIMARY))
             .cursor_pointer()
@@ -5586,12 +5586,12 @@ impl Root {
             .justify_center()
             // `.introButton_5W92_n`: `linear-gradient(-45deg, #000, rgba(0,0,0,.5) 50%, #000)` over `#34E2F1`.
             // Composites to alpha 1.0 at both corners and 0.5 along the center diagonal.
-            .child(div().absolute().inset_0().rounded_full().bg(rgba(0x00000080)))
+            .child(div().absolute().inset_0().rounded(px(crate::ui::theme_radius(9999.))).bg(rgba(0x00000080)))
             .child(
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(linear_gradient(
                         315.,
                         linear_color_stop(rgba(0x000000ff), 0.0),
@@ -5602,7 +5602,7 @@ impl Root {
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(linear_gradient(
                         135.,
                         linear_color_stop(rgba(0x000000ff), 0.0),
@@ -5706,7 +5706,7 @@ impl Root {
             .top(px(4.))
             .right(px(4.))
             .size(px(32.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(gpui::transparent_black())
             .cursor_pointer()
@@ -5745,7 +5745,7 @@ impl Root {
             .w(px(240.))
             // The 16px padding, less the 1px ring drawn as a border here.
             .p(px(15.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(bg)
             .border_1()
             .border_color(border)
@@ -5815,7 +5815,7 @@ impl Root {
                     .w_full()
                     .h(px(32.))
                     .px(px(11.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--control-primary-border-default"))
                     .bg(color("--control-primary-background-default"))
@@ -5866,7 +5866,7 @@ impl Root {
             .bottom(px(74.))
             .w(px(280.))
             .p(px(16.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(bg)
             .border_1()
             .border_color(border)
@@ -5925,7 +5925,7 @@ impl Root {
                     .mt(px(4.))
                     .h(px(34.))
                     .w_full()
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--control-primary-background-default"))
                     .hover(|s| s.bg(color("--control-primary-background-hover")))
                     .flex()
@@ -6012,7 +6012,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(px_size * 0.42))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .border_2()
                             .border_color(rgba(CYAN_PRIMARY))
                             .bg(rgba(0x062028cc))
@@ -7131,7 +7131,7 @@ impl Root {
                                 div()
                                     .absolute()
                                     .size(px(8.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(dot_color)
                                     .opacity(dot_t)
                                     .paint_scale(dot_scale, point(0.5, 0.5)),
@@ -8593,23 +8593,23 @@ impl Root {
                         .left(px(10. * unit))
                         .top(px(10. * unit))
                         .size(px(side))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(rgba(0x000000b3)),
                 )
                 .child(
                     div()
                         .absolute()
                         .inset_0()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
                         .bg(rgba(primary))
-                        .children(picture.map(|picture| img(picture).size_full().rounded_full())),
+                        .children(picture.map(|picture| img(picture).size_full().rounded(px(crate::ui::theme_radius(9999.))))),
                 )
                 .child(
                     div()
                         .absolute()
                         .inset_0()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .border(px(2. * unit))
                         .border_color(rgba(0x000000ff)),
                 )
@@ -9426,7 +9426,7 @@ impl Root {
                     img(im)
                         .size(px(40.))
                         .flex_none()
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .object_fit(ObjectFit::Cover)
                         .into_any_element()
                 })
@@ -9439,7 +9439,7 @@ impl Root {
                     div()
                         .size(px(40.))
                         .flex_none()
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(primary)
                         .flex()
@@ -9511,7 +9511,7 @@ impl Root {
                     img(im)
                         .size(px(40.))
                         .flex_none()
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .object_fit(ObjectFit::Cover)
                         .into_any_element()
                 })

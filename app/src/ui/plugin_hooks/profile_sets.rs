@@ -194,7 +194,7 @@ impl Root {
                             div()
                                 .size(px(thumb_sz))
                                 .flex_none()
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(gpui::rgba((accent << 8) | 0xff))
                                 .flex()
                                 .items_center()

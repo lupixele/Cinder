@@ -202,7 +202,7 @@ fn count_row() -> gpui::Div {
 fn dot(size: f32, filled: bool) -> AnyElement {
     let diameter = size * 16. / 24.;
     let inset = (size - diameter) / 2.;
-    let circle = div().size(px(diameter)).rounded_full();
+    let circle = div().size(px(diameter)).rounded(px(crate::ui::theme_radius(9999.)));
     let circle = if filled {
         circle.bg(color("--status-online"))
     } else {

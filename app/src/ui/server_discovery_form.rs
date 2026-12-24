@@ -364,7 +364,7 @@ impl Root {
                                         .id(SharedString::from(format!("discovery-popular-{tag}")))
                                         .h(px(36.))
                                         .px(px(12.))
-                                        .rounded_full()
+                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                         .border_1()
                                         .border_color(color("--border-subtle"))
                                         .flex()
@@ -589,7 +589,7 @@ impl Root {
                             .flex()
                             .items_center()
                             .gap(px(4.))
-                            .child(div().size(px(8.)).rounded_full().bg(color("--text-muted")))
+                            .child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color("--text-muted")))
                             .child(
                                 div()
                                     .text_size(px(12.))

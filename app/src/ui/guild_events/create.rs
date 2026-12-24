@@ -1673,11 +1673,11 @@ impl Root {
                     .child(match avatar {
                         Some(image) => gpui::img(image)
                             .size(px(20.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .into_any_element(),
                         None => div()
                             .size(px(20.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-brand"))
                             .into_any_element(),
                     })

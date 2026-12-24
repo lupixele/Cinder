@@ -1551,7 +1551,7 @@ impl Root {
                 gpui::div()
                     .mt(px(16.))
                     .size(px(64.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-mod-strong"))
                     .flex()
                     .items_center()

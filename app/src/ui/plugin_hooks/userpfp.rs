@@ -948,7 +948,7 @@ impl Root {
         let avatar = |image: Option<std::sync::Arc<gpui::Image>>, active: bool| {
             div()
                 .size(px(80.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .overflow_hidden()
                 .border_3()
                 .border_color(color(if active {
@@ -959,7 +959,7 @@ impl Root {
                 .children(image.map(|image| {
                     img(image)
                         .size_full()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .object_fit(gpui::ObjectFit::Cover)
                 }))
         };

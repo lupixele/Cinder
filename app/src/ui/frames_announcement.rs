@@ -285,7 +285,7 @@ impl Root {
                     .top(px(20.))
                     .right(px(20.))
                     .size(px(32.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .flex()
                     .items_center()
                     .justify_center()

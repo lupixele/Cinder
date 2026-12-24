@@ -631,7 +631,7 @@ impl Root {
                 div()
                     .ml(px(12.))
                     .size(px(4.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-mod-strong")),
             )
             .child(div().flex_none().w(px(4.)))
@@ -997,10 +997,10 @@ impl Root {
                             .mr(px(12.))
                             .size(px(40.))
                             .when(loading_avatar, |this| {
-                                this.rounded_full().bg(color("--background-mod-subtle"))
+                                this.rounded(px(crate::ui::theme_radius(9999.))).bg(color("--background-mod-subtle"))
                             })
                             .children(
-                                avatar.map(|avatar| img(avatar).size(px(40.)).rounded_full()),
+                                avatar.map(|avatar| img(avatar).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             ),
                     )
                     .child(
@@ -1197,7 +1197,7 @@ impl Root {
                 let avatar = div()
                     .relative()
                     .size(px(20.))
-                    .children(picture.map(|picture| img(picture).size(px(20.)).rounded_full()))
+                    .children(picture.map(|picture| img(picture).size(px(20.)).rounded(px(crate::ui::theme_radius(9999.)))))
                     .child(super::status_dot_small(
                         &presence,
                         "--background-base-lower",

@@ -152,7 +152,7 @@ fn line(group: &Group, index: usize, compact: bool, spacing: f32, rem: f32) -> A
                         .left(px(rem))
                         .top(px(0.25 * rem))
                         .size(px((2.5 * rem).min(40.)))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--text-default"))
                         .opacity(0.08),
                 )

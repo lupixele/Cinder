@@ -170,7 +170,7 @@ impl Root {
             .relative()
             .flex_none()
             .size(px(40.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(color("--background-mod-subtle"))
             .hover(|style| style.bg(color("--background-brand")))
             .flex()
@@ -218,7 +218,7 @@ impl Root {
                     || {
                         div()
                             .size(px(28.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--background-mod-normal"))
                             .flex()
                             .items_center()
@@ -228,14 +228,14 @@ impl Root {
                             .child(guild.acronym())
                             .into_any_element()
                     },
-                    |image| img(image).size(px(28.)).rounded(px(8.)).into_any_element(),
+                    |image| img(image).size(px(28.)).rounded(px(crate::ui::theme_radius(8.))).into_any_element(),
                 );
             rows = rows.child(
                 div()
                     .id(SharedString::from(format!("{prefix}-row-{guild_id}")))
                     .px(px(10.))
                     .py(px(8.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(color("--background-surface-high"))
@@ -264,7 +264,7 @@ impl Root {
                             .id(SharedString::from(format!("{prefix}-restore-{guild_id}")))
                             .px(px(10.))
                             .py(px(5.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .border_1()
                             .border_color(color("--control-secondary-border-default"))
                             .bg(color("--control-secondary-background-default"))
@@ -358,7 +358,7 @@ impl Root {
                         .self_start()
                         .px(px(12.))
                         .py(px(7.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .border_1()
                         .border_color(color("--control-secondary-border-default"))
                         .bg(color("--control-secondary-background-default"))

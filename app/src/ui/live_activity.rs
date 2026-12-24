@@ -892,7 +892,7 @@ pub(super) fn stream_preview_popout(
     div()
         .max_w(px(252.))
         .w(px(252.))
-        .rounded(px(12.))
+        .rounded(px(crate::ui::theme_radius(12.)))
         .border_1()
         .border_color(color("--border-subtle"))
         .bg(color("--background-surface-high"))
@@ -927,7 +927,7 @@ pub(super) fn stream_preview_popout(
                 .children(thumb.map(|im| {
                     img(im)
                         .size_full()
-                        .when(hide_tip, |el| el.rounded_b(px(11.)))
+                        .when(hide_tip, |el| el.rounded_b(px(crate::ui::theme_radius(11.))))
                         .object_fit(gpui::ObjectFit::Cover)
                 }))
                 .child(
@@ -1440,13 +1440,13 @@ impl Root {
                                 div()
                                     .flex_1()
                                     .h(px(2.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(color("--opacity-16"))
                                     .child(
                                         div()
                                             .w(relative(progress))
                                             .h_full()
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(strong),
                                     ),
                             )
@@ -1485,7 +1485,7 @@ impl Root {
                                         .when(!large, |this| this.w_full())
                                         .px(px(12.))
                                         .h(px(32.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .border_1()
                                         .border_color(color("--control-secondary-border-default"))
                                         .bg(color("--control-secondary-background-default"))
@@ -1546,7 +1546,7 @@ impl Root {
                             .when(!large, |d| d.w_full())
                             .h(px(32.))
                             .px(px(12.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--control-secondary-border-default"))
                             .bg(color("--control-secondary-background-default"))
@@ -1592,7 +1592,7 @@ impl Root {
                                     "activity-connect-{user}-{index}-{large}"
                                 )))
                                 .h(px(32.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .bg(color("--control-secondary-background-default"))
                                 .hover(|s| s.bg(color("--control-secondary-background-hover")))
                                 .flex()
@@ -1628,7 +1628,7 @@ impl Root {
                                 )))
                                 .h(px(32.))
                                 .px(px(11.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .border_1()
                                 .border_color(color("--control-secondary-border-default"))
                                 .bg(color("--control-secondary-background-default"))
@@ -1677,7 +1677,7 @@ impl Root {
                                         .relative()
                                         .h(px(32.))
                                         .px(px(11.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .border_1()
                                         .border_color(color("--control-secondary-border-default"))
                                         .bg(color("--control-secondary-background-default"))
@@ -1719,7 +1719,7 @@ impl Root {
                                     // menu when crossing down from "Play", priority 210 paints cleanly above tooltip caret (200).
                                     let popover_card = div()
                                         .p(px(6.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .border_1()
                                         .border_color(color("--border-subtle"))
                                         .bg(color("--background-surface-highest"))
@@ -1753,7 +1753,7 @@ impl Root {
                                                 )))
                                                 .px(px(8.))
                                                 .py(px(6.))
-                                                .rounded(px(4.))
+                                                .rounded(px(crate::ui::theme_radius(4.)))
                                                 .hover(|s| s.bg(color("--background-mod-subtle")))
                                                 .cursor_pointer()
                                                 .flex()
@@ -1852,7 +1852,7 @@ impl Root {
                             .when(!large, |this| this.w_full())
                             .px(px(11.))
                             .h(px(32.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--control-secondary-border-default"))
                             .bg(color("--control-secondary-background-default"))
@@ -1890,7 +1890,7 @@ impl Root {
                             // `$.FD` (993401): the secondary `sm` button of 821609, 1px border.
                             .px(px(11.))
                             .h(px(32.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--control-secondary-border-default"))
                             .bg(color("--control-secondary-background-default"))
@@ -2060,7 +2060,7 @@ impl Root {
                                 let large_box = div()
                                     .w(px(image_size))
                                     .h(px(poster_height))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .overflow_hidden()
                                     .when(show_fallback, |image| {
                                         image
@@ -2082,7 +2082,7 @@ impl Root {
                                             .w(px(image_size))
                                             .h(px(poster_height))
                                             .object_fit(gpui::ObjectFit::Cover)
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                     }));
                                 let large_el = if let Some(tip) = large_tip.clone() {
                                     self.with_tip(
@@ -2103,7 +2103,7 @@ impl Root {
                                 let small_el = small.map(|picture| {
                                     let badge = div()
                                         .size(px(small_size))
-                                        .rounded_full()
+                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                         .border_2()
                                         .border_color(card_background)
                                         .bg(card_background)
@@ -2112,7 +2112,7 @@ impl Root {
                                             img(picture)
                                                 .size_full()
                                                 .object_fit(gpui::ObjectFit::Cover)
-                                                .rounded_full(),
+                                                .rounded(px(crate::ui::theme_radius(9999.))),
                                         );
                                     let inner = if let Some(tip) = small_tip.clone() {
                                         self.with_tip(

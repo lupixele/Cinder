@@ -456,7 +456,7 @@ impl Root {
                                             div()
                                                 .flex_none()
                                                 .size(px(18.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .border_2()
                                                 .border_color(if sel {
                                                     color("--control-primary-background-default")
@@ -470,7 +470,7 @@ impl Root {
                                                     d.child(
                                                         div()
                                                             .size(px(8.))
-                                                            .rounded_full()
+                                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                                             .bg(color(
                                                                 "--control-primary-background-default",
                                                             )),

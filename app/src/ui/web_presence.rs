@@ -257,7 +257,7 @@ impl Root {
                                 .cursor_pointer()
                                 .w(px(40.))
                                 .h(px(22.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .p(px(3.))
                                 .bg(if enabled {
                                     color("--control-primary-background-default")
@@ -267,7 +267,7 @@ impl Root {
                                 .flex()
                                 .items_center()
                                 .when(enabled, |d| d.justify_end())
-                                .child(div().size(px(16.)).rounded_full().bg(color("--white")))
+                                .child(div().size(px(16.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color("--white")))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if let Some(m) = this.web_presence_modal.as_mut() {
                                         match feature {

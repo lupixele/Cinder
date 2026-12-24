@@ -145,7 +145,7 @@ impl Root {
                 div()
                     .relative()
                     .size(px(56.))
-                    .children(avatar.map(|picture| img(picture).size(px(56.)).rounded_full()))
+                    .children(avatar.map(|picture| img(picture).size(px(56.)).rounded(px(crate::ui::theme_radius(9999.)))))
                     .child(
                         div()
                             .absolute()
@@ -153,7 +153,7 @@ impl Root {
                             .top(px(32.))
                             .size(px(32.))
                             .p(px(4.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-surface-high"))
                             .child(icon(badge, 24., "--icon-subtle")),
                     ),

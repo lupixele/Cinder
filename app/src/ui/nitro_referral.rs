@@ -317,7 +317,7 @@ impl Root {
                                                 .child(
                                                     div()
                                                         .size(px(32.))
-                                                        .rounded_full()
+                                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                                         .bg(color("--background-surface-higher"))
                                                         .flex()
                                                         .items_center()

@@ -1539,7 +1539,7 @@ impl Root {
                 div()
                     .flex_none()
                     .size(px(24.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .border_2()
                     .border_color(color(if selected {
                         "--background-brand"
@@ -1553,7 +1553,7 @@ impl Root {
                         this.child(
                             div()
                                 .size(px(12.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--background-brand")),
                         )
                     }),
@@ -1847,7 +1847,7 @@ impl Root {
                     div()
                         .size(px(24.))
                         .flex_none()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
                         .bg(rgba(0xffffff26))
                         .flex()
@@ -1856,7 +1856,7 @@ impl Root {
                         .child(match avatar_img {
                             Some(im) => img(im)
                                 .size_full()
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .object_fit(gpui::ObjectFit::Cover)
                                 .into_any_element(),
                             None => div()
@@ -1956,7 +1956,7 @@ impl Root {
                 div()
                     .when(idx > 0, |d| d.ml(px(-8.)))
                     .size(px(avatar_px))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .border_2()
                     .border_color(color("--background-surface-higher"))
                     .bg(color("--background-brand"))
@@ -1967,7 +1967,7 @@ impl Root {
                     .child(match pic {
                         Some(image) => img(image)
                             .size_full()
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .object_fit(gpui::ObjectFit::Cover)
                             .into_any_element(),
                         None => {

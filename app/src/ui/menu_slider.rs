@@ -245,7 +245,7 @@ pub(super) fn track_layers(
         .ml(px(-grabber_size / 2.))
         .top(px((SLIDER_HEIGHT - grabber_size) / 2.))
         .size(px(grabber_size))
-        .rounded_full()
+        .rounded(px(crate::ui::theme_radius(9999.)))
         .bg(gpui::white())
         .border_1()
         .border_color(palette.resolve(super::settings::client_theme::slider_grabber_border_token()))

@@ -1065,7 +1065,7 @@ impl Root {
                                         .mt(px(2.))
                                         .w(px(40.))
                                         .h(px(24.))
-                                        .rounded_full()
+                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                         .p(px(3.))
                                         .bg(if override_enabled {
                                             color("--control-primary-background-default")
@@ -1076,7 +1076,7 @@ impl Root {
                                         .items_center()
                                         .when(override_enabled, |d| d.justify_end())
                                         .child(
-                                            div().size(px(18.)).rounded_full().bg(color("--white")),
+                                            div().size(px(18.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color("--white")),
                                         ),
                                 ),
                         )
@@ -1251,7 +1251,7 @@ impl Root {
                                     div()
                                         .w(px(36.))
                                         .h(px(20.))
-                                        .rounded_full()
+                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                         .p(px(2.))
                                         .bg(if is_default {
                                             color("--control-primary-background-default")
@@ -1262,7 +1262,7 @@ impl Root {
                                         .items_center()
                                         .when(is_default, |d| d.justify_end())
                                         .child(
-                                            div().size(px(16.)).rounded_full().bg(color("--white")),
+                                            div().size(px(16.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color("--white")),
                                         ),
                                 ),
                         )

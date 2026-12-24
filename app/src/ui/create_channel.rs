@@ -84,7 +84,7 @@ pub(super) fn switch(on: bool) -> gpui::Div {
                 .top(px(2.))
                 .left(px(if on { 26. } else { 2. }))
                 .size(px(18.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(gpui::rgb(0xffffff)),
         )
 }
@@ -124,7 +124,7 @@ pub(super) fn switch_dimmed(on: bool, behind: &str) -> gpui::Div {
                 .top(px(4.))
                 .left(px(if on { 28. } else { 5. }))
                 .size(px(16.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(knob),
         )
 }
@@ -134,7 +134,7 @@ pub(super) fn radio(picked: bool) -> gpui::Div {
     div()
         .size(px(20.))
         .flex_none()
-        .rounded_full()
+        .rounded(px(crate::ui::theme_radius(9999.)))
         .border_1()
         .border_color(if picked {
             color("--checkbox-border-selected-default")
@@ -150,7 +150,7 @@ pub(super) fn radio(picked: bool) -> gpui::Div {
         .items_center()
         .justify_center()
         .when(picked, |this| {
-            this.child(div().size(px(8.)).rounded_full().bg(gpui::rgb(0xffffff)))
+            this.child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(gpui::rgb(0xffffff)))
         })
 }
 

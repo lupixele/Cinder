@@ -220,7 +220,7 @@ impl Root {
                         .right(px(2.))
                         .top(px(2.))
                         .size(px(7.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--brand-500")),
                 )
             })

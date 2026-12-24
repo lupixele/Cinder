@@ -169,7 +169,7 @@ impl Root {
                     .items_center()
                     .gap(px(4.))
                     .max_w(px(120.))
-                    .child(div().size(px(6.)).flex_none().rounded_full().bg(dot_color))
+                    .child(div().size(px(6.)).flex_none().rounded(px(crate::ui::theme_radius(9999.))).bg(dot_color))
                     .child(
                         div()
                             .min_w(px(0.))

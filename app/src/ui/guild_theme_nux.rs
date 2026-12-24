@@ -170,7 +170,7 @@ impl Root {
                                     .flex()
                                     .items_center()
                                     .gap(px(8.))
-                                    .child(div().size(px(22.)).rounded_full().bg(if is_personal {
+                                    .child(div().size(px(22.)).rounded(px(crate::ui::theme_radius(9999.))).bg(if is_personal {
                                         rgba(0x5865f2ff)
                                     } else {
                                         rgba(0xeb459eff)
@@ -188,7 +188,7 @@ impl Root {
                                     .flex()
                                     .items_center()
                                     .gap(px(8.))
-                                    .child(div().size(px(22.)).rounded_full().bg(if is_personal {
+                                    .child(div().size(px(22.)).rounded(px(crate::ui::theme_radius(9999.))).bg(if is_personal {
                                         rgba(0x23a55aff)
                                     } else {
                                         rgba(0x57f287ff)
@@ -779,7 +779,7 @@ impl Root {
                                     .relative()
                                     .w_full()
                                     .h(px(14.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(gpui::linear_gradient(
                                         90.,
                                         gpui::linear_color_stop(rgba(0xff3b30ff), 0.),
@@ -802,7 +802,7 @@ impl Root {
                                                 (hue as f32 / 360.).clamp(0.02, 0.94),
                                             ))
                                             .size(px(18.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(color("--white"))
                                             .border_2()
                                             .border_color(rgba(0x00000066)),
@@ -814,7 +814,7 @@ impl Root {
                                     .relative()
                                     .w_full()
                                     .h(px(14.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(gpui::linear_gradient(
                                         90.,
                                         gpui::linear_color_stop(rgba(0x8ea1e1ff), 0.),
@@ -837,7 +837,7 @@ impl Root {
                                                 ((tone as f32 - 15.) / 60.).clamp(0.02, 0.94),
                                             ))
                                             .size(px(18.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(color("--white"))
                                             .border_2()
                                             .border_color(rgba(0x00000066)),
@@ -876,7 +876,7 @@ impl Root {
                                     .relative()
                                     .w_full()
                                     .h(px(8.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(color("--background-mod-strong"))
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -890,7 +890,7 @@ impl Root {
                                         div()
                                             .h_full()
                                             .w(gpui::relative(intensity as f32 / 100.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(color("--control-primary-background-default")),
                                     ),
                             ),

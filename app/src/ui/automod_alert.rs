@@ -327,7 +327,7 @@ fn dot() -> gpui::Div {
     div()
         .size(px(4.))
         .flex_none()
-        .rounded_full()
+        .rounded(px(crate::ui::theme_radius(9999.)))
         .bg(color("--background-mod-subtle"))
 }
 
@@ -756,11 +756,11 @@ impl Root {
         let face = div()
             .flex_none()
             .size(px(size))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .overflow_hidden()
             .bg(color("--background-mod-subtle"));
         match image {
-            Some(image) => face.child(img(image).size(px(size)).rounded_full()),
+            Some(image) => face.child(img(image).size(px(size)).rounded(px(crate::ui::theme_radius(9999.)))),
             None => face
                 .flex()
                 .items_center()
@@ -935,9 +935,9 @@ impl Root {
                         .left(px(16.))
                         .top(px(2.))
                         .size(px(40.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
-                        .children(avatar.map(|avatar| img(avatar).size(px(40.)).rounded_full())),
+                        .children(avatar.map(|avatar| img(avatar).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.))))),
                 )
             })
             .child(

@@ -599,7 +599,7 @@ impl Root {
                 div()
                     .id("activity-pip-mute")
                     .size(px(28.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(gpui::rgba(0x111214cc))
                     .border_1()
                     .border_color(gpui::rgba(0xffffff22))
@@ -1932,14 +1932,14 @@ impl Root {
                                             div()
                                                 .w(px(120.))
                                                 .h(px(5.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(gpui::rgba(0xffffff1f))
                                                 .overflow_hidden()
                                                 .child(
                                                     div()
                                                         .h_full()
                                                         .w(px(fill_w))
-                                                        .rounded_full()
+                                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                                         .bg(gpui::linear_gradient(
                                                             90.,
                                                             gpui::linear_color_stop(
@@ -2305,7 +2305,7 @@ impl Root {
                             .right(px(16.))
                             .top(px(72.))
                             .size(px(28.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(gpui::rgba(0x00000099))
                             .flex()
                             .items_center()
@@ -2318,7 +2318,7 @@ impl Root {
                         div()
                             .id("pip-activity-bottom-leave")
                             .size(px(28.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--control-critical-primary-background-default"))
                             .cursor_pointer()
                             .flex()

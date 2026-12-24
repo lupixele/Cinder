@@ -157,7 +157,7 @@ pub(super) fn channel_guild_icon(
                 .top(px(BADGE_TOP))
                 .size(px(BADGE))
                 .p(px(4.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color("--background-mod-strong"))
                 .child(
                     svg()

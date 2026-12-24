@@ -358,7 +358,7 @@ impl Root {
                         .when(i == search.selected_option, |r| {
                             r.bg(color("--background-mod-normal"))
                         })
-                        .children(avatar.map(|a| img(a).size(px(20.)).rounded_full()))
+                        .children(avatar.map(|a| img(a).size(px(20.)).rounded(px(crate::ui::theme_radius(9999.)))))
                         .child(option.label.clone())
                         .when(option.user.is_some() && option.value != option.label, |r| {
                             r.child(div().text_color(color("--text-subtle")).child(option.value))

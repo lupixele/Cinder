@@ -227,7 +227,7 @@ impl Root {
                         .left_0()
                         .top_0()
                         .size(px(part))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                 }))
                 .child(
                     div()
@@ -235,7 +235,7 @@ impl Root {
                         .left(px(offset - gap))
                         .top(px(offset - gap))
                         .size(px(part + 2. * gap))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color(ring)),
                 )
                 .children(images[1].clone().map(|image| {
@@ -244,7 +244,7 @@ impl Root {
                         .left(px(offset))
                         .top(px(offset))
                         .size(px(part))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                 }))
                 .into_any_element();
         }
@@ -256,7 +256,7 @@ impl Root {
         div()
             .flex_none()
             .size(px(size))
-            .children(image.map(|image| img(image).size(px(size)).rounded_full()))
+            .children(image.map(|image| img(image).size(px(size)).rounded(px(crate::ui::theme_radius(9999.)))))
             .into_any_element()
     }
 
@@ -471,7 +471,7 @@ impl Root {
                                 .id(SharedString::from(format!("dm-close-{id}")))
                                 .size(px(18.))
                                 .flex_none()
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -1255,7 +1255,7 @@ impl Root {
             Some(Some(picked)) => Some(
                 img(picked.image.clone())
                     .size_full()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .object_fit(gpui::ObjectFit::Cover)
                     .into_any_element(),
             ),
@@ -1267,7 +1267,7 @@ impl Root {
                 .map(|image| {
                     img(image)
                         .size_full()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .object_fit(gpui::ObjectFit::Cover)
                         .into_any_element()
                 }),
@@ -1285,10 +1285,10 @@ impl Root {
             .justify_center()
             .on_click(cx.listener(|this, _, _, cx| this.pick_group_icon(cx)))
             .child(match picture {
-                Some(picture) => div().size_full().rounded_full().child(picture),
+                Some(picture) => div().size_full().rounded(px(crate::ui::theme_radius(9999.))).child(picture),
                 None => div()
                     .size_full()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1302,7 +1302,7 @@ impl Root {
                     .top(px(-4.))
                     .right(px(-4.))
                     .size(px(32.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .border_4()
                     .border_color(color("--background-surface-high"))
                     .bg(color("--background-mod-subtle"))

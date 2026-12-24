@@ -281,13 +281,13 @@ impl Root {
                         div()
                             .size(px(40.))
                             .flex_none()
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .overflow_hidden()
                             .children(
                                 self.images
                                     .get(art)
                                     .cloned()
-                                    .map(|image| gpui::img(image).size(px(40.)).rounded_full()),
+                                    .map(|image| gpui::img(image).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             ),
                     )
                     .child(
@@ -1017,7 +1017,7 @@ impl Root {
                     .top(px(-16.))
                     .left(px(161.))
                     .size(px(120.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .overflow_hidden()
                     .bg(color("--background-mod-normal"))
                     .flex()
@@ -1027,7 +1027,7 @@ impl Root {
                     .line_height(px(40.))
                     .text_color(color("--text-default"))
                     .when_some(icon_image.clone(), |this, image| {
-                        this.child(gpui::img(image).size(px(120.)).rounded_full())
+                        this.child(gpui::img(image).size(px(120.)).rounded(px(crate::ui::theme_radius(9999.))))
                     })
                     .when(icon_image.is_none(), |this| this.child(acronym)),
             )
@@ -1163,7 +1163,7 @@ fn risky_table(header: &'static str, names: &[&'static str], warning: bool) -> g
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(div().size(px(6.)).rounded_full().bg(if warning {
+                    .child(div().size(px(6.)).rounded(px(crate::ui::theme_radius(9999.))).bg(if warning {
                         color("--status-warning")
                     } else {
                         color("--background-mod-normal")

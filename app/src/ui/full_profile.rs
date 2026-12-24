@@ -3459,9 +3459,9 @@ impl Root {
                         .left(px(24.))
                         .top(px(72.))
                         .size(px(136.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(card_bg)
-                        .child(div().size_full().rounded_full().bg(palette.overlay)),
+                        .child(div().size_full().rounded(px(crate::ui::theme_radius(9999.))).bg(palette.overlay)),
                 )
             })
             .child(

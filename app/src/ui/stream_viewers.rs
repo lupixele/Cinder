@@ -175,10 +175,10 @@ impl Root {
                     div()
                         .size(px(24.))
                         .flex_none()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
                         .bg(color("--background-mod-strong"))
-                        .children(picture.map(|picture| img(picture).size(px(24.)).rounded_full())),
+                        .children(picture.map(|picture| img(picture).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.))))),
                 )
                 .child(
                     div()

@@ -311,12 +311,12 @@ impl Root {
                             div()
                                 .size(px(48.))
                                 .flex_none()
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .overflow_hidden()
                                 .bg(solid("--background-surface-high"))
                                 .children(
                                     picture
-                                        .map(|picture| img(picture).size(px(48.)).rounded_full()),
+                                        .map(|picture| img(picture).size(px(48.)).rounded(px(crate::ui::theme_radius(9999.)))),
                                 ),
                         )
                     })
@@ -479,13 +479,13 @@ impl Root {
                             .size(px(32.))
                             .mr(px(8.))
                             .flex_none()
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .overflow_hidden()
                             .bg(solid("--background-surface-high"))
                             .children(
                                 picture
                                     .clone()
-                                    .map(|picture| img(picture).size(px(32.)).rounded_full()),
+                                    .map(|picture| img(picture).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             ),
                     )
                     .child(
@@ -555,13 +555,13 @@ impl Root {
                     div()
                         .size(px(48.))
                         .flex_none()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
                         .bg(solid("--background-surface-high"))
                         .children(
                             picture
                                 .clone()
-                                .map(|picture| img(picture).size(px(48.)).rounded_full()),
+                                .map(|picture| img(picture).size(px(48.)).rounded(px(crate::ui::theme_radius(9999.)))),
                         ),
                 )
             })

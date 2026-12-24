@@ -743,7 +743,7 @@ impl Root {
                         .top(px(-1.))
                         .right(px(-1.))
                         .size(px(10.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--badge-notification-background"))
                         .border_2()
                         .border_color(color("--background-base-lower")),

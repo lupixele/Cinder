@@ -705,9 +705,9 @@ impl Root {
                         .children(source.author_icon.as_ref().map(|_| {
                             div()
                                 .size(px(20.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .overflow_hidden()
-                                .children(icon.map(|icon| img(icon).size(px(20.)).rounded_full()))
+                                .children(icon.map(|icon| img(icon).size(px(20.)).rounded(px(crate::ui::theme_radius(9999.)))))
                         }))
                         .child(
                             div()

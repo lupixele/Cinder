@@ -299,7 +299,7 @@ impl Root {
                                             .child(
                                                 div()
                                                     .size(px(32.))
-                                                    .rounded_full()
+                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                     .overflow_hidden()
                                                     .bg(color("--background-brand"))
                                                     .flex()
@@ -308,7 +308,7 @@ impl Root {
                                                     .child(match avatar {
                                                         Some(image) => img(image)
                                                             .size_full()
-                                                            .rounded_full()
+                                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                                             .object_fit(ObjectFit::Cover)
                                                             .into_any_element(),
                                                         None => div()
@@ -325,7 +325,7 @@ impl Root {
                                                     .right(px(-1.))
                                                     .bottom(px(-1.))
                                                     .size(px(10.))
-                                                    .rounded_full()
+                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                     .border_2()
                                                     .border_color(color(
                                                         "--background-surface-high",
@@ -367,7 +367,7 @@ impl Root {
                                         div()
                                             .id(SharedString::from(format!("fp-accept-{uid}")))
                                             .size(px(28.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(color("--background-base-lower"))
                                             .hover(|s| s.bg(color("--status-positive")))
                                             .flex()
@@ -386,7 +386,7 @@ impl Root {
                                         div()
                                             .id(SharedString::from(format!("fp-ignore-{uid}")))
                                             .size(px(28.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(color("--background-base-lower"))
                                             .hover(|s| s.bg(color("--status-danger")))
                                             .flex()
@@ -415,7 +415,7 @@ impl Root {
                                         div()
                                             .id(SharedString::from(format!("fp-invite-{uid}")))
                                             .size(px(28.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(color("--background-base-lower"))
                                             .hover(|s| s.bg(color("--background-mod-strong")))
                                             .flex()
@@ -436,7 +436,7 @@ impl Root {
                                         div()
                                             .id(SharedString::from(format!("fp-dm-{uid}")))
                                             .size(px(28.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(color("--background-base-lower"))
                                             .hover(|s| s.bg(color("--background-mod-strong")))
                                             .flex()

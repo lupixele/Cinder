@@ -960,7 +960,7 @@ impl Root {
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(div().size(px(16.)).rounded_full().bg(gpui::rgb(
+                            .child(div().size(px(16.)).rounded(px(crate::ui::theme_radius(9999.))).bg(gpui::rgb(
                                 if modal.role_color == 0 {
                                     0x5865f2
                                 } else {

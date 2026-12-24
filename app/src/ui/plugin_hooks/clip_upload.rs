@@ -685,7 +685,7 @@ impl Root {
                         }))
                 })
                 .children(
-                    picture.map(|picture| img(picture).size(px(24.)).flex_none().rounded_full()),
+                    picture.map(|picture| img(picture).size(px(24.)).flex_none().rounded(px(crate::ui::theme_radius(9999.)))),
                 )
                 .child(div().flex_1().min_w(px(0.)).truncate().child(label))
         };

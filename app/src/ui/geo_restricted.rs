@@ -128,7 +128,7 @@ impl Root {
                     .right(px(14.))
                     .bottom(px(-2.))
                     .size(px(20.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-base-lowest"))
                     .child(
                         div()
@@ -136,7 +136,7 @@ impl Root {
                             .left(px(2.))
                             .top(px(2.))
                             .size(px(16.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--status-warning-background"))
                             .p(px(2.))
                             .child(icon("geo_restricted", 12., "--status-warning-text")),

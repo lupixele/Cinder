@@ -1336,7 +1336,7 @@ fn detection_switch(on: bool) -> impl IntoElement {
                 .top(px(3.))
                 .left(px(if on { 27. } else { 3. }))
                 .size(px(16.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color(if on {
                     "--switch-thumb-background-selected-default"
                 } else {

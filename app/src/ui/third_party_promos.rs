@@ -563,7 +563,7 @@ impl Root {
                         div()
                             .h(px(6.))
                             .w_full()
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-mod-subtle"))
                             .overflow_hidden()
                             .child(div().h_full().w(gpui::relative(fill)).bg(

@@ -786,7 +786,7 @@ impl Root {
                                                                     let avatar = div()
                                                                         .flex_none()
                                                                         .size(px(24.))
-                                                                        .rounded_full()
+                                                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                                                         .overflow_hidden()
                                                                         .bg(color(
                                                                             "--background-brand",
@@ -798,7 +798,7 @@ impl Root {
                                                                             Some(image) => {
                                                                                 img(image)
                                                                                     .size_full()
-                                                                                    .rounded_full()
+                                                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                                                     .into_any_element()
                                                                             }
                                                                             None => text(
@@ -1013,7 +1013,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(56.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(rgba(0x5865f226))
                             .flex()
                             .items_center()
@@ -1030,7 +1030,7 @@ impl Root {
                             div()
                                 .px(px(14.))
                                 .py(px(6.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--background-surface-high"))
                                 .child(text(15., 20., 600., "--text-strong").child(recipient)),
                         )

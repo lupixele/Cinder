@@ -759,7 +759,7 @@ impl Root {
             .min_w(px(min_w))
             .min_h(px(min_h))
             .p(px(16.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(if preview {
                 dark("--background-surface-high")
             } else {
@@ -931,7 +931,7 @@ impl Root {
             .id(gpui::SharedString::from(key.clone()))
             .w(px(66.))
             .h(px(50.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-muted"))
             .bg(color(fill))
@@ -1024,7 +1024,7 @@ impl Root {
             .w_full()
             .h(px(32.))
             .mt(px(16.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--control-secondary-background-default"))
             .hover(|style| style.bg(color("--control-secondary-background-hover")))
             .active(|style| style.bg(color("--control-secondary-background-active")))

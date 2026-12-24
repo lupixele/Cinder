@@ -1466,13 +1466,13 @@ impl Root {
             div()
                 .absolute()
                 .inset_0()
-                .rounded_r(px(4.))
+                .rounded_r(px(crate::ui::theme_radius(4.)))
                 .bg(tint.opacity(level))
                 .into_any_element(),
             div()
                 .absolute()
                 .inset_0()
-                .rounded_r(px(4.))
+                .rounded_r(px(crate::ui::theme_radius(4.)))
                 .when(thickness.is_none(), |bar| {
                     bar.border_l(px(super::theme_layout().map_or(2., |_| super::system24::DIVIDER_THICKNESS)))
                         .border_color(brand)

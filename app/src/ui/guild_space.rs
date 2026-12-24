@@ -926,7 +926,7 @@ impl Root {
                                                                                             .size(px(
                                                                                                 8.,
                                                                                             ))
-                                                                                            .rounded_full()
+                                                                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                                                                             .bg(color(
                                                                                                 "--icon-status-online",
                                                                                             )),
@@ -955,7 +955,7 @@ impl Root {
                                                                                             .size(px(
                                                                                                 8.,
                                                                                             ))
-                                                                                            .rounded_full()
+                                                                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                                                                             .bg(rgba(0xffffffb8)),
                                                                                     )
                                                                                     .child(
@@ -1596,7 +1596,7 @@ impl Root {
             .left(px(left))
             .top(px(top))
             .size(px(diameter))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .cursor_pointer()
             .bg(rgba(0xffffff33))
             .border_2()

@@ -149,7 +149,7 @@ pub(crate) fn activity_notification_label(label_type: u64, collapsed: bool) -> O
         return Some(
             div()
                 .size(px(10.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color("--badge-notification-background"))
                 .into_any_element(),
         );
@@ -483,7 +483,7 @@ impl Root {
                             div()
                                 .h(px(16.))
                                 .px(px(8.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .flex()
                                 .items_center()
                                 .bg(color(background))

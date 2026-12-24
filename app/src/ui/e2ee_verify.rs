@@ -395,7 +395,7 @@ impl Root {
                                                         div()
                                                             .px(px(8.))
                                                             .py(px(2.))
-                                                            .rounded_full()
+                                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                                             .bg(if modal.initial_verified {
                                                                 color(
                                                                     "--control-primary-background-default",

@@ -771,7 +771,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .justify_center()
-                .children(avatar.map(|avatar| img(avatar).size(px(80.)).rounded_full()))
+                .children(avatar.map(|avatar| img(avatar).size(px(80.)).rounded(px(crate::ui::theme_radius(9999.)))))
                 .into_any_element(),
         };
         // Module 6155: shown with two or more streams of others in the channel, or when both Video and Activity PiP

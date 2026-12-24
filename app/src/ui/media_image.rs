@@ -960,7 +960,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(48.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(gpui::hsla(0., 0., 0., 0.6))
                             .flex()
                             .items_center()
@@ -1354,7 +1354,7 @@ impl Root {
                 .relative()
                 .mr(overlap)
                 .size(px(24.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .border_2()
                 .border_color(gpui::rgba(0x070709ff))
                 .bg(color("--background-surface-high"))
@@ -1362,7 +1362,7 @@ impl Root {
                 .cursor_pointer()
                 .child(self.anchor_probe(anchor_key))
                 .when_some(pic, |el, pic| {
-                    el.child(gpui::img(pic).size(px(20.)).rounded_full())
+                    el.child(gpui::img(pic).size(px(20.)).rounded(px(crate::ui::theme_radius(9999.))))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -1395,7 +1395,7 @@ impl Root {
                 .h(px(24.))
                 .min_w(px(24.))
                 .px(px(6.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(gpui::rgba(0x00000099))
                 .border_2()
                 .border_color(gpui::rgba(0x070709ff))
@@ -1590,11 +1590,11 @@ impl Root {
                         div()
                             .flex_none()
                             .size(px(24.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .overflow_hidden()
                             .bg(color("--background-surface-higher"))
                             .when_some(pic, |el, pic| {
-                                el.child(gpui::img(pic).size(px(24.)).rounded_full())
+                                el.child(gpui::img(pic).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.))))
                             }),
                     )
                     .child(

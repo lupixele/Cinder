@@ -1013,7 +1013,7 @@ impl Root {
                                 .left(px(left))
                                 .top(px(top))
                                 .size(px(size))
-                                .rounded_full();
+                                .rounded(px(crate::ui::theme_radius(9999.)));
                             if *depth == 0 {
                                 bullet.bg(text).into_any_element()
                             } else {
@@ -1590,7 +1590,7 @@ impl Root {
                                 .mx(px(1.))
                                 .flex_none()
                                 .size(px(4.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(default),
                         )
                         .child(self.with_tip(
@@ -1794,7 +1794,7 @@ impl Root {
                         let leading = div()
                             .relative()
                             .size(px(32.))
-                            .children(picture.map(|pic| img(pic).size(px(32.)).rounded_full()))
+                            .children(picture.map(|pic| img(pic).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.)))))
                             .child(super::status_dot_40_mobile(&status, mobile, dot_cutout))
                             .into_any_element();
                         let friend_id = friend.id;
@@ -1970,7 +1970,7 @@ impl Root {
                     )
                 })
                 .when(friends > 0 && (servers > 0 || groups > 0), |this| {
-                    this.child(div().size(px(4.)).rounded_full().bg(subtle))
+                    this.child(div().size(px(4.)).rounded(px(crate::ui::theme_radius(9999.))).bg(subtle))
                 })
                 .when(servers > 0, |this| {
                     this.child(
@@ -1992,7 +1992,7 @@ impl Root {
                     )
                 })
                 .when(servers > 0 && groups > 0, |this| {
-                    this.child(div().size(px(4.)).rounded_full().bg(subtle))
+                    this.child(div().size(px(4.)).rounded(px(crate::ui::theme_radius(9999.))).bg(subtle))
                 })
                 .when(groups > 0, |this| {
                     this.child(
@@ -2475,9 +2475,9 @@ impl Root {
             .left(px(left - 6.))
             .top(px(top - 6.))
             .size(px(92.))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .bg(palette.top)
-            .child(div().size_full().rounded_full().bg(palette.overlay));
+            .child(div().size_full().rounded(px(crate::ui::theme_radius(9999.))).bg(palette.overlay));
         let avatar = div()
             .id("dm-profile-avatar")
             .parity("dm-profile-avatar")
@@ -3331,7 +3331,7 @@ pub(super) fn round_button(name: &'static str) -> gpui::Div {
 pub(super) fn round_button_themed(name: &'static str, themed: bool, light: bool) -> gpui::Div {
     div()
         .size(px(32.))
-        .rounded_full()
+        .rounded(px(crate::ui::theme_radius(9999.)))
         .border_1()
         .border_color(color("--opacity-white-8"))
         .bg(color("--control-overlay-secondary-background-default"))

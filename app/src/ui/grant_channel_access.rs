@@ -426,7 +426,7 @@ impl Root {
                                                             .child(
                                                                 div()
                                                                     .size(px(24.))
-                                                                    .rounded_full()
+                                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                                     .bg(color(
                                                                         "--control-primary-background-default",
                                                                     ))

@@ -967,7 +967,7 @@ impl Root {
                                             .top(px(10.))
                                             .right(px(10.))
                                             .size(px(32.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(rgba(0x00000066))
                                             .hover(|s| s.bg(rgba(0x00000099)))
                                             .cursor_pointer()

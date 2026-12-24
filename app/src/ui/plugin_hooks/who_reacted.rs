@@ -432,10 +432,10 @@ impl Root {
             }
             let face = div()
                 .size(px(side))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .overflow_hidden()
                 .bg(color("--background-mod-normal"))
-                .children(picture.map(|picture| img(picture).size_full().rounded_full()));
+                .children(picture.map(|picture| img(picture).size_full().rounded(px(crate::ui::theme_radius(9999.)))));
             let face = if clickable {
                 // `showUserPopout`; the press stops at the avatar (`handleClickAvatar`).
                 self.profile_trigger(
@@ -456,7 +456,7 @@ impl Root {
                     message.id, user.id
                 )))
                 .when(index > 0, |this| this.ml(px(-3.6)))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .border_1()
                 .border_color(color("--background-base-lower"))
                 .when(clickable, |this| {
@@ -475,7 +475,7 @@ impl Root {
                         .ml(px(-3.6))
                         .h(px(side))
                         .px(px(4.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--background-mod-strong"))
                         .text_size(px(10.8))
                         .line_height(px(side))

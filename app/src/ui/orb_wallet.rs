@@ -441,7 +441,7 @@ impl Root {
                         .child(
                             div()
                                 .size(px(88.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(rgba(0xffffff22))
                                 .border_2()
                                 .border_color(rgba(0xffffff55))
@@ -457,7 +457,7 @@ impl Root {
                                 .top(px(12.))
                                 .right(px(12.))
                                 .size(px(30.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(rgba(0x00000044))
                                 .hover(|s| s.bg(rgba(0x00000066)))
                                 .cursor_pointer()
@@ -1077,7 +1077,7 @@ impl Root {
                                                 div()
                                                     .flex_none()
                                                     .size(px(44.))
-                                                    .rounded_full()
+                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                     .bg(rgba(0x5865f22a))
                                                     .flex()
                                                     .items_center()
@@ -1221,7 +1221,7 @@ impl Root {
                                                     }))
                                                     .px(px(8.))
                                                     .py(px(2.))
-                                                    .rounded_full()
+                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                     .bg(linear_gradient(
                                                         90.,
                                                         linear_color_stop(rgba(0xeb459eff), 0.),

@@ -739,7 +739,7 @@ impl Root {
                         div()
                             .size(px(16.))
                             .flex_none()
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .border_2()
                             .border_color(if on {
                                 color("--brand-500")

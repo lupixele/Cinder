@@ -474,7 +474,7 @@ pub(super) fn graph(frame: Frame) -> AnyElement {
             .top(px(4.))
             .px(px(6.))
             .py(px(4.))
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .bg(color("--background-surface-highest"))
             .shadow_sm()
             .flex()
@@ -496,7 +496,7 @@ pub(super) fn graph(frame: Frame) -> AnyElement {
                     .child(
                         div()
                             .size(px(8.))
-                            .rounded(px(2.))
+                            .rounded(px(crate::ui::theme_radius(2.)))
                             .flex_none()
                             .bg(color("--brand-500")),
                     )

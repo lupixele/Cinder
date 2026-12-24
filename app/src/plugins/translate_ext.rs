@@ -246,6 +246,43 @@ pub(crate) fn google_translate_url(source: &str, target: &str, text: &str) -> St
     )
 }
 
+/// MyMemory free translation endpoint used as a fallback when Google returns HTTP 429.
+pub(crate) fn mymemory_translate_url(source: &str, target: &str, text: &str) -> String {
+    let sl = source.trim();
+    let sl = if sl.is_empty() || sl.eq_ignore_ascii_case("auto") {
+        "Autodetect"
+    } else {
+        sl
+    };
+    let tl = target.trim();
+    let tl = if tl.is_empty() { "en" } else { tl };
+    let pair = format!("{sl}|{tl}");
+    format!(
+        "https://api.mymemory.translated.net/get?q={}&langpair={}",
+        crate::plugins::encode_query_component(text),
+        crate::plugins::encode_query_component(&pair)
+    )
+}
+
+/// Parses a MyMemory JSON response into `(detected_lang, translated_text, confidence)`.
+pub(crate) fn parse_mymemory_answer(body: &Value) -> Option<(String, String, f64)> {
+    if let Some(code) = body["responseStatus"].as_u64()
+        && code != 200
+    {
+        return None;
+    }
+    let translated = body["responseData"]["translatedText"].as_str()?;
+    if translated.trim().is_empty() {
+        return None;
+    }
+    let src = body["responseData"]["detectedLanguage"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
+    let confidence = body["responseData"]["match"].as_f64().unwrap_or(1.0);
+    Some((src, translated.to_owned(), confidence))
+}
+
 pub(crate) fn google_gtx_has_translation_shape(body: &Value) -> bool {
     body[0].is_array() || body[0].is_string() || body["sentences"].is_array()
 }
@@ -510,6 +547,31 @@ mod tests {
         assert_eq!(
             retry_after_from_body(&json!({"ok": false, "status": 500, "reason": "http"})),
             None
+        );
+    }
+
+    #[test]
+    fn mymemory_url_and_answer_parsing() {
+        let url = mymemory_translate_url("auto", "en", "bonjour tout le monde");
+        assert!(url.starts_with("https://api.mymemory.translated.net/get?q="));
+        assert!(url.contains("langpair=Autodetect%7Cen"));
+
+        let parsed = parse_mymemory_answer(&json!({
+            "responseStatus": 200,
+            "responseData": {
+                "translatedText": "Hello, everyone.",
+                "detectedLanguage": "fr",
+                "match": 0.85
+            }
+        }));
+        assert_eq!(
+            parsed,
+            Some(("fr".to_owned(), "Hello, everyone.".to_owned(), 0.85))
+        );
+        assert!(parse_mymemory_answer(&json!({"responseStatus": 429})).is_none());
+        assert!(
+            parse_mymemory_answer(&json!({"responseStatus": 200, "responseData": {"translatedText": "  "}}))
+                .is_none()
         );
     }
 }

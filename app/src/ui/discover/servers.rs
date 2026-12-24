@@ -920,7 +920,7 @@ impl Root {
                 .items_center()
                 .gap(px(4.))
                 .min_w(px(0.))
-                .child(div().flex_none().size(px(8.)).rounded_full().bg(color(dot)))
+                .child(div().flex_none().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color(dot)))
                 .child(
                     text(12., 16., 400., "--text-default")
                         .min_w(px(0.))

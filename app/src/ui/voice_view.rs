@@ -1646,7 +1646,7 @@ impl Root {
                         div()
                             .id("call-clips-enabled-badge")
                             .px(px(8.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(mid("--badge-secondary-background"))
                             .flex()
                             .items_center()
@@ -1972,7 +1972,7 @@ impl Root {
                                     .occlude()
                                     .h(px(32.))
                                     .px(px(8.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .border_1()
                                     .border_color(color("--border-subtle"))
                                     .bg(color("--primary-630"))
@@ -2687,7 +2687,7 @@ impl Root {
                         let circle = div()
                             .when(idx > 0, |d| d.ml(px(-8.)))
                             .size(px(avatar_sz))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .border_2()
                             .border_color(rgba(0x111214ff))
                             .bg(color("--background-brand"))
@@ -2698,7 +2698,7 @@ impl Root {
                             .child(match av {
                                 Some(image) => img(image.clone())
                                     .size_full()
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .object_fit(gpui::ObjectFit::Cover)
                                     .into_any_element(),
                                 None => div()
@@ -3610,7 +3610,7 @@ impl Root {
                             div()
                                 .absolute()
                                 .inset_0()
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--background-mod-strong"))
                                 .flex()
                                 .items_center()
@@ -4336,7 +4336,7 @@ impl Root {
                                 div()
                                     .flex_none()
                                     .size(px(4.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(mid("--interactive-icon-default")),
                             )
                             .children(crumb.avatar.clone().map(|picture| {
@@ -4365,7 +4365,7 @@ impl Root {
                                     .child(
                                         div()
                                             .size(px(4.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(mid("--interactive-icon-default")),
                                     )
                                     .child(
@@ -6111,7 +6111,7 @@ impl Root {
                     div()
                         .id("voice-chat-overflow")
                         .size(px(32.))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -6295,7 +6295,7 @@ impl Root {
                         .child(
                             div()
                                 .size(px(68.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(rgba(0x97979f14))
                                 .flex()
                                 .items_center()

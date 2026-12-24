@@ -139,7 +139,7 @@ impl Root {
         div()
             .flex_none()
             .size(px(20.))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .border_1()
             .border_color(color(if picked {
                 "--radio-border-selected-default"
@@ -158,7 +158,7 @@ impl Root {
                 this.child(
                     div()
                         .size(px(8.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--radio-thumb-background-active")),
                 )
             })

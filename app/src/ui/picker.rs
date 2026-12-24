@@ -1967,7 +1967,7 @@ impl Root {
                                         .right(px(2.))
                                         .bottom(px(2.))
                                         .size(px(16.))
-                                        .rounded_full()
+                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                         .bg(color("--background-base-lowest"))
                                         .flex()
                                         .items_center()
@@ -2896,7 +2896,7 @@ impl Root {
                         .mt(px(4.))
                         .size(px(32.))
                         .p(px(6.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .cursor_pointer()
                         .bg(if burst {
                             color("--control-primary-background-default")
@@ -3332,7 +3332,7 @@ impl Root {
                                             .child(
                                                 div()
                                                     .size(px(48.))
-                                                    .rounded_full()
+                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                     .bg(gpui::rgba(0xeb459e33))
                                                     .flex()
                                                     .items_center()
@@ -3393,7 +3393,7 @@ impl Root {
                                                             .map(|(idx, (ch, bg_hex))| {
                                                                 div()
                                                                     .size(px(20.))
-                                                                    .rounded_full()
+                                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                                     .bg(gpui::rgba(bg_hex))
                                                                     .border_1()
                                                                     .border_color(color(

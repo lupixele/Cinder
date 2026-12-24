@@ -177,7 +177,7 @@ impl Root {
             .left(px(side / 2. - ring_outer))
             .top(px(side / 2. - ring_outer))
             .size(px(2. * ring_outer))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .border(px(wheel::RING_STROKE * scale))
             .border_color(surface)
             .opacity(0.9);
@@ -195,7 +195,7 @@ impl Root {
                 .left(px(side / 2. + offset.0 * scale - dead))
                 .top(px(side / 2. + offset.1 * scale - dead))
                 .size(px(2. * dead))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(fill)
         });
         // `chatWheelDeadZone`: only while held; transparent, 0.3 under the pointer.
@@ -206,7 +206,7 @@ impl Root {
                 .left(px(side / 2. - dead))
                 .top(px(side / 2. - dead))
                 .size(px(2. * dead))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .hover(move |style| {
                     let mut fill = surface;
                     fill.a *= 0.3;

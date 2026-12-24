@@ -203,7 +203,7 @@ fn dots(r: f32, tint: &str, css: bool, enter: f32) -> AnyElement {
                 .left(px(centre - radius))
                 .top(px(r - radius))
                 .size(px(radius * 2.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color(tint))
                 .opacity(opacity),
         );
@@ -225,7 +225,7 @@ pub(super) fn chat_dots(css: bool) -> AnyElement {
             let (opacity, scale) = motion::typing_dot(index, focused);
             div()
                 .size(px(7.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color("--text-default"))
                 .opacity(opacity)
                 .paint_scale(scale, gpui::point(0.5, 0.5))

@@ -874,12 +874,12 @@ impl Root {
                     .left(px(8.))
                     .top(px(53.))
                     .size(px(92.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(palette.top)
                     .child(
                         div()
                             .size(px(92.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(palette.overlay)
                             .flex()
                             .items_center()
@@ -895,7 +895,7 @@ impl Root {
                                     .group("status-popout-avatar")
                                     .relative()
                                     .size(px(80.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .cursor_pointer()
                                     .child(self.profile_avatar_hoverable(
                                         &user,
@@ -1022,7 +1022,7 @@ impl Root {
                                 .mx(px(1.))
                                 .flex_none()
                                 .size(px(4.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(default),
                         )
                         .child(self.with_tip(
@@ -1454,7 +1454,7 @@ impl Root {
             .right_0()
             .top(px(-18.))
             .flex()
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .px(px(3.))
             .bg(surface)
             .opacity(0.)
@@ -1472,7 +1472,7 @@ impl Root {
                         div()
                             .id(id)
                             .size(px(20.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1962,7 +1962,7 @@ impl Root {
                         .left(px(10.))
                         .top(px(55.))
                         .size(px(92.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--background-surface-high"))
                         .flex()
                         .items_center()
@@ -1971,9 +1971,9 @@ impl Root {
                             div()
                                 .relative()
                                 .size(px(80.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .children(
-                                    avatar.map(|picture| img(picture).size(px(80.)).rounded_full()),
+                                    avatar.map(|picture| img(picture).size(px(80.)).rounded(px(crate::ui::theme_radius(9999.)))),
                                 )
                                 .child(status_dot_large(&status, "--background-surface-high")),
                         ),

@@ -674,10 +674,10 @@ impl Root {
             .child(
                 div()
                     .size(px(side))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .overflow_hidden()
                     .bg(color("--background-mod-normal"))
-                    .children(avatar.map(|image| img(image).size(px(side)).rounded_full())),
+                    .children(avatar.map(|image| img(image).size(px(side)).rounded(px(crate::ui::theme_radius(9999.))))),
             )
             .children(art.map(|image| {
                 div()
@@ -787,7 +787,7 @@ impl Root {
         } else {
             div()
                 .size(px(72.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(gpui::rgba(0x46494fff))
                 .flex()
                 .items_center()
@@ -831,7 +831,7 @@ impl Root {
                                     .top(px(4.))
                                     .right(px(4.))
                                     .size(px(28.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(color("--control-overlay-secondary-background-default"))
                                     .flex()
                                     .items_center()

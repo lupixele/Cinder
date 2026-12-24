@@ -151,13 +151,13 @@ impl Root {
                     });
                     div()
                         .size(px(16.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .when(index > 0, |this| this.ml(px(-4.)))
                         .border_1()
                         .border_color(color("--background-base-lower"))
                         .bg(color("--background-mod-normal"))
                         .overflow_hidden()
-                        .children(picture.map(|picture| img(picture).size_full().rounded_full()))
+                        .children(picture.map(|picture| img(picture).size_full().rounded(px(crate::ui::theme_radius(9999.)))))
                 }),
             ));
         }

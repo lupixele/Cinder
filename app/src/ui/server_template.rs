@@ -226,7 +226,7 @@ impl Root {
                             .left(px(2.))
                             .top(px(2.))
                             .size(px(16.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(gpui::white()),
                     )
                     .child(

@@ -2179,10 +2179,10 @@ impl Root {
                 .child(
                     div()
                         .size(px(80.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
                         .bg(color("--background-mod-subtle"))
-                        .children(picture.map(|picture| img(picture).size(px(80.)).rounded_full())),
+                        .children(picture.map(|picture| img(picture).size(px(80.)).rounded(px(crate::ui::theme_radius(9999.))))),
                 )
         };
         let dots = div()
@@ -2196,7 +2196,7 @@ impl Root {
             .children((0..3).map(|_| {
                 div()
                     .size(px(4.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--channels-default"))
             }));
         let head_inner = div()
@@ -2770,7 +2770,7 @@ impl Root {
                 .child(
                     div()
                         .size(px(80.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--status-positive"))
                         .flex()
                         .items_center()

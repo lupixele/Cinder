@@ -84,7 +84,7 @@ impl Root {
                 "{place}-friendship-rank-{user}"
             )))
             .size(px(20.))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .bg(rgba(rgba_packed(rank.rgb, 0xff)))
             .cursor_pointer()
             .flex()
@@ -149,7 +149,7 @@ impl Root {
             .id(SharedString::from(format!("chat-friend-rank-{message_id}")))
             .ml(px(4.))
             .size(px(16.))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .bg(rgba(rgba_packed(rank.rgb, 0xff)))
             .cursor_pointer()
             .flex()
@@ -224,7 +224,7 @@ impl Root {
                             .child(
                                 div()
                                     .size(px(36.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(rgba(rgba_packed(modal.rgb, 0xff)))
                                     .flex()
                                     .items_center()

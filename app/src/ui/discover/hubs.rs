@@ -615,7 +615,7 @@ impl Root {
                             .min_w(px(18.))
                             .h(px(18.))
                             .px(px(5.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--status-danger"))
                             .flex()
                             .items_center()

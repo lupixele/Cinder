@@ -557,7 +557,7 @@ impl Root {
                 div()
                     .size(px(16.))
                     .flex_none()
-                    .children(avatar.map(|image| img(image).size(px(16.)).rounded_full())),
+                    .children(avatar.map(|image| img(image).size(px(16.)).rounded(px(crate::ui::theme_radius(9999.))))),
                 cx,
             )
         };
@@ -597,7 +597,7 @@ fn command_slash_badge() -> AnyElement {
     div()
         .size(px(16.))
         .flex_none()
-        .rounded_full()
+        .rounded(px(crate::ui::theme_radius(9999.)))
         .bg(color("--background-base-lowest"))
         .flex()
         .items_center()

@@ -1100,7 +1100,7 @@ impl Root {
                     |bounds, _, _| bounds,
                     move |bounds, _, window, cx| {
                         let visible = bounds.intersect(&window.content_mask().bounds);
-                        if visible.size.width <= px(0.) || visible.size.height <= px(0.) {
+                        if visible.size.width < px(8.) || visible.size.height < px(8.) {
                             return;
                         }
                         let notify = {

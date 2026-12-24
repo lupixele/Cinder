@@ -1028,7 +1028,7 @@ impl Root {
             .mr(px(8.))
             .size(px(18.))
             .flex_none()
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .flex()
             .items_center()
             .justify_center()
@@ -1203,7 +1203,7 @@ impl Root {
         let dual_avatars = div()
             .px(px(10.))
             .py(px(8.))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .bg(color("--background-surface-higher"))
             .flex()
             .items_center()
@@ -1211,7 +1211,7 @@ impl Root {
             .child(
                 div()
                     .size(px(48.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--control-primary-background-default"))
                     .flex()
                     .items_center()
@@ -1227,14 +1227,14 @@ impl Root {
                     .flex()
                     .items_center()
                     .gap(px(4.))
-                    .child(div().size(px(4.)).rounded_full().bg(color("--icon-muted")))
-                    .child(div().size(px(4.)).rounded_full().bg(color("--icon-muted")))
-                    .child(div().size(px(4.)).rounded_full().bg(color("--icon-muted"))),
+                    .child(div().size(px(4.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color("--icon-muted")))
+                    .child(div().size(px(4.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color("--icon-muted")))
+                    .child(div().size(px(4.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color("--icon-muted"))),
             )
             .child(
                 div()
                     .size(px(48.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(rgba(0x35ed7e55))
                     .flex()
                     .items_center()
@@ -1412,7 +1412,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(56.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(rgba(0x35ed7e33))
                             .flex()
                             .items_center()
@@ -1771,7 +1771,7 @@ impl Root {
                                         div()
                                             .px(px(10.))
                                             .py(px(8.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(color("--background-surface-higher"))
                                             .flex()
                                             .items_center()
@@ -1779,7 +1779,7 @@ impl Root {
                                             .child(
                                                 div()
                                                     .size(px(48.))
-                                                    .rounded_full()
+                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                     .bg(color("--control-primary-background-default"))
                                                     .flex()
                                                     .items_center()
@@ -1797,7 +1797,7 @@ impl Root {
                                             .child(
                                                 div()
                                                     .size(px(48.))
-                                                    .rounded_full()
+                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                     .bg(rgba(0xe060a855))
                                                     .flex()
                                                     .items_center()
@@ -2087,7 +2087,7 @@ impl Root {
                                             .child(
                                                 div()
                                                     .p(px(8.))
-                                                    .rounded_full()
+                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                     .bg(color("--background-surface-higher"))
                                                     .border_1()
                                                     .border_color(color("--border-muted"))
@@ -2097,7 +2097,7 @@ impl Root {
                                                     .child(
                                                         div()
                                                             .size(px(48.))
-                                                            .rounded_full()
+                                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                                             .bg(color(
                                                                 "--control-primary-background-default",
                                                             ))
@@ -2117,7 +2117,7 @@ impl Root {
                                                     .child(
                                                         div()
                                                             .size(px(48.))
-                                                            .rounded_full()
+                                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                                             .bg(rgba(0xe060a855))
                                                             .flex()
                                                             .items_center()
@@ -3016,7 +3016,7 @@ impl Root {
                                                         .w(px(40.))
                                                         .h(px(22.))
                                                         .p(px(2.))
-                                                        .rounded_full()
+                                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                                         .bg(color(if enabled {
                                                             "--control-primary-background-default"
                                                         } else {
@@ -3028,7 +3028,7 @@ impl Root {
                                                         .child(
                                                             div()
                                                                 .size(px(18.))
-                                                                .rounded_full()
+                                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                                 .bg(color("--white")),
                                                         ),
                                                 )

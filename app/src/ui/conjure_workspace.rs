@@ -956,7 +956,7 @@ impl Root {
                         }
                         cx.notify();
                     }))
-                    .child(div().size(px(8.)).rounded_full().bg(color(dot_color)))
+                    .child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color(dot_color)))
                     .child(
                         div()
                             .flex_1()
@@ -2128,7 +2128,7 @@ impl Root {
                                                 .child(
                                                     div()
                                                         .size(px(20.))
-                                                        .rounded_full()
+                                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                                         .bg(color("--brand-500"))
                                                         .flex()
                                                         .items_center()

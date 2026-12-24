@@ -378,7 +378,7 @@ impl Root {
                                 div()
                                     .size(px(80.))
                                     .mr(px(-24.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .overflow_hidden()
                                     .opacity(0.3)
                                     .bg(color("--brand-500"))
@@ -388,7 +388,7 @@ impl Root {
                                     .children(from_av.map(|im| {
                                         img(im)
                                             .size(px(80.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .object_fit(ObjectFit::Cover)
                                     }))
                                     .when(
@@ -402,7 +402,7 @@ impl Root {
                                 div()
                                     .size(px(84.))
                                     .p(px(2.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(color("--background-surface-high"))
                                     .flex()
                                     .items_center()
@@ -410,7 +410,7 @@ impl Root {
                                     .child(
                                         div()
                                             .size(px(80.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .overflow_hidden()
                                             .bg(color("--background-base-lower"))
                                             .flex()
@@ -419,7 +419,7 @@ impl Root {
                                             .children(to_av.map(|im| {
                                                 img(im)
                                                     .size(px(80.))
-                                                    .rounded_full()
+                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                     .object_fit(ObjectFit::Cover)
                                             }))
                                             .when(

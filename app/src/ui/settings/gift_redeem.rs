@@ -845,7 +845,7 @@ impl Root {
                 col = col.child(
                     img(pic)
                         .size(px(96.))
-                        .rounded(px(12.))
+                        .rounded(px(crate::ui::theme_radius(12.)))
                         .object_fit(gpui::ObjectFit::Contain),
                 );
             } else if show_default_badge {
@@ -857,7 +857,7 @@ impl Root {
                 col = col.child(
                     div()
                         .size(px(72.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--control-primary-background-default"))
                         .flex()
                         .items_center()
@@ -870,7 +870,7 @@ impl Root {
                     div()
                         .w_full()
                         .p(px(10.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(solid("--background-base-lower"))
                         .border_1()
                         .border_color(color("--border-subtle"))
@@ -915,7 +915,7 @@ impl Root {
                         div()
                             .px(px(8.))
                             .py(px(3.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-mod-subtle"))
                             .text_size(px(11.))
                             .font_weight(FontWeight(600.))
@@ -938,7 +938,7 @@ impl Root {
                         div()
                             .px(px(8.))
                             .py(px(3.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-mod-subtle"))
                             .text_size(px(11.))
                             .font_weight(FontWeight(600.))
@@ -1024,7 +1024,7 @@ impl Root {
             .top(px(59.))
             .w(px(588.))
             .h(px(40.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(border)
             .bg(gpui::hsla(0., 0., 0., 0.12))
@@ -1068,7 +1068,7 @@ impl Root {
                     .top(px(59.))
                     .w(px(100.))
                     .h(px(40.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     .border_color(gpui::hsla(0., 0., 1., 0.08))
                     .bg(color("--control-primary-background-default"))

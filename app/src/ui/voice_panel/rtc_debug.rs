@@ -2155,7 +2155,7 @@ fn render_sidebar(entries: &[SidebarEntry], active_section: &str) -> AnyElement 
                     .id(("rtc-debug-nav", idx))
                     .h(px(32.))
                     .px(px(10.))
-                    .rounded(px(6.))
+                    .rounded(px(crate::ui::theme_radius(6.)))
                     .cursor_pointer()
                     .flex()
                     .items_center()
@@ -2183,7 +2183,7 @@ fn render_sidebar(entries: &[SidebarEntry], active_section: &str) -> AnyElement 
                     .children(avatar_url.as_ref().map(|url| {
                         img(url.clone())
                             .size(px(20.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .into_any_element()
                     }))
                     .child(div().truncate().child(label.clone()))
@@ -2332,7 +2332,7 @@ fn warning_badge() -> AnyElement {
     div()
         .size(px(14.))
         .flex_none()
-        .rounded(px(2.))
+        .rounded(px(crate::ui::theme_radius(2.)))
         .bg(rgb(0xf0b232))
         .flex()
         .flex_col()
@@ -2665,7 +2665,7 @@ fn render_rtp_section(
                         .right_0()
                         .bottom_0()
                         .h(px(2.))
-                        .rounded_t(px(2.))
+                        .rounded_t(px(crate::ui::theme_radius(2.)))
                         .bg(color("--text-brand")),
                 )
             })
@@ -2722,7 +2722,7 @@ fn render_rtp_section(
                     .w(px(320.))
                     .h(px(180.))
                     .mb(px(20.))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .bg(color("--background-base-lower"))
@@ -2765,7 +2765,7 @@ fn render_rtp_section(
                                     .id(("rtc-simulcast", idx))
                                     .h(px(32.))
                                     .px(px(12.))
-                                    .rounded(px(6.))
+                                    .rounded(px(crate::ui::theme_radius(6.)))
                                     .border_1()
                                     .border_color(color(if active {
                                         "--text-brand"

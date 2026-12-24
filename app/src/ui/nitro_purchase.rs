@@ -1777,7 +1777,7 @@ impl Root {
                                         .flex_none()
                                         .px(px(6.))
                                         .h(px(18.))
-                                        .rounded_full()
+                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                         .bg(rgba(0x9b59f6ff))
                                         .flex()
                                         .items_center()
@@ -1792,7 +1792,7 @@ impl Root {
                                     .flex_none()
                                     .px(px(8.))
                                     .h(px(20.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(color("--control-primary-background-default"))
                                     .flex()
                                     .items_center()
@@ -2806,7 +2806,7 @@ impl Root {
             let face = div()
                 .flex_none()
                 .size(px(24.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .overflow_hidden()
                 .bg(color("--background-brand"))
                 .flex()
@@ -2815,7 +2815,7 @@ impl Root {
                 .child(match pic {
                     Some(image) => gpui::img(image)
                         .size_full()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .into_any_element(),
                     None => Self::nitro_text(initial, 11., 14., 700., "--white").into_any_element(),
                 });
@@ -2975,7 +2975,7 @@ impl Root {
                                                     let avatar = div()
                                                         .flex_none()
                                                         .size(px(26.))
-                                                        .rounded_full()
+                                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                                         .overflow_hidden()
                                                         .bg(color("--background-brand"))
                                                         .flex()
@@ -2984,7 +2984,7 @@ impl Root {
                                                         .child(match pic {
                                                             Some(image) => gpui::img(image)
                                                                 .size_full()
-                                                                .rounded_full()
+                                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                                 .into_any_element(),
                                                             None => Self::nitro_text(
                                                                 initial, 11., 14., 700.,
@@ -3588,7 +3588,7 @@ impl Root {
                 div()
                     .flex_none()
                     .size(px(24.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .border_2()
                     .border_color(color(if selected {
                         "--background-brand"
@@ -3600,7 +3600,7 @@ impl Root {
                     .justify_center()
                     .when(selected, |this| {
                         this.bg(color("--background-brand"))
-                            .child(div().size(px(8.)).rounded_full().bg(color("--white")))
+                            .child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color("--white")))
                     }),
             )
             .child(
@@ -4663,7 +4663,7 @@ impl Root {
             .child(
                 div()
                     .size(px(56.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--status-positive-background"))
                     .flex()
                     .items_center()
@@ -4792,7 +4792,7 @@ impl Root {
             .child(
                 div()
                     .size(px(88.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(linear_gradient(
                         135.,
                         linear_color_stop(rgba(0x8547c6ff), 0.),
@@ -4950,7 +4950,7 @@ impl Root {
                                 .child(
                                     div()
                                         .size(px(40.))
-                                        .rounded_full()
+                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                         .bg(color("--background-brand"))
                                         .overflow_hidden()
                                         .flex()
@@ -4959,7 +4959,7 @@ impl Root {
                                         .child(match me_pic {
                                             Some(pic) => gpui::img(pic)
                                                 .size_full()
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .object_fit(gpui::ObjectFit::Cover)
                                                 .into_any_element(),
                                             None => icon("nitro_wheel", 20., "--white")
@@ -5710,7 +5710,7 @@ impl Root {
                             div()
                                 .px(px(8.))
                                 .py(px(3.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--brand-500"))
                                 .text_size(px(11.))
                                 .font_weight(FontWeight(700.))

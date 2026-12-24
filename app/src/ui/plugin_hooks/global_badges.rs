@@ -1045,9 +1045,9 @@ impl Root {
                         "{place}-global-badge-{user}-{index}"
                     )))
                     .size(px(20.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .overflow_hidden()
-                    .children(picture.map(|picture| img(picture).size(px(20.)).rounded_full()))
+                    .children(picture.map(|picture| img(picture).size(px(20.)).rounded(px(crate::ui::theme_radius(9999.)))))
                     .paint_scale(0.9, gpui::point(0.5, 0.5))
                     .on_mouse_up(
                         gpui::MouseButton::Right,

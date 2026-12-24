@@ -359,7 +359,7 @@ pub(super) fn dots(key: &str, tint: &'static str) -> AnyElement {
             .justify_center()
             .child(
                 div()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color(tint))
                     .size(px(7.))
                     .with_animation(
@@ -1038,7 +1038,7 @@ impl Root {
                         .child(
                             div()
                                 .size(px(44.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(gpui::rgba(0x0000_0099))
                                 .flex()
                                 .items_center()
@@ -1814,9 +1814,9 @@ impl Root {
                                     .mr(px(8.))
                                     .flex_none()
                                     .size(px(24.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .overflow_hidden()
-                                    .child(img(image).size(px(24.)).rounded_full()),
+                                    .child(img(image).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             )
                         },
                     )

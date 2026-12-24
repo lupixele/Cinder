@@ -1992,7 +1992,7 @@ impl Root {
                 .ml(px(8.))
                 .flex_none()
                 .size(px(20.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .border_2()
                 .flex()
                 .items_center()
@@ -2008,7 +2008,7 @@ impl Root {
                     color("--checkbox-background-default")
                 })
                 .when(on, |this| {
-                    this.child(div().size(px(8.)).rounded_full().bg(gpui::white()))
+                    this.child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(gpui::white()))
                 })
         }))
         .when(has_sub, |this| {

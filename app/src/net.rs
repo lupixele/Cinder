@@ -7742,6 +7742,30 @@ async fn translate_ext_at(
             return translate_error_value(TranslateProvider::Google, 0, "network", None, false);
         };
         let status = resp.status().as_u16();
+        if status == 429 && test_origin.is_none() {
+            let mm_url = te::mymemory_translate_url(&src, &tgt, &msg);
+            if let Ok(mm_resp) = dc_http::plain::client()
+                .get(&mm_url)
+                .timeout(TRANSLATE_REQUEST_TIMEOUT)
+                .send()
+                .await
+                && mm_resp.status().is_success()
+                && let Ok(mm_bytes) = mm_resp.bytes().await
+                && let Ok(mm_body) = serde_json::from_slice::<Value>(&mm_bytes)
+                && let Some((detected, out, confidence)) = te::parse_mymemory_answer(&mm_body)
+            {
+                limiter.clear_cooldown(TranslateProvider::Google);
+                let detected = if detected.is_empty() { src } else { detected };
+                return json!({
+                    "ok": true,
+                    "provider": TranslateProvider::Google.as_str(),
+                    "fallback": "mymemory",
+                    "src": detected,
+                    "text": out,
+                    "confidence": confidence,
+                });
+            }
+        }
         if !resp.status().is_success() {
             return classify_translate_http_error(
                 TranslateProvider::Google,

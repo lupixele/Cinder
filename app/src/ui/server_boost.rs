@@ -519,7 +519,7 @@ impl Root {
                     .top(px(16.))
                     .right(px(16.))
                     .size(px(28.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .when(!unlocked, |this| this.opacity(0.5))
                     .bg(gpui::rgb(0xffffff))
                     .flex()

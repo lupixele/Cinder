@@ -179,7 +179,7 @@ pub(super) fn creator_draft_badge() -> gpui::Div {
         .items_center()
         .px(px(8.))
         .py(px(2.))
-        .rounded_full()
+        .rounded(px(crate::ui::theme_radius(9999.)))
         .bg(color("--badge-warning-background"))
         .border_1()
         .border_color(color("--badge-warning-border"))
@@ -321,7 +321,7 @@ impl Root {
                         .flex()
                         .items_center()
                         .gap(px(5.))
-                        .child(div().size(px(8.)).rounded_full().bg(rgba(dot_rgba)))
+                        .child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(rgba(dot_rgba)))
                         .child(
                             div()
                                 .text_size(px(12.))
@@ -1298,7 +1298,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(div().size(px(10.)).rounded_full().bg(rgba(dot_rgba)))
+                .child(div().size(px(10.)).rounded(px(crate::ui::theme_radius(9999.))).bg(rgba(dot_rgba)))
                 .child(
                     div()
                         .text_size(px(13.))

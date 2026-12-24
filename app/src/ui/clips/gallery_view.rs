@@ -395,7 +395,7 @@ impl Root {
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(div().size(px(3.)).rounded_full().bg(color("--text-muted")))
+                            .child(div().size(px(3.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color("--text-muted")))
                             .child(
                                 div()
                                     .text_size(px(16.))

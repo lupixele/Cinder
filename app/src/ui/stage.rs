@@ -228,7 +228,7 @@ fn stage_header(
                     div()
                         .mx(px(16.))
                         .size(px(4.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--text-muted")),
                 )
                 .child(
@@ -341,7 +341,7 @@ impl Root {
             div()
                 .id("stage-open-chat")
                 .size(px(32.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .cursor_pointer()
                 .flex()
                 .items_center()
@@ -553,7 +553,7 @@ impl Root {
                             .max_w(px(560.))
                             .w_full()
                             .p(px(24.))
-                            .rounded(px(16.))
+                            .rounded(px(crate::ui::theme_radius(16.)))
                             .border_1()
                             .border_color(rgba(0xffffff1a))
                             .bg(Rgba {
@@ -587,7 +587,7 @@ impl Root {
                                                 div()
                                                     .w(px(160.))
                                                     .h(px(90.))
-                                                    .rounded(px(10.))
+                                                    .rounded(px(crate::ui::theme_radius(10.)))
                                                     .border_1()
                                                     .border_color(if active {
                                                         color("--green-360")
@@ -606,7 +606,7 @@ impl Root {
                                                     .child(
                                                         div()
                                                             .size(px(48.))
-                                                            .rounded_full()
+                                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                                             .bg(color("--brand-500"))
                                                             .overflow_hidden()
                                                             .flex()
@@ -615,7 +615,7 @@ impl Root {
                                                             .children(picture.map(|pic| {
                                                                 img(pic)
                                                                     .size(px(48.))
-                                                                    .rounded_full()
+                                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                                     .object_fit(
                                                                         gpui::ObjectFit::Cover,
                                                                     )
@@ -670,7 +670,7 @@ impl Root {
                                             .id("stage-not-connected-join")
                                             .h(px(40.))
                                             .px(px(20.))
-                                            .rounded(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
                                             .bg(if can_connect {
                                                 color("--green-360")
                                             } else {
@@ -724,7 +724,7 @@ impl Root {
                                                 .id("stage-not-connected-invite")
                                                 .h(px(40.))
                                                 .px(px(16.))
-                                                .rounded(px(8.))
+                                                .rounded(px(crate::ui::theme_radius(8.)))
                                                 .border_1()
                                                 .border_color(rgba(0xffffff24))
                                                 .bg(Rgba {
@@ -975,7 +975,7 @@ impl Root {
             .w(px(400.))
             .h(px(69.))
             .px(px(16.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .bg(Rgba {
                 a: 0.52,
                 ..rgba(0x000000ff)
@@ -1131,7 +1131,7 @@ impl Root {
                 div()
                     .id("stage-live-invite")
                     .size(px(40.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1167,7 +1167,7 @@ impl Root {
                 .flex_none()
                 .w(px(102.))
                 .h(px(98.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(color("--black"))
                 .flex()
                 .flex_col()
@@ -1221,9 +1221,9 @@ impl Root {
                     div()
                         .mt(px(8.))
                         .size(px(56.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
-                        .children(picture.map(|picture| img(picture).size(px(56.)).rounded_full())),
+                        .children(picture.map(|picture| img(picture).size(px(56.)).rounded(px(crate::ui::theme_radius(9999.))))),
                 )
                 // The raised hand (unconfirmed look: no capture of a Stage with hands up).
                 .children(raised.then(|| {
@@ -1232,7 +1232,7 @@ impl Root {
                         .top(px(8.))
                         .right(px(14.))
                         .size(px(24.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--background-base-lowest"))
                         .flex()
                         .items_center()
@@ -1281,7 +1281,7 @@ impl Root {
                     div()
                         .id(header_id)
                         .h(px(49.))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .cursor_pointer()
                         .hover(|style| style.bg(color("--background-mod-subtle")))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1364,7 +1364,7 @@ impl Root {
             .id("stage-sound")
             .relative()
             .size(px(40.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .flex()
             .items_center()
             .justify_center()
@@ -1398,7 +1398,7 @@ impl Root {
             div()
                 .id("stage-mic")
                 .size(px(40.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1426,7 +1426,7 @@ impl Root {
             div()
                 .id("stage-mic")
                 .size(px(40.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1449,7 +1449,7 @@ impl Root {
             div()
                 .id("stage-mic")
                 .size(px(40.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1461,7 +1461,7 @@ impl Root {
             .id("stage-more")
             .relative()
             .size(px(40.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .flex()
             .items_center()
             .justify_center()
@@ -1493,7 +1493,7 @@ impl Root {
                 .w(px(201.8))
                 .h(px(54.))
                 .p(px(8.))
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(Rgba {
                     a: 0.12,
@@ -1516,7 +1516,7 @@ impl Root {
                         .id("stage-end-item")
                         .h(px(36.))
                         .px(px(8.))
-                        .rounded(px(2.))
+                        .rounded(px(crate::ui::theme_radius(2.)))
                         .flex()
                         .items_center()
                         .cursor_pointer()
@@ -1555,7 +1555,7 @@ impl Root {
                         div()
                             .h(px(50.))
                             .px(px(4.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(Rgba {
                                 a: 0.06,
@@ -1576,7 +1576,7 @@ impl Root {
                             .ml(px(12.))
                             .h(px(50.))
                             .w(px(74.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .bg(red)
                             .flex()
                             .items_center()
@@ -1585,7 +1585,7 @@ impl Root {
                                     .id("stage-leave")
                                     .ml(px(5.))
                                     .size(px(40.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .cursor_pointer()
                                     .flex()
                                     .items_center()
@@ -1669,7 +1669,7 @@ impl Root {
                 .bottom(px(75.))
                 .w(px(240.))
                 .h(px(241.))
-                .rounded(px(12.))
+                .rounded(px(crate::ui::theme_radius(12.)))
                 .overflow_hidden()
                 // `popoverGradientWrapper_81I`: oklab(.26239 .0025 -.0089), (36, 36, 41) in the capture.
                 .bg(rgba(0x242429ff))
@@ -1685,7 +1685,7 @@ impl Root {
                     .left_0()
                     .w(px(240.))
                     .h(px(144.6))
-                    .rounded_t(px(12.)),
+                    .rounded_t(px(crate::ui::theme_radius(12.))),
                 )
                 .child(
                     div()
@@ -1735,7 +1735,7 @@ impl Root {
                         .left(px(16.))
                         .w(px(208.))
                         .h(px(32.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--background-brand"))
                         .cursor_pointer()
                         .flex()
@@ -1779,7 +1779,7 @@ impl Root {
                         div()
                             .my(px(24.))
                             .p(px(20.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--background-surface-high"))
                             .border_1()
                             .border_color(color("--border-subtle"))
@@ -1798,7 +1798,7 @@ impl Root {
                                 .flex_1()
                                 .min_h(px(200.))
                                 .my(px(12.))
-                                .rounded(px(12.))
+                                .rounded(px(crate::ui::theme_radius(12.)))
                                 .overflow_hidden()
                                 .bg(gpui::linear_gradient(
                                     180.,
@@ -2095,7 +2095,7 @@ impl Root {
                 .max_h(px(300.))
                 .overflow_y_scroll()
                 .p(px(8.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .bg(color("--background-surface-high"))
                 .shadow(vec![
                     super::shadow_border(),
@@ -2350,7 +2350,7 @@ impl Root {
         let input = div()
             .w_full()
             .h(px(40.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(if over {
                 color("--text-feedback-critical")
@@ -2392,7 +2392,7 @@ impl Root {
                 .id("start-stage-age-notice")
                 .mt(px(8.))
                 .w_full()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(Rgba {
                     a: 0.32,
@@ -2525,7 +2525,7 @@ impl Root {
                         // `checkboxIndicator_vTUVyc`: 20 square, a 4px radius, a 1px ring at .12 and brand inside when on.
                         div()
                             .size(px(20.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .border_1()
                             .border_color(Rgba {
                                 a: 0.12,
@@ -2591,7 +2591,7 @@ impl Root {
             .w(px(MODAL_WIDTH))
             .pt(px(8.))
             .pb(px(16.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-surface-high"))
@@ -2617,7 +2617,7 @@ impl Root {
                     .top(px(8.))
                     .right(px(8.))
                     .size(px(38.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .cursor_pointer()
                     .flex()
                     .items_center()
@@ -2723,7 +2723,7 @@ impl Root {
                     div()
                         .flex_none()
                         .size(px(40.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--background-base-lowest"))
                         .flex()
                         .items_center()
@@ -2813,7 +2813,7 @@ impl Root {
                 .w(px(MODAL_WIDTH))
                 .pt(px(8.))
                 .pb(px(32.))
-                .rounded(px(12.))
+                .rounded(px(crate::ui::theme_radius(12.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(color("--background-surface-high"))
@@ -2848,7 +2848,7 @@ impl Root {
                         .top(px(8.))
                         .right(px(8.))
                         .size(px(38.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .cursor_pointer()
                         .flex()
                         .items_center()
@@ -2929,7 +2929,7 @@ impl Root {
                         .h(px(16.))
                         .flex()
                         .items_center()
-                        .child(div().size(px(8.)).rounded_full().bg(color("--green-360")))
+                        .child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color("--green-360")))
                         .child(
                             div()
                                 .ml(px(4.))
@@ -3043,7 +3043,7 @@ impl Root {
         let button = div()
             .id("stage-hand")
             .size(px(40.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .flex()
             .items_center()
             .justify_center()
@@ -3126,7 +3126,7 @@ impl Root {
             )))
             .aria_label(label)
             .size(px(24.))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .bg(color("--white"))
             .flex()
             .items_center()

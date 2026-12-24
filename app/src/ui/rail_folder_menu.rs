@@ -784,7 +784,7 @@ impl Root {
                     .left(px(saturation * 220. - 4.))
                     .top(px((1. - value) * 150. - 4.))
                     .size(px(8.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .border_2()
                     .border_color(rgba(0xffffffff)),
             )

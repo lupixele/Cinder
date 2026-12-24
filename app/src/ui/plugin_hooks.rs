@@ -1160,7 +1160,7 @@ pub(super) fn cancel_request_round(glyph: &'static str, themed: bool, light: boo
     use gpui::{ParentElement, Styled, prelude::FluentBuilder as _};
     gpui::div()
         .size(gpui::px(32.))
-        .rounded_full()
+        .rounded(gpui::px(crate::ui::theme_radius(9999.)))
         .border_1()
         .border_color(gpui::hsla(0., 0., 1., 0.08))
         .bg(gpui::hsla(0., 0., 0., 0.56))

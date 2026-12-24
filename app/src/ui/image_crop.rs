@@ -1539,18 +1539,18 @@ impl Root {
                                     div()
                                         .id(SharedString::from(format!("recent-avatar-pick-{}", avatar.id)))
                                         .size(px(56.))
-                                        .rounded_full()
+                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                         .overflow_hidden()
                                         .cursor_pointer()
                                         .bg(color("--background-mod-normal"))
                                         .children(picture.map(|picture| {
                                             img(picture)
                                                 .size_full()
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .object_fit(gpui::ObjectFit::Cover)
                                         }))
                                         .when(hovered, |this| {
-                                            this.child(div().absolute().inset_0().rounded_full().bg(color("--opacity-black-20")))
+                                            this.child(div().absolute().inset_0().rounded(px(crate::ui::theme_radius(9999.))).bg(color("--opacity-black-20")))
                                         })
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.select_recent_avatar(&chosen, cx);
@@ -1564,7 +1564,7 @@ impl Root {
                                             div()
                                                 .id(SharedString::from(format!("recent-avatar-remove-{}", removed.id)))
                                                 .size(px(28.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(color("--control-overlay-secondary-background-default"))
                                                 .hover(|style| style.bg(color("--control-overlay-secondary-background-hover")))
                                                 .cursor_pointer()
@@ -2293,7 +2293,7 @@ impl Root {
                     .top(px(12. - grabber / 2.))
                     .left(px(5. + track * fraction - grabber / 2.))
                     .size(px(grabber))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .border_1()
                     .border_color(color(super::settings::client_theme::slider_grabber_border_token()))
                     .bg(gpui::white()),
@@ -2391,13 +2391,13 @@ impl Root {
                     .self_center()
                     .mb(px(12.))
                     .size(px(120.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .overflow_hidden()
                     .bg(color("--background-mod-normal"))
                     .children(picture.map(|picture| {
                         img(picture)
                             .size_full()
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .object_fit(gpui::ObjectFit::Cover)
                     })),
             )

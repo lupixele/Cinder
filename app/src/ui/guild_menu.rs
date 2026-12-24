@@ -447,14 +447,14 @@ impl Root {
                         .id(SharedString::from(format!("guild-menu-{entry:?}")))
                         .h(px(36.))
                         .p(px(8.))
-                        .rounded(px(2.))
+                        .rounded(px(crate::ui::theme_radius(2.)))
                         .cursor_pointer()
                         .flex()
                         .items_center()
                         .hover(|style| {
                             style
                                 .bg(color("--interactive-background-hover"))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                         })
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.run_guild_entry(entry, window, cx)
@@ -502,7 +502,7 @@ impl Root {
                             this.child(
                                 div()
                                     .size(px(20.))
-                                    .rounded(px(4.))
+                                    .rounded(px(crate::ui::theme_radius(4.)))
                                     .border_1()
                                     .border_color(if hidden {
                                         color("--checkbox-border-selected-default")
@@ -543,7 +543,7 @@ impl Root {
                         .max_h(px(max_height))
                         .flex()
                         .flex_col()
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color(super::settings::client_theme::menu_border()))
                         .bg(color("--background-surface-higher"))

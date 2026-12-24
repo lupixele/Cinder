@@ -619,7 +619,7 @@ impl Root {
                                 .left(px(-15.))
                                 .top(px(6.5))
                                 .size(px(5.))
-                                .rounded_full();
+                                .rounded(px(crate::ui::theme_radius(9999.)));
                             if depth == 0 {
                                 disc.bg(marker_color).into_any_element()
                             } else {
@@ -734,7 +734,7 @@ impl Root {
                                     .left(px(-15.))
                                     .top(px((line * 0.5 - 2.5).max(5.)))
                                     .size(px(5.))
-                                    .rounded_full();
+                                    .rounded(px(crate::ui::theme_radius(9999.)));
                                 if depth == 0 {
                                     disc.bg(marker_color).into_any_element()
                                 } else {
@@ -1776,7 +1776,7 @@ impl Root {
         } else {
             gpui::img(picture)
                 .size(px(side))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .object_fit(ObjectFit::Contain)
                 .into_any_element()
         }
@@ -1893,7 +1893,7 @@ impl Root {
                             .relative()
                             .size(px(24.))
                             .mr(px(8.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .overflow_hidden()
                             .children(picture.map(|picture| {
                                 self.embed_small_icon(&icon_key, picture, 24., animate_icons, cx)
@@ -2264,7 +2264,7 @@ impl Root {
                             .relative()
                             .size(px(20.))
                             .mr(px(8.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .overflow_hidden()
                             .children(picture.map(|picture| {
                                 self.embed_small_icon(&icon_key, picture, 20., animate_icons, cx)

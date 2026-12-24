@@ -1510,7 +1510,7 @@ fn mention_badge(count: u64) -> gpui::Div {
         .flex_none()
         .px(px(6.))
         .py(px(3.))
-        .rounded(px(3.))
+        .rounded(px(crate::ui::theme_radius(3.)))
         .bg(color("--background-feedback-notification"))
         .text_size(px(12.))
         .line_height(px(12.))
@@ -2086,10 +2086,10 @@ impl Root {
                 div()
                     .size(px(20.))
                     .when(!is_last, |el| el.mr(px(-4.)))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .overflow_hidden()
                     .bg(color("--background-mod-subtle"))
-                    .children(pic.map(|image| img(image).size(px(20.)).rounded_full()))
+                    .children(pic.map(|image| img(image).size(px(20.)).rounded(px(crate::ui::theme_radius(9999.)))))
                     .into_any_element(),
             );
         }
@@ -2099,7 +2099,7 @@ impl Root {
                     .h(px(20.))
                     .pl(px(6.))
                     .pr(px(8.))
-                    .rounded(px(10.))
+                    .rounded(px(crate::ui::theme_radius(10.)))
                     .bg(color("--background-base-lowest"))
                     .flex()
                     .items_center()
@@ -2179,9 +2179,9 @@ impl Root {
                         .relative()
                         .size(px(20.))
                         .flex_none()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--background-mod-subtle"))
-                        .children(picture.map(|pic| img(pic).size(px(20.)).rounded_full()))
+                        .children(picture.map(|pic| img(pic).size(px(20.)).rounded(px(crate::ui::theme_radius(9999.)))))
                         .child(status_dot_small(status, ring))
                         .into_any_element();
                     username = handle;
@@ -2205,10 +2205,10 @@ impl Root {
                     let icon_el = div()
                         .size(px(20.))
                         .flex_none()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
                         .bg(color("--background-mod-subtle"))
-                        .children(picture.map(|pic| img(pic).size(px(20.)).rounded_full()))
+                        .children(picture.map(|pic| img(pic).size(px(20.)).rounded(px(crate::ui::theme_radius(9999.)))))
                         .into_any_element();
                     (icon_el, title, None, None)
                 }
@@ -2319,7 +2319,7 @@ impl Root {
                     let leading_el = div()
                         .size(px(20.))
                         .flex_none()
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .overflow_hidden()
                         .bg(color("--background-mod-subtle"))
                         .flex()
@@ -2331,7 +2331,7 @@ impl Root {
                         .when(picture.is_none() && !acronym.is_empty(), |el| {
                             el.child(acronym.chars().take(3).collect::<String>())
                         })
-                        .children(picture.map(|pic| img(pic).size(px(20.)).rounded(px(6.))))
+                        .children(picture.map(|pic| img(pic).size(px(20.)).rounded(px(crate::ui::theme_radius(6.)))))
                         .into_any_element();
                     (
                         leading_el,
@@ -2408,7 +2408,7 @@ impl Root {
             .h(px(34.))
             .flex_none()
             .px(px(10.))
-            .rounded(px(3.))
+            .rounded(px(crate::ui::theme_radius(3.)))
             .cursor_pointer()
             .when(selected, |this| {
                 this.bg(color("--interactive-background-selected"))
@@ -2564,7 +2564,7 @@ impl Root {
             div()
                 .mx(px(1.5))
                 .p(px(2.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .bg(color("--background-base-lowest"))
                 .text_size(px(12.))
                 .line_height(px(16.))
@@ -2695,7 +2695,7 @@ impl Root {
             .left(px(left))
             .top(px(top))
             .w(px(modal_w))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(super::settings::client_theme::solid(
@@ -2721,7 +2721,7 @@ impl Root {
                                 crate::editor::Editor::focus_on_padding(&switcher.search, cx),
                             )
                             .h(px(70.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--input-border-default"))
                             .bg(color("--input-background-default"))

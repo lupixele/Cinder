@@ -1903,7 +1903,7 @@ impl Root {
                                 .bottom(px(6.))
                                 .left(px(6.))
                                 .px(px(8.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 // `--badge-background-brand` / `--badge-text-brand` of the client mod's Badge are not
                                 // tokens of the pinned client (they would draw nothing); its primary badge's are used.
                                 .bg(color("--badge-primary-background"))
@@ -2157,7 +2157,7 @@ impl Root {
                                                 row.child(
                                                     div()
                                                         .size(px(18.))
-                                                        .rounded_full()
+                                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                                         .bg(color("--control-primary-background-default"))
                                                         .flex()
                                                         .items_center()

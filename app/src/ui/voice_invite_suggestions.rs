@@ -488,7 +488,7 @@ fn sending_dots(uid: Id) -> AnyElement {
     let dot = |index: usize| {
         let base = div()
             .size(px(4.))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .bg(color("--text-default"));
         let inner: AnyElement = if reduced {
             base.into_any_element()

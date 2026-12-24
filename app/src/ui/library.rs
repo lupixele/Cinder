@@ -740,7 +740,7 @@ impl Root {
                 div()
                     .ml(px(12.))
                     .size(px(4.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-mod-strong")),
             )
             .child(div().flex_none().w(px(4.)))
@@ -1622,7 +1622,7 @@ impl Root {
                                 div()
                                     .w(px(100.))
                                     .h(px(4.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(color("--background-mod-subtle"))
                                     .overflow_hidden()
                                     .child(div().h_full().w(px(pct)).bg(fill)),

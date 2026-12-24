@@ -282,7 +282,7 @@ impl Root {
                                                     div()
                                                         .mx(px(4.))
                                                         .size(px(4.))
-                                                        .rounded_full()
+                                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                                         .bg(color("--background-mod-strong")),
                                                 ),
                                         )
@@ -793,7 +793,7 @@ impl Root {
                             .text_size(px(14.))
                             .line_height(px(18.))
                             .child(div().size(px(16.)).children(
-                                avatar.map(|image| img(image).size(px(16.)).rounded_full()),
+                                avatar.map(|image| img(image).size(px(16.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             ))
                             .child(
                                 div()

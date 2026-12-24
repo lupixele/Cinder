@@ -275,7 +275,7 @@ fn circle_check(size: f32, colour: Rgba, secondary: Rgba) -> AnyElement {
                 .top(px(size * 2. / 24.))
                 .left(px(size * 2. / 24.))
                 .size(px(disc))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(secondary),
         )
         .child(
@@ -784,8 +784,8 @@ impl Root {
                 .bottom_0()
                 .left_0()
                 .w(relative(width / 100.))
-                .rounded_tl(px(8.))
-                .rounded_bl(px(8.))
+                .rounded_tl(px(crate::ui::theme_radius(8.)))
+                .rounded_bl(px(crate::ui::theme_radius(8.)))
                 .rounded_tr(px(right))
                 .rounded_br(px(right))
                 .bg(fill)
@@ -817,7 +817,7 @@ impl Root {
             .flex_row()
             .items_center()
             .gap(px(8.))
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-mod-muted"))
             .text_color(color("--text-default"))
             .when(interactive_row, |this| this.cursor_pointer())
@@ -848,7 +848,7 @@ impl Root {
                     .left(px(-1.))
                     .right(px(-1.))
                     .bottom(px(-1.))
-                    .rounded(px(9.))
+                    .rounded(px(crate::ui::theme_radius(9.)))
                     .border_1()
                     .border_color(border)
                     .group_hover(group, move |style| style.border_color(hover_border)),
@@ -921,7 +921,7 @@ impl Root {
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .bg(background)
                     .when(currently_voting || can_open_voters, |this| {
                         this.cursor_pointer().hover(|style| {
@@ -938,7 +938,7 @@ impl Root {
                         div().absolute().size_full().child(
                             img(picture)
                                 .size_full()
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .object_fit(gpui::ObjectFit::Cover),
                         )
                     }))
@@ -968,8 +968,8 @@ impl Root {
                             .gap(px(4.))
                             .px(px(6.))
                             .py(px(4.))
-                            .rounded_tl(px(4.))
-                            .rounded_br(px(4.))
+                            .rounded_tl(px(crate::ui::theme_radius(4.)))
+                            .rounded_br(px(crate::ui::theme_radius(4.)))
                             .bg(fill)
                             .text_color(color("--text-default"))
                             .child(
@@ -1369,7 +1369,7 @@ impl Root {
                         .h(px(40.))
                         .flex_none()
                         .px(px(8.))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .overflow_hidden()
                         .flex()
                         .flex_row()
@@ -1554,7 +1554,7 @@ impl Root {
                     .mr(px(8.))
                     .size(px(32.))
                     .flex_none()
-                    .children(avatar.map(|image| img(image).size(px(32.)).rounded_full())),
+                    .children(avatar.map(|image| img(image).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.))))),
             )
             .child(
                 div()
@@ -1999,7 +1999,7 @@ fn radio(selected: bool) -> AnyElement {
                 .top(px(7.))
                 .left(px(7.))
                 .size(px(10.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color("--control-brand-foreground"))
         }))
         .into_any_element()
@@ -2013,7 +2013,7 @@ fn checkbox(selected: bool) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(3.));
+        .rounded(px(crate::ui::theme_radius(3.)));
     if selected {
         base.bg(color("--brand-500"))
             .child(

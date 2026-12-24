@@ -336,7 +336,7 @@ impl Root {
                             cx.notify();
                         }))
                         .when_some(pic, |row, p| {
-                            row.child(img(p).size(px(32.)).rounded_full().flex_none())
+                            row.child(img(p).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.))).flex_none())
                         })
                         .child(
                             div()

@@ -713,7 +713,7 @@ impl Root {
                     Some(picture) => img(picture)
                         .size(px(16.))
                         .mr(px(2.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .into_any_element(),
                     None => div().into_any_element(),
                 },

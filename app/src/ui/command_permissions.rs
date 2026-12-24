@@ -634,10 +634,10 @@ impl Root {
                             let av_el = div()
                                 .size(px(24.))
                                 .flex_none()
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .overflow_hidden()
                                 .bg(color("--background-surface-higher"))
-                                .children(av.map(|im| gpui::img(im).size(px(24.)).rounded_full()))
+                                .children(av.map(|im| gpui::img(im).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.)))))
                                 .into_any_element();
                             (av_el, row_name.clone(), tag)
                         }
@@ -919,10 +919,10 @@ impl Root {
                         });
                         div()
                             .size(px(22.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .overflow_hidden()
                             .bg(color("--background-surface-higher"))
-                            .children(av.map(|im| gpui::img(im).size(px(22.)).rounded_full()))
+                            .children(av.map(|im| gpui::img(im).size(px(22.)).rounded(px(crate::ui::theme_radius(9999.)))))
                             .into_any_element()
                     }
                 };
@@ -1377,7 +1377,7 @@ impl Root {
                                             div()
                                                 .size(px(40.))
                                                 .flex_none()
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(color("--control-primary-background-default"))
                                                 .flex()
                                                 .items_center()

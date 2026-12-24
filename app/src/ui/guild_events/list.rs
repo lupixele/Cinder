@@ -276,10 +276,10 @@ impl Root {
     pub(in crate::ui) fn event_avatar(&self, user: Option<&User>, size: f32) -> AnyElement {
         let image = user.and_then(|user| self.images.get(&avatar_source(user).0).cloned());
         match image {
-            Some(image) => img(image).size(px(size)).rounded_full().into_any_element(),
+            Some(image) => img(image).size(px(size)).rounded(px(crate::ui::theme_radius(9999.))).into_any_element(),
             None => div()
                 .size(px(size))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color("--background-brand"))
                 .into_any_element(),
         }
@@ -637,7 +637,7 @@ impl Root {
                     div()
                         .size(px(20.))
                         .flex_none()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .border_2()
                         .border_color(color(if active {
                             "--background-brand"
@@ -651,7 +651,7 @@ impl Root {
                             dot.child(
                                 div()
                                     .size(px(10.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(color("--background-brand")),
                             )
                         }),
@@ -1231,7 +1231,7 @@ impl Root {
                                 div()
                                     .flex_none()
                                     .size(px(20.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(color("--background-base-lowest"))
                                     .flex()
                                     .items_center()

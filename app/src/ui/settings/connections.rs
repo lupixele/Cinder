@@ -861,7 +861,7 @@ impl Root {
                     let avatar = div()
                         .size(px(36.))
                         .flex_none()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
                         .bg(color("--background-mod-subtle"))
                         .flex()
@@ -873,7 +873,7 @@ impl Root {
                         .child(match app_icon {
                             Some(picture) => img(picture)
                                 .size(px(36.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .into_any_element(),
                             None => SharedString::from(initial).into_any_element(),
                         });

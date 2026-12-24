@@ -195,7 +195,7 @@ impl Root {
             .flex()
             .items_center()
             .on_click(cx.listener(move |this, _, _, cx| this.event_prompt_clicked(id, manage, cx)))
-            .child(div().p(px(6.)).rounded_full().flex().child(icon(
+            .child(div().p(px(6.)).rounded(px(crate::ui::theme_radius(9999.))).flex().child(icon(
                 "field_calendar",
                 20.,
                 "--text-strong",

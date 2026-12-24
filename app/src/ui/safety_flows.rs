@@ -306,7 +306,7 @@ impl Root {
                                                         "sf-parent-accept-{pid}"
                                                     )))
                                                     .size(px(36.))
-                                                    .rounded_full()
+                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                     .bg(color("--status-positive"))
                                                     .cursor_pointer()
                                                     .flex()
@@ -340,7 +340,7 @@ impl Root {
                                                         "sf-parent-decline-{pid}"
                                                     )))
                                                     .size(px(36.))
-                                                    .rounded_full()
+                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                     .border_1()
                                                     .border_color(color("--border-strong"))
                                                     .bg(color("--background-surface-highest"))
@@ -393,7 +393,7 @@ impl Root {
                                                 .child(
                                                     div()
                                                         .size(px(40.))
-                                                        .rounded_full()
+                                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                                         .bg(color("--background-brand"))
                                                         .flex()
                                                         .items_center()
@@ -655,7 +655,7 @@ impl Root {
                                             .child(
                                                 div()
                                                     .size(px(24.))
-                                                    .rounded_full()
+                                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                                     .bg(color(if active {
                                                         "--background-brand"
                                                     } else {

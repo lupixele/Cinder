@@ -198,8 +198,6 @@ pub(super) struct State {
     pub home_hero_at: Option<std::time::Instant>,
     /// The claimed card under the pointer (`hovered_HjAsMI`).
     pub claimed_hover: Option<String>,
-    /// Quest Home tile under the pointer (module 793217).
-    pub hovered_tile: Option<String>,
     /// Quest whose console/desktop platform selector dropdown is open (module 793217 `eb`).
     pub open_platform_selector: Option<String>,
     /// Quest whose `Play` platform dropdown is open (module 452411 `tc`).
@@ -249,7 +247,6 @@ impl Default for State {
             home_hero: None,
             home_hero_at: None,
             claimed_hover: None,
-            hovered_tile: None,
             open_platform_selector: None,
             open_platform_menu: None,
             bar: QuestBarState::default(),
@@ -1549,8 +1546,6 @@ impl Root {
         let enrolled = quest.is_enrolled();
         let completed = quest.is_completed();
         let is_nitro = self.stores.account.premium_type == Some(2);
-        let hovered = self.quests.hovered_tile.as_deref() == Some(quest.id.as_str());
-        let hover_id = quest.id.clone();
 
         let hero_img = quest
             .config
@@ -2123,21 +2118,11 @@ impl Root {
             );
 
         let card_border = tile_theme
-            .map(|t| {
-                let c = if hovered {
-                    t.button_hover
-                } else {
-                    t.button_normal
-                };
-                rgba(c.to_rgba(0xff))
-            })
-            .unwrap_or_else(|| {
-                color(if hovered {
-                    "--border-normal"
-                } else {
-                    "--border-subtle"
-                })
-            });
+            .map(|t| rgba(t.button_normal.to_rgba(0xff)))
+            .unwrap_or_else(|| color("--border-subtle"));
+        let hover_border = tile_theme
+            .map(|t| rgba(t.button_hover.to_rgba(0xff)))
+            .unwrap_or_else(|| color("--border-normal"));
         let card_bg = tile_theme
             .map(|t| rgba(t.base.to_rgba(0xff)))
             .unwrap_or_else(|| color("--background-surface-high"));
@@ -2149,17 +2134,10 @@ impl Root {
             .rounded(px(crate::ui::theme_radius(10.)))
             .border_1()
             .border_color(card_border)
+            .hover(move |s| s.border_color(hover_border))
             .bg(card_bg)
             .flex()
             .flex_col()
-            .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                if *over {
-                    this.quests.hovered_tile = Some(hover_id.clone());
-                } else if this.quests.hovered_tile.as_deref() == Some(hover_id.as_str()) {
-                    this.quests.hovered_tile = None;
-                }
-                cx.notify();
-            }))
             .child(header)
             .children(hint_strip)
             .child(body)
@@ -3367,13 +3345,15 @@ impl Root {
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-surface-high"))
-            .shadow(vec![gpui::BoxShadow {
-                color: gpui::rgba(0x0000003d).into(),
-                offset: point(px(0.), px(12.)),
-                blur_radius: px(24.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
+            .when(super::theme_layout().is_none(), |d| {
+                d.shadow(vec![gpui::BoxShadow {
+                    color: gpui::rgba(0x0000003d).into(),
+                    offset: point(px(0.), px(12.)),
+                    blur_radius: px(24.),
+                    spread_radius: px(0.),
+                    inset: false,
+                }])
+            })
             .p(px(16.))
             .flex()
             .flex_col()
@@ -5516,13 +5496,15 @@ impl Root {
             } else {
                 color("--background-base-lowest").into()
             })
-            .shadow(vec![gpui::BoxShadow {
-                color: gpui::hsla(0., 0., 0., 0.24),
-                offset: gpui::point(px(6.), px(12.)),
-                blur_radius: px(32.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
+            .when(super::theme_layout().is_none(), |d| {
+                d.shadow(vec![gpui::BoxShadow {
+                    color: gpui::hsla(0., 0., 0., 0.24),
+                    offset: gpui::point(px(6.), px(12.)),
+                    blur_radius: px(32.),
+                    spread_radius: px(0.),
+                    inset: false,
+                }])
+            })
             .flex()
             .items_center()
             .justify_center()
@@ -5684,16 +5666,16 @@ pub(super) fn quest_reward_primary_url(quest: &Quest) -> Option<String> {
     let candidate = if quest.config.has_virtual_currency_reward() {
         quest
             .config
-            .assets_reward_tile
-            .as_deref()
+            .rewards
+            .iter()
+            .find(|r| r.kind == dc_state::quests::reward::VIRTUAL_CURRENCY)
+            .and_then(|r| r.asset.as_deref())
             .filter(|a| !a.is_empty() && *a != "PLACEHOLDER" && !is_webm_asset(a))
             .or_else(|| {
                 quest
                     .config
-                    .rewards
-                    .iter()
-                    .find(|r| r.kind == dc_state::quests::reward::VIRTUAL_CURRENCY)
-                    .and_then(|r| r.asset.as_deref())
+                    .assets_reward_tile
+                    .as_deref()
                     .filter(|a| !a.is_empty() && *a != "PLACEHOLDER" && !is_webm_asset(a))
             })
     } else {
@@ -5769,6 +5751,10 @@ impl Root {
     ) -> Option<QuestRewardArt> {
         let mut primary_exhausted = true;
         if let Some(url) = quest_reward_primary_url(quest) {
+            if is_mp4_asset(&url) {
+                // MP4 reward artwork renders through `quest_reward_video_element`, never `want_image`.
+                return None;
+            }
             if let Some(image) = self.images.get(&url).cloned() {
                 return Some(QuestRewardArt {
                     image,
@@ -5782,21 +5768,9 @@ impl Root {
                 }
             }
         }
-        if primary_exhausted
-            && quest.config.has_virtual_currency_reward()
-        {
-            let url = super::shop::data::ORB_BADGE_PNG;
-            if let Some(image) = self.images.get(url).cloned() {
-                return Some(QuestRewardArt {
-                    image,
-                    is_avatar_decoration: false,
-                });
-            }
-            if !self.images.retries.is_resting_permanent(url)
-                && let Some(cx) = cx.as_deref_mut()
-            {
-                self.want_image(url.to_owned(), url.to_owned(), cx);
-            }
+        if primary_exhausted && quest.config.has_virtual_currency_reward() {
+            // Avoid falling back to `ORB_BADGE_PNG` (the rainbow Orbs Apprentice profile badge);
+            // let callers render the monochrome Orbs glyph (`pm_orbs`) until tier artwork loads.
             return None;
         }
         if primary_exhausted

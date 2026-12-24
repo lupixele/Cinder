@@ -539,7 +539,7 @@ impl Root {
                 .flex_none()
                 .w(px(40.))
                 .h(px(24.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .p(px(3.))
                 .bg(if on {
                     color("--control-primary-background-default")
@@ -556,7 +556,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .when(on, |d| d.justify_end())
-                .child(div().size(px(16.)).rounded_full().bg(color("--white")))
+                .child(div().size(px(16.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color("--white")))
         };
 
         let invites_disabled = modal.invites_permanently_disabled;

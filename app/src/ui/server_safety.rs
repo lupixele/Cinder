@@ -862,7 +862,7 @@ impl Root {
                         .ml(px(4.))
                         .h(px(16.))
                         .px(px(8.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--control-primary-background-default"))
                         .flex()
                         .items_center()

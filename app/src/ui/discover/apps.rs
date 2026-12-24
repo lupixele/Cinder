@@ -1260,7 +1260,7 @@ impl Root {
                         div()
                             .id(("discover-carousel-dot", index))
                             .size(px(8.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--white"))
                             .cursor_pointer()
                             .opacity(if index == current { 1. } else { 0.6 })

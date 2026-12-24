@@ -1019,7 +1019,7 @@ impl Root {
                         .id(SharedString::from(format!("channel-forum-tag-{}", tag.id)))
                         .h(px(28.))
                         .px(px(10.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .border_1()
                         .border_color(color("--border-subtle"))
                         .bg(color("--background-mod-subtle"))

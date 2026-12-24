@@ -518,6 +518,7 @@ impl Root {
         );
         let title = super::plugin_hooks::questify::normalized_bar_title(quest)
             .unwrap_or_else(|| bar_title(quest, active_screen, None));
+        let show_details = expanded || hovered;
         let bar_override = self.questify_bar_override(quest);
         let pct_int = bar_override.as_ref().map_or(pct_int, |(p, _)| *p);
         let subtitle = bar_override
@@ -525,14 +526,14 @@ impl Root {
             .unwrap_or_else(|| {
                 bar_subtitle(
                     quest,
-                    expanded || hover_preview,
+                    show_details || hover_preview,
                     is_progressing,
                     None,
                     false,
                     ctx,
                 )
             });
-        let show_header = expanded || completed;
+        let show_header = show_details || completed;
         let platforms = quest.supported_platforms();
         let can_go_back = platforms.len() > 1 && pct_int == 0 && !is_progressing;
         let awaiting_console = quest.is_play_on_console() && !has_console_conn && !is_progressing;
@@ -724,8 +725,8 @@ impl Root {
             )
             // Hover-animated video preview box (`media_1797954103493_625a7646.jpg`)
             .children(video_preview_block)
-            // Expanded body (`tB` -> `tQ` -> `tv`)
-            .when(expanded && !is_video_quest, |this| {
+            // Expanded body (`tB` -> `tQ` -> `tv`) — expands on hover or click like official Discord
+            .when(show_details && !is_video_quest, |this| {
                 this.child(match active_screen {
                     ActivePlatformScreen::Select => self.quest_bar_platform_select(&quest.id, cx),
                     ActivePlatformScreen::Desktop => {
@@ -743,7 +744,7 @@ impl Root {
             .when(
                 completed
                     || hover_preview
-                    || (expanded && active_screen != ActivePlatformScreen::Select),
+                    || (show_details && active_screen != ActivePlatformScreen::Select),
                 |this| {
                     let back_id = quest.id.clone();
                     this.child(
@@ -751,7 +752,7 @@ impl Root {
                             .flex()
                             .items_center()
                             .gap(px(6.))
-                            .when(expanded && can_go_back, |row| {
+                            .when(show_details && can_go_back, |row| {
                                 row.child(
                                     div()
                                         .id("quest-bar-back")

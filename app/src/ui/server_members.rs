@@ -1162,8 +1162,8 @@ impl Root {
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(div().size(px(32.)).flex_none().rounded_full().children(
-                                picture.map(|picture| img(picture).size(px(32.)).rounded_full()),
+                            .child(div().size(px(32.)).flex_none().rounded(px(crate::ui::theme_radius(9999.))).children(
+                                picture.map(|picture| img(picture).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             ))
                             .child(
                                 div()
@@ -1236,7 +1236,7 @@ impl Root {
                                         .flex()
                                         .items_center()
                                         .gap(px(5.))
-                                        .child(div().size(px(8.)).flex_none().rounded_full().bg(
+                                        .child(div().size(px(8.)).flex_none().rounded(px(crate::ui::theme_radius(9999.))).bg(
                                             if rcolor != 0 {
                                                 gpui::rgb(rcolor)
                                             } else {

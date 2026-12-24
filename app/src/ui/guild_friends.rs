@@ -173,13 +173,13 @@ impl Root {
                     let avatar = match pic {
                         Some(image) => img(image)
                             .size(px(32.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .flex_none()
                             .into_any_element(),
                         None => div()
                             .flex_none()
                             .size(px(32.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-brand"))
                             .flex()
                             .items_center()

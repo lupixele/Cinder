@@ -666,21 +666,21 @@ impl Root {
                 (false, Some(colors)) => {
                     div().child(img(super::role_gradient::circle(&colors, 12, 1.)).size(px(12.)))
                 }
-                (false, None) => div().rounded_full().bg(tint),
+                (false, None) => div().rounded(px(crate::ui::theme_radius(9999.))).bg(tint),
                 (true, Some(colors)) => div()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-base-lowest"))
                     .flex()
                     .items_center()
                     .justify_center()
                     .child(img(super::role_gradient::circle(&colors, 10, 1.)).size(px(10.))),
                 (true, None) => div()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-base-lowest"))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(div().size(px(10.)).rounded_full().bg(tint)),
+                    .child(div().size(px(10.)).rounded(px(crate::ui::theme_radius(9999.))).bg(tint)),
             };
             let role_id = role.id;
             div()
@@ -1011,7 +1011,7 @@ impl Root {
                                 .top(px(-4.))
                                 .left(px(16.))
                                 .size(px(14.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--background-surface-highest"))
                                 .p(px(2.))
                                 .child(icon("discover_fire", 10., "--orange-330")),
@@ -1381,7 +1381,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .gap(px(4.))
-                .child(div().size(px(8.)).rounded_full().bg(color(dot)))
+                .child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color(dot)))
                 .child(
                     div()
                         .text_size(px(14.))
@@ -1813,7 +1813,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .gap(px(4.))
-                .child(div().size(px(8.)).rounded_full().bg(color(dot)))
+                .child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color(dot)))
                 .child(
                     div()
                         .text_size(px(14.))

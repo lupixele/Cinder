@@ -393,7 +393,7 @@ impl Root {
             Glyph::Picture(url) => match self.images.get(url) {
                 Some(image) => img(image.clone())
                     .size(px(size))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .object_fit(ObjectFit::Cover)
                     .into_any_element(),
                 None if self.image_has_failed(url) => {
@@ -630,7 +630,7 @@ impl Root {
                 )))
                 .mx(px(4.))
                 .size(px(10.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .cursor_pointer()
                 .bg(color(if selected {
                     "--brand-500"

@@ -201,7 +201,7 @@ impl Root {
                                     .child(
                                         div()
                                             .size(px(64.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(rgba(0x00000044))
                                             .flex()
                                             .items_center()
@@ -226,7 +226,7 @@ impl Root {
                                             .top(px(10.))
                                             .right(px(10.))
                                             .size(px(30.))
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .bg(rgba(0x00000044))
                                             .cursor_pointer()
                                             .flex()

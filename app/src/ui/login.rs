@@ -1564,7 +1564,7 @@ fn dots() -> AnyElement {
     let dot = |index: usize, diameter: f32| {
         div()
             .size(px(diameter))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .bg(color("--white"))
             .with_animation(
                 SharedString::from(format!("login-dot-{index}")),
@@ -2191,7 +2191,7 @@ impl LoginView {
             .children(avatar.map(|avatar| {
                 img(avatar)
                     .size(px(120.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .object_fit(ObjectFit::Cover)
             }))
             // The cut-out in the card's own color, then the phone.
@@ -2228,7 +2228,7 @@ impl LoginView {
                             .left(px(10.))
                             .top(px(28.))
                             .size(px(4.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-surface-high")),
                     ),
             )

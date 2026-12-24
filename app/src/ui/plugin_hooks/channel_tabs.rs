@@ -783,7 +783,7 @@ impl Root {
                                         .find(|d| d.id == tab.channel_id)
                                         .and_then(|d| self.stores.dm_recipient(d))
                                         .is_some_and(|u| self.stores.status(u.id) != "offline");
-                                    div().size(px(6.)).rounded_full().bg(color(if online {
+                                    div().size(px(6.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color(if online {
                                         "--status-positive"
                                     } else {
                                         "--text-muted"
@@ -982,7 +982,7 @@ impl Root {
                                         row.child(
                                             div()
                                                 .size(px(6.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(color("--status-danger")),
                                         )
                                     })

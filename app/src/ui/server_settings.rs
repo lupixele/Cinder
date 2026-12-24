@@ -1537,7 +1537,7 @@ impl Root {
                     let size = 6. * scale;
                     div()
                         .size(px(size))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(gpui::white())
                         .opacity(opacity)
                 });
@@ -2172,7 +2172,7 @@ pub(super) fn close_tools(
                 .id(id)
                 .size(px(36.))
                 .flex_none()
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .border_2()
                 .border_color(color("--interactive-text-default"))
                 .cursor_pointer()

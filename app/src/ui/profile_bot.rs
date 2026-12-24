@@ -760,9 +760,9 @@ impl Root {
                     .left(px(16.))
                     .top(px(-76.))
                     .size(px(136.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(palette.top)
-                    .child(div().size_full().rounded_full().bg(palette.overlay)),
+                    .child(div().size_full().rounded(px(crate::ui::theme_radius(9999.))).bg(palette.overlay)),
             )
             .child(
                 div()
@@ -1266,7 +1266,7 @@ fn bot_data_access_tab(
                 div()
                     .size(px(40.))
                     .flex_none()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(palette.token("--background-mod-muted"))
                     .flex()
                     .items_center()
@@ -1447,7 +1447,7 @@ impl Root {
                 div()
                     .mt(px(8.))
                     .size(px(80.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .overflow_hidden()
                     .bg(super::color("--background-surface-high"))
                     .border_2()
@@ -1458,7 +1458,7 @@ impl Root {
                     .children(avatar_img.map(|im| {
                         img(im)
                             .size_full()
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .object_fit(gpui::ObjectFit::Cover)
                     }))
                     .when(no_avatar, |el| {
@@ -1650,7 +1650,7 @@ impl Root {
                             .top(px(12.))
                             .right(px(12.))
                             .size(px(28.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(rgba(0x00000066))
                             .cursor_pointer()
                             .flex()
@@ -1675,7 +1675,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(72.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .overflow_hidden()
                             .bg(super::color("--background-surface-high"))
                             .border_2()
@@ -1683,7 +1683,7 @@ impl Root {
                             .children(av_img.map(|im| {
                                 img(im)
                                     .size_full()
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .object_fit(gpui::ObjectFit::Cover)
                             })),
                     )
@@ -1950,11 +1950,11 @@ impl Root {
                 div()
                     .flex_none()
                     .size(px(20.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .overflow_hidden()
                     .bg(palette.token("--background-mod-subtle"))
                     .when_some(creator_pic, |el, pic| {
-                        el.child(gpui::img(pic).size(px(20.)).rounded_full())
+                        el.child(gpui::img(pic).size(px(20.)).rounded(px(crate::ui::theme_radius(9999.))))
                     }),
             )
             .child(

@@ -211,11 +211,11 @@ impl Root {
                         div()
                             .size(px(24.))
                             .flex_none()
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-mod-strong"))
                             .children(
                                 inviter_pic
-                                    .map(|picture| img(picture).size(px(24.)).rounded_full()),
+                                    .map(|picture| img(picture).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.)))),
                             ),
                     )
                     .child(

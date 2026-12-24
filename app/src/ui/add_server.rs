@@ -336,14 +336,14 @@ impl Root {
                 Some(image) => control.child(
                     div()
                         .size(px(80.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
                         .bg(color("--background-mod-normal"))
                         // The `img` is sized to 80 by 80 with no `object-fit`: it fills the circle.
                         .child(
                             img(image)
                                 .size(px(80.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .object_fit(gpui::ObjectFit::Fill),
                         ),
                 ),
@@ -1932,7 +1932,7 @@ impl Root {
                 .child(
                     div()
                         .size(px(28.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .border_2()
                         .border_color(color("--control-primary-background-default")),
                 )
@@ -2004,7 +2004,7 @@ impl Root {
                                 pill.child(
                                     div()
                                         .size(px(16.))
-                                        .rounded_full()
+                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                         .bg(color("--status-positive"))
                                         .flex()
                                         .items_center()
@@ -2176,7 +2176,7 @@ impl Root {
                                             .flex()
                                             .items_center()
                                             .gap(px(5.))
-                                            .child(div().size(px(8.)).rounded_full().bg(dot))
+                                            .child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(dot))
                                             .child(
                                                 div()
                                                     .text_size(px(12.))

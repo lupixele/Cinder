@@ -1978,7 +1978,7 @@ impl Root {
                                 div()
                                     .size(px(30.))
                                     .flex_none()
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .overflow_hidden()
                                     .bg(super::color("--background-base-lower"))
                                     .flex()
@@ -1988,7 +1988,7 @@ impl Root {
                                     .text_color(super::color("--text-default"))
                                     .when(picture.is_none(), |this| this.child(acronym))
                                     .when_some(picture, |this, picture| {
-                                        this.child(gpui::img(picture).size(px(30.)).rounded_full())
+                                        this.child(gpui::img(picture).size(px(30.)).rounded(px(crate::ui::theme_radius(9999.))))
                                     }),
                             )
                             .child(

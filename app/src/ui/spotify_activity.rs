@@ -259,7 +259,7 @@ fn loading_dots(key: &str, tint: gpui::Rgba) -> AnyElement {
             .flex()
             .items_center()
             .justify_center()
-            .child(div().rounded_full().bg(tint).size(px(4.5)).with_animation(
+            .child(div().rounded(px(crate::ui::theme_radius(9999.))).bg(tint).size(px(4.5)).with_animation(
                 SharedString::from(format!("{key}-dot-{index}")),
                 Animation::new(Duration::from_millis(1400)).repeat(),
                 move |element, delta| {
@@ -1593,7 +1593,7 @@ impl Root {
                     .id(SharedString::from(format!("listen-along-avatar-{uid}")))
                     .size(px(20.))
                     .flex_none()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .border_2()
                     .border_color(color("--background-base-low"))
                     .bg(color("--background-mod-strong"))
@@ -1604,7 +1604,7 @@ impl Root {
                     .justify_center()
                     .when(index != last || extra > 0, |d| d.mr(px(-4.)))
                     .map(|d| match picture {
-                        Some(pic) => d.child(img(pic).size(px(20.)).rounded_full()),
+                        Some(pic) => d.child(img(pic).size(px(20.)).rounded(px(crate::ui::theme_radius(9999.)))),
                         None => d.child(
                             div()
                                 .text_size(px(10.))
@@ -1817,7 +1817,7 @@ impl Root {
                                             div()
                                                 .flex_none()
                                                 .size(px(6.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(if is_active {
                                                     color("--status-positive")
                                                 } else {

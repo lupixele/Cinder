@@ -358,7 +358,7 @@ impl Render for UpdateSplash {
                 .child(
                     div()
                         .size(px(96.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(rgba(BRAND_RING))
                         .flex()
                         .items_center()

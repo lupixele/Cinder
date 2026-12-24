@@ -2439,7 +2439,7 @@ impl Root {
             .flex_none()
             .size(px(40.))
             .mr(px(16.))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .bg(color("--background-mod-subtle"))
             .flex()
             .items_center()
@@ -2785,7 +2785,7 @@ impl Root {
                 div().flex_none().w(px(32.)).mr(px(8.)).mt(px(6.)).child(
                     div()
                         .size(px(32.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--background-mod-normal"))
                         .flex()
                         .items_center()
@@ -4048,7 +4048,7 @@ impl Root {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(div().size(px(12.)).rounded_full().bg(dot)),
+                    .child(div().size(px(12.)).rounded(px(crate::ui::theme_radius(9999.))).bg(dot)),
             )
             .when(!role.name.contains('@'), |this| {
                 this.child(

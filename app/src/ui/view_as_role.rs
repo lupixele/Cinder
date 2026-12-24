@@ -256,7 +256,7 @@ fn notice_button(id: &'static str) -> gpui::Stateful<gpui::Div> {
         .items_center()
         .border_1()
         .border_color(color("--white"))
-        .rounded(px(8.))
+        .rounded(px(crate::ui::theme_radius(8.)))
         .text_size(px(12.))
         .line_height(px(16.))
         .font_weight(FontWeight(600.))
@@ -621,7 +621,7 @@ impl Root {
                 .items_center()
                 .justify_between()
                 .p(px(8.))
-                .rounded(px(4.))
+                .rounded(px(crate::ui::theme_radius(4.)))
                 .when(disabled, |this| this.opacity(0.5))
                 .when(!disabled, |this| {
                     this.cursor_pointer()
@@ -638,7 +638,7 @@ impl Root {
                         .gap(px(8.))
                         .min_w_0()
                         // `z`: the role's colour as a 12px dot.
-                        .child(div().flex_none().size(px(12.)).rounded_full().bg(tint))
+                        .child(div().flex_none().size(px(12.)).rounded(px(crate::ui::theme_radius(9999.))).bg(tint))
                         .child(
                             div()
                                 .mr(px(8.))
@@ -656,7 +656,7 @@ impl Root {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .border_2()
                         .when(checked, |this| {
                             this.border_color(color("--brand-500"))
@@ -693,7 +693,7 @@ impl Root {
                         .mb(px(8.))
                         .px(px(8.))
                         .py(px(6.))
-                        .rounded(px(4.))
+                        .rounded(px(crate::ui::theme_radius(4.)))
                         .bg(color("--background-base-lowest"))
                         .border_1()
                         .border_color(color("--border-subtle"))
@@ -732,7 +732,7 @@ impl Root {
                     .pt(px(8.))
                     .px(px(8.))
                     .pb(px(4.))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .overflow_hidden()
                     .bg(color("--background-surface-high"))
                     .shadow(shadow_high())

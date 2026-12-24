@@ -614,14 +614,14 @@ impl Root {
                                     })
                                     .when(matches!(item.kind, Kind::Role | Kind::Owner), |this| {
                                         this.child(
-                                            div().size(px(12.)).flex_none().rounded_full().bg(tint),
+                                            div().size(px(12.)).flex_none().rounded(px(crate::ui::theme_radius(9999.))).bg(tint),
                                         )
                                     })
                                     .children(
                                         role.and_then(|role| self.role_icon_art(guild, role, 20.)),
                                     )
                                     .children(avatar.map(|avatar| {
-                                        img(avatar).size(px(20.)).flex_none().rounded_full()
+                                        img(avatar).size(px(20.)).flex_none().rounded(px(crate::ui::theme_radius(9999.)))
                                     }))
                                     .child(match label {
                                         Some(label) => div()
@@ -901,7 +901,7 @@ impl Root {
                     .mx(px(4.))
                     .size(px(12.))
                     .flex_none()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(tint),
             )
             .child(

@@ -257,7 +257,7 @@ impl Root {
                             .items_center()
                             .gap(px(6.))
                             .when_some(avatar, |row, img_arc| {
-                                row.child(img(img_arc).size(px(18.)).rounded_full().flex_none())
+                                row.child(img(img_arc).size(px(18.)).rounded(px(crate::ui::theme_radius(9999.))).flex_none())
                             })
                             .child(
                                 div()

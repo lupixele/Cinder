@@ -143,7 +143,7 @@ fn render_pill(label: &str, muted: bool) -> Div {
         .px(px(4.))
         .h(px(16.))
         .flex_none()
-        .rounded_full()
+        .rounded(px(crate::ui::theme_radius(9999.)))
         .bg(color(if muted {
             "--background-mod-strong"
         } else {

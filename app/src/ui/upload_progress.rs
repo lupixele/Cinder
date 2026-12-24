@@ -239,7 +239,7 @@ impl Root {
                             .relative()
                             .w_full()
                             .h(px(8.))
-                            .rounded(px(4.))
+                            .rounded(px(crate::ui::theme_radius(4.)))
                             .overflow_hidden()
                             .bg(color("--progressbar-track-background"))
                             .child(
@@ -278,7 +278,7 @@ impl Root {
             .max_w_full()
             .p(px(16.))
             .items_center()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(card_bg)

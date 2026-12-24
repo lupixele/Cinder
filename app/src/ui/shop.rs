@@ -2354,7 +2354,7 @@ impl Root {
                         .top(px(-1. - 2.))
                         .right(px(-1. - 2.))
                         .size(px(8. + 4.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--background-base-lower"))
                         .flex()
                         .items_center()
@@ -2362,7 +2362,7 @@ impl Root {
                         .child(
                             div()
                                 .size(px(8.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--background-brand")),
                         ),
                 )

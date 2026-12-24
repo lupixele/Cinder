@@ -325,27 +325,27 @@ impl Root {
                         .id(id)
                         .flex_none()
                         .size(px(24.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
                         .cursor_pointer()
                         .relative()
                         .when(shake_x != 0. || shake_y != 0., |d| {
                             d.left(px(shake_x)).top(px(shake_y))
                         })
-                        .children(picture.map(|picture| img(picture).size(px(24.)).rounded_full()))
+                        .children(picture.map(|picture| img(picture).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.)))))
                         .when_some(ring_token, |d, token| {
                             let spread = speaking_ring_spread(-28.0, 3.0);
                             d.child(
                                 div()
                                     .absolute()
                                     .inset_0()
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .border(px(spread))
                                     .border_color(color(token))
                                     .child(
                                         div()
                                             .size_full()
-                                            .rounded_full()
+                                            .rounded(px(crate::ui::theme_radius(9999.)))
                                             .border_1()
                                             .border_color(color("--background-base-lower")),
                                     ),

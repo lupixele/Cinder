@@ -997,23 +997,23 @@ impl Root {
                 .child(
                     div()
                         .size(px(32.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--brand-500"))
                         .overflow_hidden()
                         .flex()
                         .items_center()
                         .justify_center()
-                        .children(author_avatar.map(|a| img(a).size(px(32.)).rounded_full())),
+                        .children(author_avatar.map(|a| img(a).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.))))),
                 )
                 .children(second_avatar.map(|a| {
                     div()
                         .ml(px(-8.))
                         .size(px(32.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
                         .border_2()
                         .border_color(color("--background-base-lowest"))
-                        .child(img(a).size(px(28.)).rounded_full())
+                        .child(img(a).size(px(28.)).rounded(px(crate::ui::theme_radius(9999.))))
                 }));
 
             stack = stack.child(

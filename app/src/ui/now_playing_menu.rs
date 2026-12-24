@@ -778,7 +778,7 @@ impl Root {
                             .size(px(24.))
                             .mr(px(8.))
                             .flex_none()
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-mod-subtle")),
                     )
                     .child(

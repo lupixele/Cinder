@@ -856,7 +856,7 @@ fn themed_chat_borders() -> gpui::Div {
         .inset_0()
         .border_t_1()
         .border_r_1()
-        .rounded_tr(px(12.))
+        .rounded_tr(px(crate::ui::theme_radius(12.)))
         .border_color(color("--app-frame-border"))
 }
 
@@ -1792,7 +1792,7 @@ fn reply_badge() -> gpui::Div {
     div()
         .size(px(16.))
         .flex_none()
-        .rounded_full()
+        .rounded(px(crate::ui::theme_radius(9999.)))
         .bg(color("--background-base-lowest"))
         .flex()
         .items_center()
@@ -8576,7 +8576,7 @@ impl Root {
                                                         .flex_none()
                                                         .size(px(20.))
                                                         .mr(px(4.))
-                                                        .rounded(px(4.))
+                                                        .rounded(px(crate::ui::theme_radius(4.)))
                                                         .bg(color("--background-mod-normal"))
                                                         .flex()
                                                         .items_center()
@@ -8882,14 +8882,14 @@ impl Root {
                 div()
                     .flex_none()
                     .size(px(32.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-base-low")),
             )
             .child(
                 div()
                     .w(px(width))
                     .h(px(14.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--background-base-low")),
             )
             .into_any_element()
@@ -9110,7 +9110,7 @@ impl Root {
                         )))
                         .h(px(36.))
                         .px(px(16.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--control-secondary-border-default"))
                         .bg(color("--control-secondary-background-default"))
@@ -10989,14 +10989,14 @@ impl Root {
                 return icon("clips_star", 18., "--interactive-icon-default").into_any_element();
             }
             match self.images.get(&format!("guild:{}", guild.id)).cloned() {
-                Some(image) => img(image).size(px(16.)).rounded(px(4.)).into_any_element(),
+                Some(image) => img(image).size(px(16.)).rounded(px(crate::ui::theme_radius(4.))).into_any_element(),
                 // `icon_qqAqr1 iconSizeSmol_qqAqr1 noIcon_qqAqr1`: 16px, 8px text on a 16px line, centred
                 // (`text-align: center`); `acronym_qqAqr1` is `overflow: hidden; white-space: nowrap`, so an acronym
                 // wider than the tile starts at its left edge and is cut at its right one.
                 None => div()
                     .flex_none()
                     .size(px(16.))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
                     .overflow_hidden()
                     .bg(color("--background-base-lower"))
                     .flex()
@@ -11130,7 +11130,7 @@ impl Root {
                                         .right(px(3.))
                                         .bottom(px(3.))
                                         .size(px(9.))
-                                        .rounded_full()
+                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                         .bg(color("--background-base-lowest"))
                                         .flex()
                                         .items_center()
@@ -11138,7 +11138,7 @@ impl Root {
                                         .child(
                                             div()
                                                 .size(px(6.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(color("--background-feedback-notification")),
                                         ),
                                 )
@@ -11180,7 +11180,7 @@ impl Root {
                                         .right(px(3.))
                                         .bottom(px(3.))
                                         .size(px(9.))
-                                        .rounded_full()
+                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                         .bg(color("--background-base-lowest"))
                                         .group_hover(SharedString::from("bar-inbox"), |style| {
                                             style.bg(color("--background-mod-normal"))
@@ -11191,7 +11191,7 @@ impl Root {
                                         .child(
                                             div()
                                                 .size(px(6.))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(color("--background-feedback-notification")),
                                         ),
                                 )
@@ -12119,7 +12119,7 @@ impl Root {
                     .flex_none()
                     .h(px(16.))
                     .px(px(8.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(color("--brand-500"))
                     .text_size(px(12.))
                     .line_height(px(16.))
@@ -13236,7 +13236,7 @@ impl Root {
                         .left(px(1.))
                         .right_0()
                         .h(px(banner_state.visible_height))
-                        .when(!has_top_notice, |d| d.rounded_tl(px(11.)))
+                        .when(!has_top_notice, |d| d.rounded_tl(px(crate::ui::theme_radius(11.))))
                         .overflow_hidden()
                         .bg(color("--interactive-background-active"))
                         .child(
@@ -13248,7 +13248,7 @@ impl Root {
                                     img(image)
                                         .size_full()
                                         .object_fit(gpui::ObjectFit::Cover)
-                                        .when(!has_top_notice, |el| el.rounded_tl(px(11.)))
+                                        .when(!has_top_notice, |el| el.rounded_tl(px(crate::ui::theme_radius(11.))))
                                 }))
                                 .child(
                                     div()
@@ -13293,7 +13293,7 @@ impl Root {
                                 .left(px(1.))
                                 .right_0()
                                 .bottom_0()
-                                .when(!has_top_notice, |d| d.rounded_tl(px(11.)))
+                                .when(!has_top_notice, |d| d.rounded_tl(px(crate::ui::theme_radius(11.))))
                                 .bg(bg),
                         )
                     })
@@ -13853,7 +13853,7 @@ impl Root {
                             .bottom(px(7.))
                             .right(px(7.))
                             .size(px(8.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .border_2()
                             .border_color(color(if self_speaking {
                                 "--status-positive"
@@ -14300,7 +14300,7 @@ impl Root {
                 )
                 .size(px(32.))
                 .relative()
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -14320,7 +14320,7 @@ impl Root {
             let dock_settings = div()
                 .id("settings-button")
                 .size(px(32.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -14609,7 +14609,7 @@ impl Root {
                         .size(px(4.))
                         .ml(px(4.))
                         .mr(px(12.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--background-mod-strong")),
                 )
                 .child(tipped)
@@ -14658,7 +14658,7 @@ impl Root {
                     self.images
                         .get(&format!("app-icon:{app_id}"))
                         .cloned()
-                        .map(|picture| img(picture).flex_none().size(px(14.)).rounded(px(3.))),
+                        .map(|picture| img(picture).flex_none().size(px(14.)).rounded(px(crate::ui::theme_radius(3.)))),
                 )
                 .child(
                     div()
@@ -14733,7 +14733,7 @@ impl Root {
                 .flex_none()
                 .size(px(4.))
                 .mx(px(4.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color("--background-mod-strong"))
         };
         let row = div()
@@ -14762,7 +14762,7 @@ impl Root {
                                 .flex_none()
                                 .size(px(4.))
                                 .mx(px(4.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--background-mod-strong")),
                         )
                         .child(topic_el),
@@ -14882,7 +14882,7 @@ impl Root {
                             .left(px(16.))
                             .top(px(16.))
                             .size(px(10.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(header_fill),
                     )
                     .child(
@@ -14892,7 +14892,7 @@ impl Root {
                             .left(px(17.))
                             .top(px(17.))
                             .size(px(8.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-brand")),
                     )
                 })
@@ -15110,7 +15110,7 @@ impl Root {
                 let avatar = div()
                     .relative()
                     .size(px(20.))
-                    .children(picture.map(|picture| img(picture).size(px(20.)).rounded_full()))
+                    .children(picture.map(|picture| img(picture).size(px(20.)).rounded(px(crate::ui::theme_radius(9999.)))))
                     .child(status_dot_small(&presence, "--background-base-lower"));
                 this.child(
                     self.with_tip(
@@ -15272,7 +15272,7 @@ impl Root {
                                 .min_w(px(0.))
                                 .px(px(4.))
                                 .py(px(2.))
-                                .rounded(px(8.))
+                                .rounded(px(crate::ui::theme_radius(8.)))
                                 .child(line),
                         )
                     }),
@@ -15828,7 +15828,7 @@ impl Root {
                             .occlude()
                             .w(px(400.))
                             .p(px(24.))
-                            .rounded(px(12.))
+                            .rounded(px(crate::ui::theme_radius(12.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-high"))
@@ -15855,7 +15855,7 @@ impl Root {
                                         div()
                                             .id("game-not-found-close")
                                             .size(px(28.))
-                                            .rounded(px(6.))
+                                            .rounded(px(crate::ui::theme_radius(6.)))
                                             .hover(|s| s.bg(color("--background-mod-subtle")))
                                             .cursor_pointer()
                                             .flex()
@@ -15885,7 +15885,7 @@ impl Root {
                                         .id("game-not-found-ok")
                                         .w_full()
                                         .h(px(38.))
-                                        .rounded(px(8.))
+                                        .rounded(px(crate::ui::theme_radius(8.)))
                                         .bg(color("--control-primary-background-default"))
                                         .hover(|s| {
                                             s.bg(color("--control-primary-background-hover"))
@@ -17370,7 +17370,7 @@ impl Root {
                     .w(px(34.))
                     .mb(px(4.))
                     .mr(px(4.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .flex()
                     .flex_none()
                     .items_center()
@@ -17659,7 +17659,7 @@ impl Root {
                 div()
                     .flex_none()
                     .w(px(4.))
-                    .rounded(px(2.))
+                    .rounded(px(crate::ui::theme_radius(2.)))
                     .bg(color("--border-subtle")),
             )
             .child(
@@ -17724,7 +17724,7 @@ impl Root {
                                 // `--interactive-text-hover` under the pointer.
                                 .mt(px(4.))
                                 .py(px(1.))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .cursor_pointer()
                                 .hover(|style| {
                                     style
@@ -18151,7 +18151,7 @@ impl Root {
                                     .left(px(-17.))
                                     .top(px(8.))
                                     .size(px(5.))
-                                    .rounded_full();
+                                    .rounded(px(crate::ui::theme_radius(9999.)));
                                 if depth == 0 {
                                     disc.bg(marker_color).into_any_element()
                                 } else {
@@ -18183,7 +18183,7 @@ impl Root {
                             div()
                                 .flex_none()
                                 .w(px(4.))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .bg(color("--spine-default")),
                         )
                         .child(
@@ -18416,7 +18416,7 @@ impl Root {
                         cx,
                     )
                     .relative()
-                    .rounded_r(px(4.))
+                    .rounded_r(px(crate::ui::theme_radius(4.)))
                     .children(self.flash_layers(id))
                     .when_some(rest, |this, token| {
                         this.bg(match mention_look {
@@ -19032,7 +19032,7 @@ impl Root {
                                                     .flex_none()
                                                     .size(px(20.))
                                                     .mr(px(4.))
-                                                    .rounded(px(4.))
+                                                    .rounded(px(crate::ui::theme_radius(4.)))
                                                     .bg(color("--background-mod-normal"))
                                                     .flex()
                                                     .items_center()
@@ -19177,7 +19177,7 @@ impl Root {
                 div()
                     .id(SharedString::from(format!("system-row-{id}")))
                     .relative()
-                    .rounded_r(px(4.))
+                    .rounded_r(px(crate::ui::theme_radius(4.)))
                     .when(selected, |this| this.bg(over))
                     .when(!motion::reduced() && !hover_locked, |this| {
                         this.hover(move |style| style.bg(over))
@@ -19300,7 +19300,7 @@ impl Root {
                 .id(SharedString::from(format!("toolbar-button-{name}")))
                 .relative()
                 .size(px(28.))
-                .rounded(px(6.))
+                .rounded(px(crate::ui::theme_radius(6.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -19367,7 +19367,7 @@ impl Root {
                             .id(SharedString::from(format!("toolbar-quick-{index}")))
                             .relative()
                             .size(px(28.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -19423,7 +19423,7 @@ impl Root {
                                 .mx(px(4.))
                                 .w(px(1.))
                                 .h(px(24.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--border-subtle")),
                         )
                     }),
@@ -19802,7 +19802,7 @@ impl Root {
                                     .left_0()
                                     .w(px(hover_bar::ARROW_WIDTH))
                                     .h(px(28.))
-                                    .rounded(px(6.))
+                                    .rounded(px(crate::ui::theme_radius(6.)))
                                     .bg(color("--background-surface-high"))
                                     .hover(|style| {
                                         style.bg(color("--interactive-background-hover"))
@@ -19836,7 +19836,7 @@ impl Root {
                                     .right_0()
                                     .w(px(hover_bar::ARROW_WIDTH))
                                     .h(px(28.))
-                                    .rounded(px(6.))
+                                    .rounded(px(crate::ui::theme_radius(6.)))
                                     .bg(color("--background-surface-high"))
                                     .hover(|style| {
                                         style.bg(color("--interactive-background-hover"))
@@ -19898,7 +19898,7 @@ impl Root {
                     .mt(px(8.))
                     .mr(px(-2.))
                     .min_h(px(58.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .border_1()
                     // `.channelTextArea_2x8-Qn:focus-within` (`962953`): `border-color: var(--border-subtle)`.
                     .border_color(color("--border-subtle"))
@@ -19913,7 +19913,7 @@ impl Root {
                             .top_0()
                             .left_0()
                             .size_full()
-                            .rounded(px(7.))
+                            .rounded(px(crate::ui::theme_radius(7.)))
                             .bg(color("--chat-background-default")),
                     )
                     // `scrollableContainer_2x8-Qn`, as in the composer: at most `50vh`, then it scrolls and follows
@@ -19948,7 +19948,7 @@ impl Root {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .hover(|style| {
                                         style.bg(color("--interactive-background-selected"))
                                     })
@@ -19980,7 +19980,7 @@ impl Root {
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .hover(|style| style.bg(color("--interactive-background-selected")))
                             .children(
                                 self.images
@@ -20159,7 +20159,7 @@ impl Root {
             let jump_target = message.clone();
             div()
                 .h(px(36.))
-                .rounded_t(px(8.))
+                .rounded_t(px(crate::ui::theme_radius(8.)))
                 .bg(color("--background-surface-higher"))
                 .flex()
                 .items_center()
@@ -20358,7 +20358,7 @@ impl Root {
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .hover(|style| style.bg(color("--interactive-background-selected")))
                 .rule(motion::Rule::ComposerButton)
                 .on_hover(voice_view::lottie_hover(lottie_id.to_owned(), cx))
@@ -20453,7 +20453,7 @@ impl Root {
                         .id(id)
                         .px(px(10.))
                         .py(px(8.))
-                        .rounded(px(6.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
                         .cursor_pointer()
                         .hover(|s| s.bg(color("--background-mod-subtle")))
                         .flex()
@@ -20478,7 +20478,7 @@ impl Root {
                             .bottom(px(38.))
                             .w(px(210.))
                             .p(px(6.))
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-surface-highest"))
@@ -20797,7 +20797,7 @@ impl Root {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(px(8.))
+                            .rounded(px(crate::ui::theme_radius(8.)))
                             .when(empty, |button| {
                                 button
                                     .cursor_not_allowed()
@@ -20947,7 +20947,7 @@ impl Root {
                         None => div()
                             .parity("composer-text-area")
                             // `.scrollableContainer_2x8-Qn`: 8px corners (962953).
-                            .when_some(text_area_fill, |area, fill| area.bg(fill).rounded(px(8.)))
+                            .when_some(text_area_fill, |area, fill| area.bg(fill).rounded(px(crate::ui::theme_radius(8.))))
                             .flex()
                             .items_start()
                             .pl(px(11.))
@@ -20977,7 +20977,7 @@ impl Root {
                                                 .top(px(-button_margin))
                                                 .left(px(-12.))
                                                 .size(px(inner_height))
-                                                .rounded_full()
+                                                .rounded(px(crate::ui::theme_radius(9999.)))
                                                 .bg(rgba(look.background))
                                                 .border_1()
                                                 .border_color(bubble_border),
@@ -21022,7 +21022,7 @@ impl Root {
                                         ))
                                         .pl(px(14.))
                                         .mr(px(8.))
-                                        .rounded(px(composer_radius.unwrap_or(8.)))
+                                        .rounded(px(composer_radius.unwrap_or_else(|| theme_radius(8.))))
                                         .bg(composer_fill.unwrap_or_else(|| rgba(look.background)))
                                         .border_1()
                                         .border_color(composer_border_override.unwrap_or(bubble_border))
@@ -21117,7 +21117,7 @@ impl Root {
                                                 .h(px(inner_height))
                                                 .items_center()
                                                 .px(px(11.))
-                                                .rounded(px(inner_height / 2.))
+                                                .rounded(px(theme_radius(inner_height / 2.)))
                                                 .bg(rgba(look.background))
                                                 .border_1()
                                                 .border_color(bubble_border)
@@ -21669,7 +21669,7 @@ fn circular_controls(size: f32, colors: [Option<u32>; 3]) -> AnyElement {
                             div()
                                 .id(SharedString::from(format!("{id}-indicator")))
                                 .size(px(size))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(fill)
                                 .group_hover(id, move |s| s.bg(hover))
                                 .group_active(id, move |s| s.size(px(size * 0.9))),
@@ -24959,7 +24959,7 @@ fn status_dot_small(status: &str, ring: &str) -> impl IntoElement {
                 .items_center()
                 .justify_center()
                 .when(status == "dnd" && !square, |this| {
-                    this.child(div().w(px(4.)).h(px(1.)).rounded(px(0.5)).bg(color(ring)))
+                    this.child(div().w(px(4.)).h(px(1.)).rounded(px(crate::ui::theme_radius(0.5))).bg(color(ring)))
                 }),
         )
 }
@@ -24988,7 +24988,7 @@ pub(super) fn status_dot_40_mobile(status: &str, mobile: bool, ring: &str) -> An
             .bottom(px(-2.))
             .w(px(14.))
             .h(px(18.))
-            .rounded(px(4.))
+            .rounded(px(crate::ui::theme_radius(4.)))
             .bg(color(ring))
             .flex()
             .items_center()
@@ -24997,15 +24997,15 @@ pub(super) fn status_dot_40_mobile(status: &str, mobile: bool, ring: &str) -> An
                 div()
                     .w(px(10.))
                     .h(px(14.))
-                    .rounded(px(2.))
+                    .rounded(px(crate::ui::theme_radius(2.)))
                     .bg(color(tint))
                     .flex()
                     .flex_col()
                     .items_center()
                     .justify_between()
                     .py(px(2.))
-                    .child(div().w(px(6.)).h(px(7.)).rounded(px(1.)).bg(color(ring)))
-                    .child(div().size(px(2.)).rounded_full().bg(color(ring))),
+                    .child(div().w(px(6.)).h(px(7.)).rounded(px(crate::ui::theme_radius(1.))).bg(color(ring)))
+                    .child(div().size(px(2.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color(ring))),
             )
             .into_any_element()
     } else {
@@ -25099,7 +25099,7 @@ fn status_dot_inner(status: &str, ring: &str, dot: f32) -> gpui::Div {
             this.child(
                 div()
                     .size(px(dot * 0.5))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color(ring))
                     .children(settings::client_theme::token_cover(ring, dot * 0.25)),
             )
@@ -25112,7 +25112,7 @@ fn status_dot_inner(status: &str, ring: &str, dot: f32) -> gpui::Div {
                     .left(px(-dot * 0.125))
                     .top(px(-dot * 0.125))
                     .size(px(dot * 0.75))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color(ring))
                     .children(settings::client_theme::token_cover(ring, dot * 0.375)),
             )
@@ -25187,7 +25187,7 @@ fn status_dot_large(status: &str, ring: &str) -> impl IntoElement {
         .left(px(56.))
         .top(px(56.))
         .size(px(24.))
-        .rounded_full()
+        .rounded(px(crate::ui::theme_radius(9999.)))
         .bg(color(ring))
         .flex()
         .items_center()
@@ -25195,12 +25195,12 @@ fn status_dot_large(status: &str, ring: &str) -> impl IntoElement {
         .child(if status == "dnd" && !plugin_hooks::color_sighted() {
             div()
                 .size(px(16.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color(tint))
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(div().w(px(10.)).h(px(3.)).rounded(px(1.5)).bg(color(ring)))
+                .child(div().w(px(10.)).h(px(3.)).rounded(px(crate::ui::theme_radius(1.5))).bg(color(ring)))
         } else {
             // Offline keeps a hole and idle its bite, as the smaller dots do.
             status_dot_inner(status, ring, 16.)
@@ -25344,7 +25344,7 @@ impl Root {
             .block_mouse_except_scroll()
             .w(px(300.))
             .p(px(16.))
-            .rounded(px(12.))
+            .rounded(px(crate::ui::theme_radius(12.)))
             .border_1()
             .border_color(if nitro_pink {
                 rgba(0xeb459e88)
@@ -25378,7 +25378,7 @@ impl Root {
                             .child(
                                 div()
                                     .size(px(32.))
-                                    .rounded(px(8.))
+                                    .rounded(px(crate::ui::theme_radius(8.)))
                                     .bg(rgba(0xeb459e33))
                                     .flex()
                                     .items_center()
@@ -25404,7 +25404,7 @@ impl Root {
                         div()
                             .id("gift-coachmark-close")
                             .size(px(24.))
-                            .rounded(px(6.))
+                            .rounded(px(crate::ui::theme_radius(6.)))
                             .cursor_pointer()
                             .hover(|s| s.bg(rgba(0xffffff1a)))
                             .flex()
@@ -25441,7 +25441,7 @@ impl Root {
                     .id("gift-coachmark-cta")
                     .h(px(34.))
                     .px(px(12.))
-                    .rounded(px(8.))
+                    .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(if nitro_pink {
                         color("--white")
                     } else {

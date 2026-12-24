@@ -1128,8 +1128,8 @@ impl Root {
                     .left(px(16.))
                     .top(px(4. + offset))
                     .size(px(40.))
-                    .rounded_full()
-                    .children(avatar.map(|image| img(image).size(px(40.)).rounded_full())),
+                    .rounded(px(crate::ui::theme_radius(9999.)))
+                    .children(avatar.map(|image| img(image).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.))))),
             )
             .child(
                 div()
@@ -1353,7 +1353,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(80.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-base-low"))
                             .flex()
                             .items_center()
@@ -1542,7 +1542,7 @@ impl Root {
                                     .top(px(4.))
                                     .size(px(40.))
                                     .children(
-                                        wumpus.map(|image| img(image).size(px(40.)).rounded_full()),
+                                        wumpus.map(|image| img(image).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.)))),
                                     ),
                             )
                             .child(
@@ -1808,7 +1808,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(24.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-mod-strong"))
                             .flex()
                             .items_center()
@@ -1846,7 +1846,7 @@ impl Root {
                 div()
                     .size(px(40.))
                     .flex_none()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-base-low"))
                     .flex()
                     .items_center()

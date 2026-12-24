@@ -527,15 +527,15 @@ impl Root {
                     .ml(px(16.))
                     .w(px(92.))
                     .h(px(92.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(color("--background-mod-strong"))
                     .p(px(6.))
                     .child(
                         div()
                             .size(px(80.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .overflow_hidden()
-                            .children(avatar.map(|image| img(image).size(px(80.)).rounded_full())),
+                            .children(avatar.map(|image| img(image).size(px(80.)).rounded(px(crate::ui::theme_radius(9999.))))),
                     ),
             )
             .child(status);
@@ -575,14 +575,14 @@ impl Root {
             };
             let marker = if active {
                 mask_icon(standing.track_icon(), 28., standing.track_color())
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(solid("--background-base-low"))
                     .into_any_element()
             } else {
                 div()
                     .flex_none()
                     .size(px(28.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(solid("--background-base-low"))
                     .flex()
                     .items_center()
@@ -592,7 +592,7 @@ impl Root {
                     .child(
                         div()
                             .size(px(16.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(color("--background-mod-strong")),
                     )
                     .into_any_element()
@@ -772,7 +772,7 @@ impl Root {
                         div()
                             .size(px(36.))
                             .mb(px(10.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
                             .bg(color("--background-mod-subtle"))
@@ -937,7 +937,7 @@ impl Root {
                         .flex_none()
                         .size(px(32.))
                         .mt(px(2.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .border_1()
                         .border_color(color("--border-muted"))
                         .bg(color("--background-mod-subtle"))

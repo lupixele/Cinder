@@ -338,7 +338,7 @@ impl Root {
                     .child(
                         at(126., 61.)
                             .size(px(48.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(rgba(0x000000a8))
                             .border_1()
                             .border_color(rgba(0xffffff40))

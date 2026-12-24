@@ -1556,7 +1556,7 @@ fn status_dot(on: bool, tint: gpui::Hsla) -> gpui::Div {
         .child(
             div()
                 .size(px(16.))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1565,7 +1565,7 @@ fn status_dot(on: bool, tint: gpui::Hsla) -> gpui::Div {
                 } else {
                     color("--status-danger").into()
                 })
-                .child(div().size(px(7.5)).rounded_full().bg(if on {
+                .child(div().size(px(7.5)).rounded(px(crate::ui::theme_radius(9999.))).bg(if on {
                     gpui::black()
                 } else {
                     gpui::white()
@@ -10416,7 +10416,7 @@ impl Root {
                 |d| d.min_w(px(144.)),
             )
             .occlude()
-            .rounded(px(8.))
+            .rounded(px(crate::ui::theme_radius(8.)))
             .bg(color("--background-surface-higher"))
             .when_some(
                 super::theme_interactions::Popup::Menu.surface(),
@@ -10547,12 +10547,12 @@ impl Root {
                             .py(px(8.))
                             .pl(px(8.))
                             .pr(px(6.))
-                            .rounded(px(2.))
+                            .rounded(px(crate::ui::theme_radius(2.)))
                             .cursor_pointer()
                             .hover(|style| {
                                 style
                                     .bg(color("--interactive-background-hover"))
-                                    .rounded(px(4.))
+                                    .rounded(px(crate::ui::theme_radius(4.)))
                             })
                             .flex()
                             .items_center()
@@ -10588,7 +10588,7 @@ impl Root {
                                     .ml(px(7.))
                                     .flex_none()
                                     .size(px(22.))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .border_2()
                                     .flex()
                                     .items_center()
@@ -10604,7 +10604,7 @@ impl Root {
                                         color("--checkbox-background-default")
                                     })
                                     .when(on, |d| {
-                                        d.child(div().size(px(8.)).rounded_full().bg(gpui::white()))
+                                        d.child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(gpui::white()))
                                     }),
                             );
                         }
@@ -10653,7 +10653,7 @@ impl Root {
                                 .child(
                                     div()
                                         .size(px(12.))
-                                        .rounded_full()
+                                        .rounded(px(crate::ui::theme_radius(9999.)))
                                         .bg(gpui::rgb(if rgb == 0 { 0x99_aab5 } else { rgb })),
                                 )
                                 .into_any_element(),
@@ -10673,7 +10673,7 @@ impl Root {
                                         .flex()
                                         .items_center()
                                         .justify_center()
-                                        .child(img(picture).size(px(16.)).rounded(px(2.)))
+                                        .child(img(picture).size(px(16.)).rounded(px(crate::ui::theme_radius(2.))))
                                         .into_any_element()
                                 })
                             } else {
@@ -10725,7 +10725,7 @@ impl Root {
                         item = item.child(div().flex_1()).child(
                             div()
                                 .size(px(20.))
-                                .rounded(px(4.))
+                                .rounded(px(crate::ui::theme_radius(4.)))
                                 .border_1()
                                 .flex()
                                 .items_center()
@@ -10831,7 +10831,7 @@ impl Root {
                         .left(px(left))
                         .top(px(top))
                         .w(px(width))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color(super::settings::client_theme::menu_border()))
                         .bg(color("--background-surface-higher"))
@@ -10971,7 +10971,7 @@ impl Root {
         .flex_none()
         .px(px(8.))
         .py(px(self.ui_density().menu_item_padding_y()))
-        .rounded(px(2.))
+        .rounded(px(crate::ui::theme_radius(2.)))
         .flex()
         .items_center()
         .when(!disabled, |this| {
@@ -10982,7 +10982,7 @@ impl Root {
                     } else {
                         color("--interactive-background-hover")
                     })
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
             })
         })
         .on_hover(cx.listener(move |this, inside: &bool, _, cx| {
@@ -11071,7 +11071,7 @@ impl Root {
                 .child(
                     div()
                         .size(px(12.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(gpui::rgb(if color == 0 { 0x99aab5 } else { color })),
                 )
         }))
@@ -11171,7 +11171,7 @@ pub(super) fn menu_check_box(on: bool) -> gpui::Div {
         .ml(px(8.))
         .size(px(20.))
         .flex_none()
-        .rounded(px(4.))
+        .rounded(px(crate::ui::theme_radius(4.)))
         .border_1()
         // The same tokens as the role check box; the golden's ticked box is rgb(88, 101, 242) and its empty box
         // rgb(37, 37, 41) inside (voice-user-menu/self-menu).

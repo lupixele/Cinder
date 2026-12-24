@@ -826,7 +826,7 @@ impl Root {
         // `.voiceAvatar.ringingOutgoing {opacity: .3}`.
         let face = div()
             .size(px(size))
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .overflow_hidden()
             .bg(color("--background-mod-strong"))
             .when(ringing && kind == RingKind::Outgoing, |this| {
@@ -836,7 +836,7 @@ impl Root {
                 picture.map(|picture| {
                     img(picture)
                         .size(px(size))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .into_any_element()
                 })
             }));
@@ -850,7 +850,7 @@ impl Root {
                 .bottom_0()
                 .right_0()
                 .size(px(status + 2. * offset))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color("--red-400"))
                 .flex()
                 .items_center()
@@ -866,7 +866,7 @@ impl Root {
                 .left(px(centre - radius))
                 .top(px(centre - radius))
                 .size(px(2. * radius))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .bg(color(backdrop))
         });
         // `U = !muted && !deafen && !isLocalMute`: the speaking border is drawn only without a mark.
@@ -886,7 +886,7 @@ impl Root {
                 .left(px(-shift))
                 .top(px(-shift))
                 .size(px(side))
-                .rounded_full()
+                .rounded(px(crate::ui::theme_radius(9999.)))
                 .border(px(border))
                 .border_color(color("--interactive-text-active"))
                 .opacity(opacity)
@@ -903,7 +903,7 @@ impl Root {
                         div()
                             .absolute()
                             .inset_0()
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .border(px(backing))
                             .border_color(color("--background-base-lower")),
                     )
@@ -911,7 +911,7 @@ impl Root {
                         div()
                             .absolute()
                             .inset_0()
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .border(px(inner))
                             .border_color(color("--status-speaking")),
                     ),

@@ -265,7 +265,7 @@ impl Root {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(div().flex_none().size(px(8.)).rounded_full().bg(color(dot_tok)))
+                .child(div().flex_none().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color(dot_tok)))
                 .child(
                     div()
                         .min_w(px(0.))

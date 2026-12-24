@@ -232,7 +232,7 @@ impl Root {
             .child(
                 div()
                     .size(px(32.))
-                    .children(avatar.map(|image| img(image).size(px(32.)).rounded_full())),
+                    .children(avatar.map(|image| img(image).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.))))),
             )
             .child(
                 div()

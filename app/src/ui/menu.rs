@@ -2316,11 +2316,11 @@ impl Root {
         .group(group.clone())
         .h(px(36.))
         .p(px(8.))
-        .rounded(px(2.))
+        .rounded(px(crate::ui::theme_radius(2.)))
         .flex()
         .items_center()
         .cursor_pointer()
-        .hover(move |style| style.bg(hover_bg).rounded(px(4.)))
+        .hover(move |style| style.bg(hover_bg).rounded(px(crate::ui::theme_radius(4.))))
         .on_click(
             cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                 // Shift skips the confirmation of Delete and Pin, as the protip says.
@@ -2508,7 +2508,7 @@ impl Root {
                     div()
                         .id(SharedString::from(format!("quickreact-{index}")))
                         .size(px(44.))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--background-mod-subtle"))
                         .hover(|style| style.bg(color("--background-mod-normal")))
                         .active(|style| style.bg(color("--background-mod-muted")))
@@ -2605,7 +2605,7 @@ impl Root {
                         // fit-content`, `plugin_hooks/more_quick_reactions.rs`).
                         .w(px(super::plugin_hooks::more_quick_menu_width(menu_width)))
                         .max_h(px(max_height))
-                        .rounded(px(8.))
+                        .rounded(px(crate::ui::theme_radius(8.)))
                         .bg(color("--background-surface-higher"))
                         .when_some(
                             super::theme_interactions::Popup::Menu.surface(),
@@ -2749,7 +2749,7 @@ impl Root {
                 .w(px(width))
                 .max_h(px(max_h))
                 .overflow_y_scroll()
-                .rounded(px(8.))
+                .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color(super::settings::client_theme::menu_border()))
                 .bg(color("--background-surface-higher"))
@@ -2778,12 +2778,12 @@ impl Root {
             .id(id)
             .h(px(height))
             .p(px(8.))
-            .rounded(px(2.))
+            .rounded(px(crate::ui::theme_radius(2.)))
             .cursor_pointer()
             .hover(|style| {
                 style
                     .bg(color("--interactive-background-hover"))
-                    .rounded(px(4.))
+                    .rounded(px(crate::ui::theme_radius(4.)))
             })
             .flex()
             .items_center()

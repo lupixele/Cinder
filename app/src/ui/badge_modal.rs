@@ -762,7 +762,7 @@ impl Root {
                         .top(px(4.))
                         .right(px(4.))
                         .size(px(8.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--brand-500")),
                 )
             })
@@ -976,9 +976,9 @@ impl Root {
                     div()
                         .size(px(24.))
                         .flex_none()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
-                        .children(avatar.map(|avatar| img(avatar).size(px(24.)).rounded_full())),
+                        .children(avatar.map(|avatar| img(avatar).size(px(24.)).rounded(px(crate::ui::theme_radius(9999.))))),
                 )
             })
             .child(
@@ -1332,7 +1332,7 @@ impl Root {
             viewer.unwrap_or(badge)
         };
 
-        let dot = || div().size(px(3.)).rounded_full().bg(color("--text-subtle"));
+        let dot = || div().size(px(3.)).rounded(px(crate::ui::theme_radius(9999.))).bg(color("--text-subtle"));
         let accessory = div()
             .flex()
             .justify_center()
@@ -1819,7 +1819,7 @@ impl Root {
                         .child(
                             div()
                                 .size(px(44.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(if is_earned {
                                     rgba(0xeb459e44)
                                 } else {
@@ -2065,7 +2065,7 @@ impl Root {
             .child(
                 div()
                     .size(px(128.))
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .bg(gpui::Rgba {
                         a: 0.16,
                         ..cur_color

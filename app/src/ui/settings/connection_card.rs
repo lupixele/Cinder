@@ -864,7 +864,7 @@ impl Root {
                                 .size(px(30.))
                                 .mr(px(8.))
                                 .flex_none()
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .overflow_hidden()
                                 .bg(color("--background-mod-strong"))
                                 .flex()
@@ -874,7 +874,7 @@ impl Root {
                                 .text_color(color("--text-strong"))
                                 .map(|this| match icon {
                                     Some(picture) => {
-                                        this.child(img(picture).size(px(30.)).rounded_full())
+                                        this.child(img(picture).size(px(30.)).rounded(px(crate::ui::theme_radius(9999.))))
                                     }
                                     None => this.child(acronym),
                                 }),

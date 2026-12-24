@@ -119,7 +119,7 @@ impl Root {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .rounded(px(crate::ui::theme_radius(9999.)))
                     .border_1()
                     .border_color(onyx("--border-subtle"))
                     .bg(rgba(ROUND))
@@ -367,7 +367,7 @@ impl Root {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .rounded(px(crate::ui::theme_radius(9999.)))
             .border_1()
             .border_color(if active {
                 onyx("--background-brand")
@@ -857,7 +857,7 @@ impl Root {
                     self.images
                         .get(key)
                         .cloned()
-                        .map(|image| img(image).size(px(40.)).rounded_full().into_any_element())
+                        .map(|image| img(image).size(px(40.)).rounded(px(crate::ui::theme_radius(9999.))).into_any_element())
                 })
         });
         let footer = toast
@@ -1444,9 +1444,9 @@ impl Root {
                     div()
                         .flex_none()
                         .size(px(32.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .overflow_hidden()
-                        .children(avatar.map(|avatar| img(avatar).size(px(32.)).rounded_full())),
+                        .children(avatar.map(|avatar| img(avatar).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.))))),
                 )
                 .child(
                     div()
