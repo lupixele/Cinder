@@ -459,38 +459,51 @@ impl Root {
         let dragging = self.sidebar_chat_resizing();
         let body = self.sidebar_chat_view_body(channel_id, false, cx);
 
-        Some(
-            div()
-                .id("sidebar-chat-panel")
+        let layout = crate::ui::theme_layout();
+        let panel = div()
+            .id("sidebar-chat-panel")
+            .flex_none()
+            .w(px(width))
+            .h_full()
+            .when(layout.is_none(), |panel| {
+                panel
+                    .border_l_1()
+                    .border_color(color("--background-mod-subtle"))
+                    .bg(color("--background-base-lower"))
+            })
+            .flex()
+            .child(
+                div()
+                    .id("sidebar-chat-resize")
+                    .w(px(4.))
+                    .h_full()
+                    .cursor(gpui::CursorStyle::ResizeLeftRight)
+                    .when(dragging, |s| s.bg(color("--background-mod-strong")))
+                    .when(!dragging, |s| s.hover(|s| s.bg(color("--background-mod-strong"))))
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |_, event: &gpui::MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            RESIZE_DRAG.with(|d| {
+                                *d.borrow_mut() = Some((f32::from(event.position.x), width));
+                            });
+                            cx.notify();
+                        }),
+                    ),
+            )
+            .child(div().flex_1().min_w(px(0.)).h_full().child(body));
+
+        Some(match layout {
+            Some(layout) => crate::ui::theme_panel("panel-frame-thread", layout, panel)
                 .flex_none()
-                .w(px(width))
-                .h_full()
-                .border_l_1()
-                .border_color(color("--background-mod-subtle"))
-                .bg(color("--background-base-lower"))
                 .flex()
-                .child(
-                    div()
-                        .id("sidebar-chat-resize")
-                        .w(px(4.))
-                        .h_full()
-                        .cursor(gpui::CursorStyle::ResizeLeftRight)
-                        .when(dragging, |s| s.bg(color("--background-mod-strong")))
-                        .when(!dragging, |s| s.hover(|s| s.bg(color("--background-mod-strong"))))
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(move |_, event: &gpui::MouseDownEvent, _, cx| {
-                                cx.stop_propagation();
-                                RESIZE_DRAG.with(|d| {
-                                    *d.borrow_mut() = Some((f32::from(event.position.x), width));
-                                });
-                                cx.notify();
-                            }),
-                        ),
-                )
-                .child(div().flex_1().min_w(px(0.)).h_full().child(body))
+                .flex_col()
+                .h_full()
+                .ml(px(layout.gap))
+                .when(!crate::ui::has_theme_panel_labels(), |p| p.overflow_hidden())
                 .into_any_element(),
-        )
+            None => panel.into_any_element(),
+        })
     }
 
     fn sidebar_chat_view_body(

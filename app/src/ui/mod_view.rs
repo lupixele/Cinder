@@ -2691,28 +2691,38 @@ impl Root {
                     .child(self.mod_view_permissions(open, window, cx)),
             });
 
+        let layout = super::theme_layout();
+        let inner = div()
+            .size_full()
+            .rounded_tl(px(crate::ui::theme_radius(8.)))
+            .p(px(8.))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .when(layout.is_none(), |panel| {
+                panel.bg(linear_gradient(
+                    180.,
+                    linear_color_stop(tone(FRAME_TOP), 0.),
+                    linear_color_stop(tone(FRAME_BOTTOM), 1.),
+                ))
+            })
+            .child(card)
+            .child(sections);
         Some(
             div()
                 .flex_none()
                 .w(px(480.))
                 .h_full()
-                .pl(px(8.))
-                .child(
-                    div()
+                .pl(px(layout.map_or(8., |layout| layout.gap)))
+                .child(match layout {
+                    Some(layout) => super::theme_panel("panel-frame-members", layout, inner)
                         .size_full()
-                        .rounded_tl(px(crate::ui::theme_radius(8.)))
-                        .p(px(8.))
                         .flex()
                         .flex_col()
-                        .gap(px(8.))
-                        .bg(linear_gradient(
-                            180.,
-                            linear_color_stop(tone(FRAME_TOP), 0.),
-                            linear_color_stop(tone(FRAME_BOTTOM), 1.),
-                        ))
-                        .child(card)
-                        .child(sections),
-                )
+                        .when(!super::has_theme_panel_labels(), |p| p.overflow_hidden())
+                        .into_any_element(),
+                    None => inner.into_any_element(),
+                })
                 .into_any_element(),
         )
     }

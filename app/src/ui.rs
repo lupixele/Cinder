@@ -23947,8 +23947,33 @@ impl Render for Root {
                                         })
                                         .child(match self.dm_call_area(window, cx) {
                                             // The header moves into the call area while a call shows (module 540462
-                                            // `useExternalHeader`).
-                                            Some(area) => area,
+                                            // `useExternalHeader`). Under floating-panel themes it sits in the `vc`
+                                            // panel with a gap above the `chat` panel.
+                                            Some(area) => match layout {
+                                                Some(layout) if !self.dm_call_chat_hidden() => {
+                                                    theme_panel("panel-frame-vc", layout, area)
+                                                        .flex_none()
+                                                        .w_full()
+                                                        .min_w(px(0.))
+                                                        .flex()
+                                                        .flex_col()
+                                                        .p(px(voice_view::vc_panel_inset(Some(layout))))
+                                                        .mb(px(layout.gap))
+                                                        .into_any_element()
+                                                }
+                                                Some(layout) => {
+                                                    theme_panel("panel-frame-vc", layout, area)
+                                                        .flex_1()
+                                                        .min_w(px(0.))
+                                                        .min_h(px(0.))
+                                                        .w_full()
+                                                        .flex()
+                                                        .flex_col()
+                                                        .p(px(voice_view::vc_panel_inset(Some(layout))))
+                                                        .into_any_element()
+                                                }
+                                                None => area,
+                                            },
                                             None => {
                                                 let header = self.regions.place(
                                                     regions::Kind::Header,

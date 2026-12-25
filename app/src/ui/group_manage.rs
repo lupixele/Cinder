@@ -1003,16 +1003,9 @@ impl Root {
                         .h_full()
                         .when(layout.is_none(), |border| border.bg(color("--background-mod-subtle"))),
                 )
-                .child(
-                    div()
+                .child({
+                    let inner = div()
                         .parity("group-members")
-                        .when_some(layout, |members, layout| {
-                            members
-                                .rounded(px(layout.radius))
-                                .overflow_hidden()
-                                .border_color(layout.border_color.map(gpui::rgba).unwrap_or_else(|| color("--border-subtle")))
-                                .border(px(layout.border_width))
-                        })
                         .flex_none()
                         .w(px(self.member_list_width()))
                         .h_full()
@@ -1073,8 +1066,18 @@ impl Root {
                                         ),
                                     )
                                 }),
-                        ),
-                )
+                        );
+                    match layout {
+                        Some(layout) => super::theme_panel("panel-frame-members", layout, inner)
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .h_full()
+                            .when(!super::has_theme_panel_labels(), |p| p.overflow_hidden())
+                            .into_any_element(),
+                        None => inner.into_any_element(),
+                    }
+                })
                 .into_any_element(),
         )
     }

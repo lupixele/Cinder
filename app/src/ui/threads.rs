@@ -1888,15 +1888,15 @@ impl Root {
                         .child(message.content.clone()),
                 )
         });
-        Some(
-            div()
+        let layout = super::theme_layout();
+        let panel = div()
                 .parity("new-thread")
                 .flex_none()
                 .w(px(480.))
                 .h_full()
                 // `container_FrbQJp`: the same border colour as the chat column's and the channel list's, over the
                 // page behind it (the capture's border pixels are the colour over the page, not over the panel).
-                .when(!themed, |panel| {
+                .when(!themed && layout.is_none(), |panel| {
                     panel.rounded_tl(px(crate::ui::theme_radius(12.))).border_t_1().border_l_1()
                 })
                 .border_color(color("--background-mod-subtle"))
@@ -1906,7 +1906,7 @@ impl Root {
                 // Under a colour theme nothing covers the window's gradient behind the panel: the panel is
                 // `--background-gradient-app-frame` (189908), and so is the window around its rounded corner
                 // (`.bg_Fd0FEH`), so the fill is square and the border with its corner is laid over it.
-                .when(themed, |panel| {
+                .when(themed && layout.is_none(), |panel| {
                     panel
                         .pt(px(1.))
                         .pl(px(1.))
@@ -1924,7 +1924,7 @@ impl Root {
                                 .border_color(color("--background-mod-subtle")),
                         )
                 })
-                .when(!themed, |panel| {
+                .when(!themed && layout.is_none(), |panel| {
                     panel.child(
                         div()
                             .absolute()
@@ -2110,9 +2110,17 @@ impl Root {
                                     .child(img(image).size(px(18.)).grayscale(true))
                             })),
                     ),
-                )
+                );
+        Some(match layout {
+            Some(layout) => super::theme_panel("panel-frame-thread", layout, panel)
+                .flex_none()
+                .flex()
+                .flex_col()
+                .h_full()
+                .when(!super::has_theme_panel_labels(), |p| p.overflow_hidden())
                 .into_any_element(),
-        )
+            None => panel.into_any_element(),
+        })
     }
 }
 
