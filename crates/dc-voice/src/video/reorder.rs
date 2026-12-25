@@ -16,9 +16,9 @@ const MAX_PACKETS: u64 = 2048;
 /// The same packets at a 1200-byte RTP payload, as a memory bound.
 const MAX_BYTES: usize = MAX_PACKETS as usize * 1200;
 const MAX_PAYLOAD: usize = 4096;
-const REPAIR_AGE: Duration = Duration::from_millis(120);
-const MAX_REPAIR_AGE: Duration = Duration::from_millis(400);
-const REPAIR_HEADROOM: Duration = Duration::from_millis(40);
+const REPAIR_AGE: Duration = Duration::from_millis(250);
+const MAX_REPAIR_AGE: Duration = Duration::from_millis(800);
+const REPAIR_HEADROOM: Duration = Duration::from_millis(60);
 const HISTORY_AGE: Duration = Duration::from_secs(1);
 /// A hole is asked for at once when a packet after it arrives, unless reordering on this path usually fills it; past
 /// this age it is asked for anyway.
@@ -388,26 +388,26 @@ mod tests {
         window.pop(at(0));
         window.push(0, 3, true, &[3], at(10));
         assert!(window.nack(7, 9, at(20)).is_some());
-        assert!(window.pop(at(130)).1);
+        assert!(window.pop(at(260)).1);
         assert_eq!(window.expired_packets, 1);
-        window.push(65535, 2, true, &[2], at(190));
-        assert!(window.pop(at(190)).0.is_none());
+        window.push(65535, 2, true, &[2], at(290));
+        assert!(window.pop(at(290)).0.is_none());
         assert_eq!(
             (window.late_packets, window.response_ms, window.budget_ms()),
-            (1, 170, 400),
-            "a 170 ms round trip: three of them, capped at 400 ms"
+            (1, 270, 800),
+            "a 270 ms round trip: three of them plus headroom, capped at 800 ms"
         );
-        assert_eq!(window.rtt(), Duration::from_millis(170));
-        window.push(65535, 2, true, &[2], at(191)); // Duplicate late RTX cannot train twice.
+        assert_eq!(window.rtt(), Duration::from_millis(270));
+        window.push(65535, 2, true, &[2], at(291)); // Duplicate late RTX cannot train twice.
         assert_eq!(window.late_packets, 1);
-        window.push(1, 4, true, &[4], at(200));
-        assert_eq!(window.pop(at(200)).0.unwrap().sequence, 1); // Intact packets never wait.
-        window.push(3, 6, true, &[6], at(210));
-        assert!(window.nack(7, 9, at(230)).is_some());
-        assert!(window.pop(at(350)).0.is_none());
-        window.push(2, 5, true, &[5], at(390));
+        window.push(1, 4, true, &[4], at(300));
+        assert_eq!(window.pop(at(300)).0.unwrap().sequence, 1); // Intact packets never wait.
+        window.push(3, 6, true, &[6], at(310));
+        assert!(window.nack(7, 9, at(330)).is_some());
+        assert!(window.pop(at(450)).0.is_none());
+        window.push(2, 5, true, &[5], at(490));
         for sequence in [2, 3] {
-            let (packet, lost) = window.pop(at(390));
+            let (packet, lost) = window.pop(at(490));
             assert_eq!(packet.unwrap().sequence, sequence);
             assert!(!lost);
         }
@@ -421,17 +421,17 @@ mod tests {
         window.push(1, 1, true, &[1], at(0));
         window.pop(at(0));
         window.push(3, 3, true, &[3], at(0));
-        window.pop(at(120));
+        window.pop(at(250));
         window.push(2, 2, true, &[2], at(500)); // No NACK was sent for this hole.
-        assert_eq!(window.budget_ms(), 120);
+        assert_eq!(window.budget_ms(), 250);
         window.push(5, 5, true, &[5], at(500));
         window.nack(7, 9, at(520)).unwrap();
-        window.pop(at(620));
-        window.push(4, 4, true, &[4], at(1100));
-        assert_eq!((window.response_ms, window.budget_ms()), (580, 400));
+        window.pop(at(750));
+        window.push(4, 4, true, &[4], at(1400));
+        assert_eq!((window.response_ms, window.budget_ms()), (880, 800));
         // Even an observed longer response cannot make unrecoverable holes wait forever.
         for n in 0..3u16 {
-            let now = at(1200 + u64::from(n) * 401);
+            let now = at(1500 + u64::from(n) * 801);
             let first = 6 + n * 511;
             window.push(first + 510, 6, true, &[6], now);
             window.nack(7, 9, now + REORDER_GRACE).unwrap();
@@ -445,10 +445,10 @@ mod tests {
             assert!(window.expired.len() <= MAX_PACKETS as usize);
             assert_eq!(window.bytes, 0);
         }
-        window.pop(at(4000));
+        window.pop(at(5000));
         assert!(window.expired.is_empty());
-        window.push(10, 1, true, &[1], at(4000));
-        assert_eq!(window.budget_ms(), 400);
+        window.push(10, 1, true, &[1], at(5000));
+        assert_eq!(window.budget_ms(), 800);
     }
     #[test]
     fn ordering_crosses_timestamps_and_sequence_wrap_without_delaying_intact_packets() {

@@ -241,6 +241,8 @@ fn pick_files_guards_attach_files_and_preserves_valid_contexts() {
                         "file",
                         true,
                     )],
+                    sub_path: Vec::new(),
+                    sub_display_name: None,
                     raw: serde_json::Value::Null,
                 },
                 filled: Vec::new(),

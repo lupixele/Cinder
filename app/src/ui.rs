@@ -1230,6 +1230,35 @@ pub(in crate::ui) fn set_ui_density(density: Density) {
 static THEME_OVERRIDES_SUSPENDED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// Set while rendering the in-game overlay so it keeps Discord's native colors, radii, and layout
+/// instead of System24 or Cinder theme accents.
+static STOCK_UI_ACTIVE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub(super) struct NativeUiGuard {
+    prev_suspended: bool,
+    prev_stock: bool,
+}
+
+impl NativeUiGuard {
+    pub(super) fn enter() -> Self {
+        let prev_suspended =
+            THEME_OVERRIDES_SUSPENDED.swap(true, std::sync::atomic::Ordering::Relaxed);
+        let prev_stock = STOCK_UI_ACTIVE.swap(true, std::sync::atomic::Ordering::Relaxed);
+        Self {
+            prev_suspended,
+            prev_stock,
+        }
+    }
+}
+
+impl Drop for NativeUiGuard {
+    fn drop(&mut self) {
+        THEME_OVERRIDES_SUSPENDED.store(self.prev_suspended, std::sync::atomic::Ordering::Relaxed);
+        STOCK_UI_ACTIVE.store(self.prev_stock, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// Resets session theme state and suspends user theme overrides for the standalone login screen.
 pub(crate) fn enter_login_theme() {
     THEME_OVERRIDES_SUSPENDED.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1268,6 +1297,9 @@ fn desaturated(colour: Rgba, factor: f32) -> Rgba {
 }
 
 pub(crate) fn color(name: &str) -> Rgba {
+    if STOCK_UI_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        return rgba(theme().color(name));
+    }
     let native_color = |name: &str| {
         if crate::branding::selected() == crate::branding::IconSet::Cinder {
             dc_tokens::cinder_accent_color(name)
@@ -1350,6 +1382,9 @@ fn user_panel_card_bg() -> Rgba {
 
 /// System24 is Cinder's native visual layout, independent of Discord's stock theme selection.
 pub(crate) fn theme_layout() -> Option<dc_themes::ThemeLayout> {
+    if STOCK_UI_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
     Some(system24::layout())
 }
 
@@ -2928,6 +2963,10 @@ pub struct Root {
     sidebar_width_combined: f32,
     /// Active drag state for the sidebar resize handle: `(start_x, start_combined_width)`.
     sidebar_resizing: Option<(f32, f32)>,
+    /// Custom width for the right-hand forum post panel in split view (`None` uses the default formula).
+    forum_split_width: Option<f32>,
+    /// Active drag state for the forum split resize handle: `(start_x, start_panel_width)`.
+    forum_split_resizing: Option<(f32, f32)>,
     /// Trimmed READY snapshot used to keep persisted private channels in sync for instant cold starts.
     /// Compressed trimmed READY snapshot kept for live DM/settings cache updates without retaining a JSON DOM.
     cached_ready: start_cache::ReadyStore,
@@ -3664,6 +3703,14 @@ impl Root {
                     .unwrap_or(312.)
             },
             sidebar_resizing: None,
+            forum_split_width: if crate::storage::is_capture_run() {
+                None
+            } else {
+                crate::storage::get("resizable-forum-split-width")
+                    .and_then(|v| v.as_f64())
+                    .map(|w| w as f32)
+            },
+            forum_split_resizing: None,
             cached_ready: start_cache::ReadyStore::default(),
             last_ready_cache_save: None,
             wishlist_ids_cache: HashMap::new(),
@@ -22251,7 +22298,7 @@ impl Render for Root {
         let left_w = self.combined_sidebar_width();
         let forum_split = self.forum_post_layout(self.viewport.0);
         let chat_width = if let Some(split) = forum_split {
-            split.panel - 1. // inside the left border
+            split.panel - if theme_layout().is_some() { 0. } else { 1. } // inside the left border
         } else {
             self.viewport.0 - self.theme_layout_inset() - left_w - members - sidebar_chat_w
         };
@@ -23468,6 +23515,16 @@ impl Render for Root {
                                     if this.sidebar_chat_resizing() {
                                         this.sidebar_chat_resize_move(event, cx);
                                     }
+                                    if this.forum_split_resizing.is_some() {
+                                        if !event.dragging() {
+                                            this.forum_split_resize_end(cx);
+                                        } else {
+                                            this.forum_split_resize_move(
+                                                f32::from(event.position.x),
+                                                cx,
+                                            );
+                                        }
+                                    }
                                     if event.dragging() {
                                         let started = this.selection.borrow_mut().start_chat_drag(event.position);
                                         let dragging = this.selection.borrow().is_dragging();
@@ -23499,6 +23556,9 @@ impl Render for Root {
                                     }
                                     if this.sidebar_chat_resizing() {
                                         this.sidebar_chat_resize_end(cx);
+                                    }
+                                    if this.forum_split_resizing.is_some() {
+                                        this.forum_split_resize_end(cx);
                                     }
                                     if event.button == MouseButton::Left {
                                         let mut selection = this.selection.borrow_mut();
@@ -23778,8 +23838,10 @@ impl Render for Root {
                             chat_page = layout.is_some() && self.channel.is_none();
                             self.channel_browser_view(window, cx, rows.into_any_element())
                         } else if self.current_channel().is_some_and(Channel::is_forum) {
+                            chat_page = layout.is_some();
                             self.forum_view_in(window, cx)
                         } else if let Some(split) = forum_split {
+                            chat_page = layout.is_some();
                             self.forum_split_view(split, window, cx)
                                 .unwrap_or_else(|| div().into_any_element())
                         } else if self.guild.is_some() && self.channel.is_none() {
@@ -24751,7 +24813,11 @@ impl Render for Root {
             // Module 638421: the error page in place of the app when the locale's catalog failed to load.
             .children(locale_error)
             .children(self.splash_layer(window, cx))
-            .when(self.sidebar_resizing.is_some(), |root| {
+            .when(
+                self.sidebar_resizing.is_some()
+                    || self.thread_side_resizing()
+                    || self.forum_split_resizing.is_some(),
+                |root| {
                 // `.dragging_pog62O` (795186): lock `ew-resize` and suppress pointer/hover hit-testing
                 // across the window while the sidebar edge is dragged.
                 root.child(
@@ -25035,7 +25101,19 @@ pub(super) fn status_dot_40_mobile(status: &str, mobile: bool, ring: &str) -> An
 /// offline hole and idle bite scale with the dot (masks `svg-mask-status-*`).
 fn status_dot_sized(status: &str, ring: &str, dot: f32, out: f32) -> impl IntoElement {
     let square = theme_radii().square_status;
-    let hole = dot + if dot >= 12. { 4. } else { 6. };
+    let pad = if square {
+        1.
+    } else if dot >= 12. {
+        2.
+    } else {
+        3.
+    };
+    let hole = dot + pad * 2.;
+    let out = if square {
+        out - (if dot >= 12. { 2. } else { 3. } - pad)
+    } else {
+        out
+    };
     div()
         .absolute()
         .right(px(-out))

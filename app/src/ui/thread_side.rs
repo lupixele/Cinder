@@ -1219,27 +1219,26 @@ impl Root {
         // `form_z_gUBg` of the panel: `--space-xs` in, over the list's last 16px; the 58px text area with the attach button,
         // the text, and Emoji and Apps (the narrow text area keeps only those two, as module 989161 condenses it).
         let inset = self.ui_density().space_xs();
-        let composer_bar =
-            gpui::div()
-                .flex_none()
-                .mt(px(-16.))
-                .px(px(inset))
-                .pb(px(inset))
-                .children(reply_bar)
-                .children(tray)
-                .child(
-                    gpui::div()
-                        .id((kind.id(Part::Composer), channel as usize))
-                        .min_h(px(58.))
-                        .rounded(px(crate::ui::theme_radius(8.)))
-                        .bg(color("--chat-background-default"))
-                        .border_1()
-                        .border_color(color("--background-mod-subtle"))
-                        .flex()
-                        .items_start()
-                        .pl(px(11.))
-                        .pr(px(12.))
-                        .cursor(text_cursor)
+        let detached = (kind == SideKind::Thread)
+            .then(|| self.detached_input(super::theme_layout()))
+            .flatten();
+        let composer_box = gpui::div()
+            .id((kind.id(Part::Composer), channel as usize))
+            .min_h(px(detached
+                .and_then(|l| l.shell.input_height)
+                .unwrap_or(58.)))
+            .when(detached.is_none(), |box_el| {
+                box_el
+                    .rounded(px(crate::ui::theme_radius(8.)))
+                    .bg(color("--chat-background-default"))
+                    .border_1()
+                    .border_color(color("--background-mod-subtle"))
+            })
+            .flex()
+            .items_start()
+            .pl(px(11.))
+            .pr(px(12.))
+            .cursor(text_cursor)
                         .when(can_upload, |bar| {
                             bar.child(
                                 gpui::div()
@@ -1328,8 +1327,20 @@ impl Root {
                                             .child(icon("apps", 20., "--interactive-text-default")),
                                     ),
                             )
-                        }),
-                );
+                        });
+        let composer_box = match detached {
+            Some(layout) => super::theme_panel("panel-frame-input", layout, composer_box)
+                .w_full()
+                .into_any_element(),
+            None => composer_box.into_any_element(),
+        };
+        let composer_bar = gpui::div()
+            .flex_none()
+            .mt(px(detached.map_or(-16., |l| l.gap)))
+            .when(detached.is_none(), |bar| bar.px(px(inset)).pb(px(inset)))
+            .children(reply_bar)
+            .children(tray)
+            .child(composer_box);
         Some((rows.into_any_element(), composer_bar.into_any_element()))
     }
 
@@ -1365,13 +1376,15 @@ impl Root {
         };
         // `container_ybUK7Z` of the panel: 49px with the 16px start padding; the icon, 9px, the name (`H2`, 16px / 24px
         // medium); the toolbar's 8px padding and 8px gaps between its three 32px buttons.
+        let layout = super::theme_layout();
         let header = gpui::div()
             .h(px(49.))
             .flex_none()
             .pl(px(15.))
             .pr(px(8.))
-            .border_b_1()
-            .border_color(color("--background-mod-subtle"))
+            .when(layout.is_none(), |h| {
+                h.border_b_1().border_color(color("--background-mod-subtle"))
+            })
             .flex()
             .items_center()
             .child(icon("threads_title", 20., "--channels-default"))
@@ -1457,15 +1470,16 @@ impl Root {
                             .on_click(cx.listener(|this, _, _, cx| this.close_thread_side(cx))),
                     ),
             );
-        // `resizeHandle_FrbQJp`: the 8px between the chat and the panel drags the panel's width.
+        // `resizeHandle_FrbQJp`: the 8px (or full theme gap) between the chat and the panel drags the panel's width.
+        let handle_gap = layout.map_or(HANDLE, |l| l.gap.max(HANDLE));
         let handle = gpui::div()
             .id("thread-side-resize")
             .group("thread-side-resize")
             .absolute()
             .top_0()
             .bottom_0()
-            .left(px(-HANDLE))
-            .w(px(HANDLE))
+            .left(px(-handle_gap))
+            .w(px(handle_gap))
             .cursor(gpui::CursorStyle::ResizeLeftRight)
             .flex()
             .justify_center()
@@ -1491,39 +1505,91 @@ impl Root {
                     }),
             );
         // The handle sits outside the panel's clip, over the gap before it.
-        let panel = gpui::div()
-            .id("thread-side")
-            .relative()
-            .w(px(width))
-            .h_full()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .rounded_tl(px(crate::ui::theme_radius(12.)))
-            .border_t_1()
-            .border_l_1()
-            .border_r_1()
-            .border_color(color(if float {
-                "--background-base-lower"
+        let panel = if let Some(layout) = layout {
+            let detached = self.detached_input(Some(layout)).is_some();
+            let header_panel = super::theme_panel("panel-frame-thread", layout, header)
+                .flex_none()
+                .w_full()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .mb(px(layout.gap));
+            let mut body_inner = gpui::div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.))
+                .min_h(px(0.))
+                .w_full()
+                .child(gpui::div().flex_1().min_h(px(0.)).child(rows));
+            let detached_composer = if detached {
+                Some(composer_bar)
             } else {
-                "--background-mod-subtle"
-            }))
-            .bg(color("--background-base-lower"))
-            .when(float, |this| {
-                // `floating_FrbQJp`: with `0 8px 40px --opacity-black-52`; the wrapper puts it over the chat at the page's end.
-                // Keep clicks and wheel events inside the panel when it covers the chat.
-                this.occlude().shadow(vec![gpui::BoxShadow {
-                    color: color("--opacity-black-52").into(),
-                    offset: gpui::point(px(0.), px(8.)),
-                    blur_radius: px(40.),
-                    spread_radius: px(0.),
-                    inset: false,
-                }])
-            })
-            .child(header)
-            .child(gpui::div().flex_1().min_h(px(0.)).child(rows))
-            .child(composer_bar);
+                body_inner = body_inner.child(composer_bar);
+                None
+            };
+            let body_panel = super::theme_panel("panel-frame-messages", layout, body_inner)
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.))
+                .min_h(px(0.))
+                .w_full();
+            gpui::div()
+                .id("thread-side")
+                .relative()
+                .w(px(width))
+                .h_full()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .when(float, |this| {
+                    this.occlude().shadow(vec![gpui::BoxShadow {
+                        color: color("--opacity-black-52").into(),
+                        offset: gpui::point(px(0.), px(8.)),
+                        blur_radius: px(40.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+                })
+                .child(header_panel)
+                .child(body_panel)
+                .children(detached_composer)
+        } else {
+            gpui::div()
+                .id("thread-side")
+                .relative()
+                .w(px(width))
+                .h_full()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .rounded_tl(px(crate::ui::theme_radius(12.)))
+                .border_t_1()
+                .border_l_1()
+                .border_r_1()
+                .border_color(color(if float {
+                    "--background-base-lower"
+                } else {
+                    "--background-mod-subtle"
+                }))
+                .bg(color("--background-base-lower"))
+                .when(float, |this| {
+                    // `floating_FrbQJp`: with `0 8px 40px --opacity-black-52`; the wrapper puts it over the chat at the page's end.
+                    // Keep clicks and wheel events inside the panel when it covers the chat.
+                    this.occlude().shadow(vec![gpui::BoxShadow {
+                        color: color("--opacity-black-52").into(),
+                        offset: gpui::point(px(0.), px(8.)),
+                        blur_radius: px(40.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+                })
+                .child(header)
+                .child(gpui::div().flex_1().min_h(px(0.)).child(rows))
+                .child(composer_bar)
+        };
         Some(
             gpui::div()
                 .relative()

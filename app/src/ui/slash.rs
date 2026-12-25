@@ -171,6 +171,10 @@ pub(super) struct Cmd {
     pub icon: Option<String>,
     pub built_in: Option<Builtin>,
     pub options: Vec<Opt>,
+    /// Canonical subcommand group / subcommand path when this entry represents an expanded leaf subcommand.
+    pub sub_path: Vec<String>,
+    /// Localized display name including the expanded subcommand path (e.g. `"set voice"`).
+    pub sub_display_name: Option<String>,
     /// The index entry as it came, which an interaction repeats as `application_command`.
     pub raw: Value,
 }
@@ -204,6 +208,8 @@ pub(in crate::ui) fn built_in(
         icon: None,
         built_in: Some(which),
         options,
+        sub_path: Vec::new(),
+        sub_display_name: None,
         raw: Value::Null,
     }
 }
@@ -388,8 +394,120 @@ pub(super) fn built_in_commands(ctx: CommandScope) -> Vec<Cmd> {
 impl Cmd {
     /// Localized name for display and search (`displayName` of module 168186), falling back to canonical `name`.
     pub(super) fn display_name(&self) -> &str {
-        self.raw["name_localized"].as_str().unwrap_or(&self.name)
+        self.sub_display_name
+            .as_deref()
+            .or_else(|| self.raw["name_localized"].as_str())
+            .unwrap_or(&self.name)
     }
+
+    /// Count of optional (non-required, non-subcommand) parameters for this command or expanded subcommand.
+    pub(super) fn optional_count(&self) -> usize {
+        let mut options: &[Opt] = &self.options;
+        for step in &self.sub_path {
+            let Some(found) = options.iter().find(|opt| {
+                matches!(opt.kind, SUB_COMMAND | SUB_COMMAND_GROUP) && opt.name == *step
+            }) else {
+                return 0;
+            };
+            options = &found.options;
+        }
+        options
+            .iter()
+            .filter(|opt| !matches!(opt.kind, SUB_COMMAND | SUB_COMMAND_GROUP) && !opt.required)
+            .count()
+    }
+}
+
+/// Flattens commands with `SUB_COMMAND` or `SUB_COMMAND_GROUP` options into one selectable entry per leaf
+/// subcommand (matching Discord module 264322 / 168186), while keeping `raw` as the parent command JSON so
+/// interaction payloads remain valid.
+pub(super) fn expand_subcommands(commands: Vec<Cmd>) -> Vec<Cmd> {
+    fn walk(
+        base: &Cmd,
+        options: &[Opt],
+        raw_options: Option<&[Value]>,
+        path: &mut Vec<String>,
+        display_parts: &mut Vec<String>,
+        out: &mut Vec<Cmd>,
+    ) {
+        for option in options {
+            if !matches!(option.kind, SUB_COMMAND | SUB_COMMAND_GROUP) {
+                continue;
+            }
+            let raw_opt = raw_options.and_then(|list| {
+                list.iter().find(|v| {
+                    v["name"].as_str() == Some(option.name.as_str())
+                        && v["type"].as_u64() == Some(option.kind)
+                })
+            });
+            let localized_name = raw_opt
+                .and_then(|v| v["name_localized"].as_str())
+                .unwrap_or(&option.name);
+            path.push(option.name.clone());
+            display_parts.push(localized_name.to_owned());
+            let has_nested = option.kind == SUB_COMMAND_GROUP
+                && option
+                    .options
+                    .iter()
+                    .any(|child| matches!(child.kind, SUB_COMMAND | SUB_COMMAND_GROUP));
+            if has_nested {
+                let child_raw = raw_opt.and_then(|v| v["options"].as_array().map(Vec::as_slice));
+                walk(base, &option.options, child_raw, path, display_parts, out);
+            } else if option.kind == SUB_COMMAND {
+                let mut leaf = base.clone();
+                let root_display = base.raw["name_localized"].as_str().unwrap_or(&base.name);
+                let mut full_display = Vec::with_capacity(display_parts.len() + 1);
+                full_display.push(root_display);
+                for part in display_parts.iter() {
+                    full_display.push(part.as_str());
+                }
+                leaf.sub_path = path.clone();
+                leaf.sub_display_name = Some(full_display.join(" "));
+                let sub_desc = raw_opt
+                    .and_then(|v| {
+                        v["description_localized"]
+                            .as_str()
+                            .or_else(|| v["description"].as_str())
+                    })
+                    .unwrap_or(&option.description);
+                if !sub_desc.is_empty() {
+                    leaf.description = sub_desc.to_owned();
+                }
+                out.push(leaf);
+            }
+            path.pop();
+            display_parts.pop();
+        }
+    }
+
+    let mut out = Vec::with_capacity(commands.len());
+    for command in commands {
+        let has_sub = command
+            .options
+            .iter()
+            .any(|opt| matches!(opt.kind, SUB_COMMAND | SUB_COMMAND_GROUP));
+        if !has_sub {
+            out.push(command);
+            continue;
+        }
+        let before = out.len();
+        let mut path = Vec::new();
+        let mut display_parts = Vec::new();
+        let raw_options = command.raw["options"].as_array().map(Vec::as_slice);
+        walk(
+            &command,
+            &command.options,
+            raw_options,
+            &mut path,
+            &mut display_parts,
+            &mut out,
+        );
+        // Fallback: if a command only had an empty subcommand group, keep the parent command usable.
+        if out.len() == before {
+            out.push(command);
+        }
+    }
+    out
 }
 
 /// `ed` of module 264322: restores canonical `name_default` and records `name_localized` when distinct.
@@ -591,6 +709,8 @@ fn cmd_from_index_entry(
             .flatten()
             .map(Opt::from_value)
             .collect(),
+        sub_path: Vec::new(),
+        sub_display_name: None,
         raw: normalized,
     }
 }
@@ -1334,7 +1454,7 @@ impl Root {
         }
         self.load_command_uses();
         let frecency = self.command_frecency();
-        let all = self.all_commands();
+        let all = expand_subcommands(self.all_commands());
         let (commands, frequent) = if query.is_empty() {
             slash_rank::discovery(&all, &frecency, self.guild)
         } else {
@@ -1493,9 +1613,26 @@ impl Root {
         self.drop_slash_list();
         self.slash.notice = None;
         self.clear_slash_autocomplete();
+        let sub_path = cmd.sub_path.clone();
+        let mut filled = Vec::new();
+        if !sub_path.is_empty() {
+            for step in &sub_path {
+                let options = active_options(&cmd, &filled);
+                let Some(opt) = options.iter().find(|option| {
+                    matches!(option.kind, SUB_COMMAND | SUB_COMMAND_GROUP) && option.name == *step
+                }) else {
+                    break;
+                };
+                filled.push(Filled {
+                    opt: opt.clone(),
+                    value: json!(step),
+                    shown: step.clone(),
+                });
+            }
+        }
         self.slash.pending = Some(Pending {
             cmd,
-            filled: Vec::new(),
+            filled,
             selected: 0,
             navigated: false,
         });
@@ -2317,7 +2454,10 @@ impl Root {
                     .as_ref()
                     .map(|launcher| launcher.search.read(cx).text().to_owned())
                     .unwrap_or_default();
-                if let Some(first) = matching(&this.all_commands(), &query).into_iter().next() {
+                if let Some(first) = matching(&expand_subcommands(this.all_commands()), &query)
+                    .into_iter()
+                    .next()
+                {
                     this.slash.launcher = None;
                     this.begin_command(first, "", cx);
                 }
@@ -2790,6 +2930,7 @@ impl Root {
         ];
         for (index, (_, command)) in list.shown().enumerate() {
             let selected = index == list.selected;
+            let optional = command.optional_count();
             let content = div()
                 .h(px(40.))
                 .flex()
@@ -2804,12 +2945,29 @@ impl Root {
                         .overflow_hidden()
                         .child(
                             div()
-                                .truncate()
-                                .text_size(px(16.))
-                                .line_height(px(20.))
-                                .font_weight(FontWeight(500.))
-                                .text_color(color("--interactive-text-active"))
-                                .child(format!("/{}", command.display_name())),
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .min_w(px(0.))
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(16.))
+                                        .line_height(px(20.))
+                                        .font_weight(FontWeight(500.))
+                                        .text_color(color("--interactive-text-active"))
+                                        .child(format!("/{}", command.display_name())),
+                                )
+                                .when(optional > 0, |row| {
+                                    row.child(
+                                        div()
+                                            .flex_none()
+                                            .text_size(px(12.))
+                                            .line_height(px(16.))
+                                            .text_color(color("--text-muted"))
+                                            .child(format!("+{optional} optional")),
+                                    )
+                                }),
                         )
                         .child(
                             div()
@@ -3075,7 +3233,7 @@ impl Root {
             return Some(self.launcher_layer(self.launcher_page(page, cx), cx));
         }
         let query = launcher.search.read(cx).text().to_owned();
-        let commands = matching(&self.all_commands(), &query);
+        let commands = matching(&expand_subcommands(self.all_commands()), &query);
         let mut body: Vec<AnyElement> = Vec::new();
         let heading = |text: &str| {
             div()
@@ -3110,6 +3268,8 @@ impl Root {
                                 icon: icon.clone(),
                                 built_in: None,
                                 options: Vec::new(),
+                                sub_path: Vec::new(),
+                                sub_display_name: None,
                                 raw: Value::Null,
                             };
                             self.command_icon(&command, 48.)
@@ -3973,6 +4133,72 @@ mod tests {
         assert!(ac_dm.get("guild_id").is_none());
         assert!(ac_dm["data"].get("guild_id").is_none());
         assert_eq!(ac_dm["data"]["application_command"]["integration_types"], json!([1]));
+    }
+
+    #[test]
+    fn expand_subcommands_flattens_subcommands_and_groups_and_counts_optionals() {
+        let index = json!({
+            "applications": [{"id": "10", "name": "TTS Bot"}],
+            "application_commands": [
+                {
+                    "id": "100",
+                    "application_id": "10",
+                    "type": 1,
+                    "name": "set",
+                    "description": "Changes a setting!",
+                    "options": [
+                        {
+                            "type": 1,
+                            "name": "voice",
+                            "description": "Changes the voice",
+                            "options": [
+                                {"type": 3, "name": "name", "description": "Voice", "required": false}
+                            ]
+                        },
+                        {
+                            "type": 1,
+                            "name": "nick",
+                            "description": "Replaces your username",
+                            "options": [
+                                {"type": 3, "name": "value", "description": "Nick", "required": true}
+                            ]
+                        },
+                        {
+                            "type": 2,
+                            "name": "roles",
+                            "description": "Role group",
+                            "options": [
+                                {
+                                    "type": 1,
+                                    "name": "add",
+                                    "description": "Adds a role",
+                                    "options": []
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "101",
+                    "application_id": "10",
+                    "type": 1,
+                    "name": "setup",
+                    "description": "Setup the bot",
+                    "options": []
+                }
+            ]
+        });
+        let expanded = expand_subcommands(index_commands(&index));
+        let names: Vec<&str> = expanded.iter().map(Cmd::display_name).collect();
+        assert_eq!(names, ["set voice", "set nick", "set roles add", "setup"]);
+        assert_eq!(expanded[0].sub_path, ["voice"]);
+        assert_eq!(expanded[0].description, "Changes the voice");
+        assert_eq!(expanded[0].optional_count(), 1);
+        assert_eq!(expanded[0].raw["name"], "set");
+        assert_eq!(expanded[1].optional_count(), 0);
+        assert_eq!(expanded[2].sub_path, ["roles", "add"]);
+        assert_eq!(expanded[2].description, "Adds a role");
+        assert_eq!(expanded[3].sub_path, Vec::<String>::new());
     }
 }
 

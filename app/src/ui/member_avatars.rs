@@ -383,9 +383,9 @@ fn status_cutout(x: f32, y: f32, spec: Spec, _decoration: bool, feather: f32) ->
     if spec.status == Status::Hidden {
         return 0.;
     }
-    // System24's 8px indicator and 2px border occupy a 12px outer square at right/bottom: -4px.
-    let left = geometry.base - 8.;
-    rounded_rect(x, y, [left, left, 12., 12.], 0., feather)
+    // System24's 8px indicator and 1px border occupy a 10px outer square at right/bottom: -3px.
+    let left = geometry.base - 7.;
+    rounded_rect(x, y, [left, left, 10., 10.], 0., feather)
 }
 
 fn status_mask(x: f32, y: f32, status: Status, feather: f32) -> f32 {
@@ -536,18 +536,18 @@ fn compose_with_hover(
             };
             over(&mut output, pixel, deco_cutout);
         }
-        // Paint the 12x12 System24 outer border around the 8x8 square status badge.
+        // Paint the 10x10 System24 outer border (1px on each side) around the 8x8 square status badge.
         if let Some(border) = spec.square_status_border
             && !matches!(spec.status, Status::Hidden | Status::Typing)
         {
-            let left = geometry.base - 8.;
+            let left = geometry.base - 7.;
             over(
                 &mut output,
                 Rgba(border),
-                rounded_rect(ax, ay, [left, left, 12., 12.], 0., feather),
+                rounded_rect(ax, ay, [left, left, 10., 10.], 0., feather),
             );
         }
-        // Keep the 8px fill inside the 12px cutout's 2px border, centered at base - 2.
+        // Keep the 8px fill inside the 10px cutout's 1px border, centered at base - 2.
         let origin = geometry.base - 6.;
         let origin_y = origin;
         let to_mask = 10. / 8.;
@@ -2382,7 +2382,7 @@ mod tests {
                         ((y + geometry.canvas_inset) * 10.) as u32,
                     )
                 };
-                assert_eq!(at(geometry.base + 3., geometry.base + 3.)[3], 0);
+                assert_eq!(at(geometry.base + 2.5, geometry.base + 2.5)[3], 0);
                 assert_eq!(at(geometry.base, geometry.base).0, [0, 0, 255, 255]);
                 assert_eq!(
                     at(geometry.base - 9., geometry.base - 9.).0,
@@ -2631,7 +2631,7 @@ mod tests {
                 square_status_border: None,
             },
         );
-        assert_eq!(image.get_pixel(910, 910)[3], 0);
+        assert_eq!(image.get_pixel(905, 905)[3], 0);
         assert_eq!(image.get_pixel(880, 880).0, [0, 255, 0, 255]);
         assert_eq!(image.get_pixel(760, 610).0, [255, 255, 255, 255]);
     }
@@ -2658,7 +2658,7 @@ mod tests {
                 square_status_border: None,
             },
         );
-        assert_eq!(image.get_pixel(1350, 1350)[3], 0);
+        assert_eq!(image.get_pixel(1345, 1345)[3], 0);
         assert_eq!(image.get_pixel(1320, 1320).0, [0, 255, 0, 255]);
         assert_eq!(image.get_pixel(1120, 900).0, [255, 255, 255, 255]);
     }
@@ -3030,7 +3030,7 @@ mod tests {
         let composed = compose_with_hover(&avatar, None, spec, false);
         // Top-left corner of the 32x32 avatar is fully opaque (square, not masked to a circle).
         assert_eq!(composed.get_pixel(pad, pad).0, [40, 80, 160, 255]);
-        // Bottom-right corner carries the square status color inside its 2px dark border.
+        // Bottom-right corner carries the square status color inside its 1px dark border.
         let border_px = composed.get_pixel(pad + 25, pad + 25).0;
         assert_eq!(border_px, border);
         let status_px = composed.get_pixel(pad + 30, pad + 30).0;

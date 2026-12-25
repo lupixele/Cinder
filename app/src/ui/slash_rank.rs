@@ -332,8 +332,16 @@ fn keep_newest(uses: &mut Vec<u64>) {
 
 /// Whether a row id (module 168186: the command's id, then its sub-command path, joined by NUL) is this command's.
 fn owns(command: &Cmd, leaf: &str) -> bool {
-    leaf.strip_prefix(command.id.as_str())
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('\0'))
+    if command.sub_path.is_empty() {
+        leaf.strip_prefix(command.id.as_str())
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('\0'))
+    } else {
+        let expected = std::iter::once(command.id.as_str())
+            .chain(command.sub_path.iter().map(String::as_str))
+            .collect::<Vec<_>>()
+            .join("\0");
+        leaf == expected
+    }
 }
 
 /// `:<server>` when module 26909 keeps a command's uses per server: an application's command that belongs to a server,

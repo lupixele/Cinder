@@ -2100,11 +2100,11 @@ mod tests {
             .collect();
         assert_eq!(nacks.len(), 1);
         assert_eq!(&nacks[0].1[4..8], &[0, 5, 0, 0], "PID 5, no BLP");
-        // No repair comes: past the repair budget the hole is given up, the chain is broken and a PLI goes out.
-        receivers.drain(at(200), &mut out);
+        // No repair comes: past the repair budget (250 ms) the hole is given up, the chain is broken and a PLI goes out.
+        receivers.drain(at(300), &mut out);
         assert_eq!(out.len(), 1, "a broken picture is not handed over");
         assert!(!receivers.accept(5, false));
-        let late = receivers.feedback(7, at(200));
+        let late = receivers.feedback(7, at(300));
         let pli = late
             .iter()
             .find(|(header, _)| header[1] == 206)
@@ -2117,7 +2117,7 @@ mod tests {
         assert!(tally.nacks >= 1);
         assert!(tally.feedback_reports >= 1 && tally.receiver_reports >= 1);
         // Transport sequence 4 was never seen (packet 5 did not come), so a message reported it missing.
-        let _ = receivers.feedback(7, at(400));
+        let _ = receivers.feedback(7, at(500));
         assert_eq!(receivers.tally().feedback_missing, 1);
         let (delta, kbps) = tally.since(&ReceiveTally::default(), Duration::from_secs(1));
         assert_eq!((delta, kbps), (tally, 0));

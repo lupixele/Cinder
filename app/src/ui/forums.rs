@@ -369,6 +369,8 @@ const POST_MIN: f32 = 450.;
 const POST_RESERVE: f32 = 240. + 528. - 375.; // renderThreadSidebar, 289287
 const POST_HANDLE: f32 = 8.;
 const POST_DIVIDER: f32 = 1.;
+const POST_DRAG_MIN_LIST: f32 = 300.;
+const POST_DRAG_MIN_PANEL: f32 = 340.;
 
 fn post_sidebar_fits(page_width: f32) -> bool {
     // Module 743898 floats a sidebar when maxWidth <= minWidth.
@@ -385,15 +387,34 @@ pub(super) struct PostSplit {
     pub(super) panel: f32,
 }
 
+#[cfg(test)]
 fn post_split(split_view: bool, window_width: f32, page_width: f32) -> Option<PostSplit> {
+    post_split_with_gap(split_view, window_width, page_width, POST_HANDLE + POST_DIVIDER, None)
+}
+
+fn clamp_post_panel_width(panel: f32, page_width: f32, gap: f32) -> f32 {
+    let max_panel = (page_width - POST_DRAG_MIN_LIST - gap).max(POST_DRAG_MIN_PANEL);
+    panel.clamp(POST_DRAG_MIN_PANEL, max_panel)
+}
+
+fn post_split_with_gap(
+    split_view: bool,
+    window_width: f32,
+    page_width: f32,
+    gap: f32,
+    custom_panel: Option<f32>,
+) -> Option<PostSplit> {
     if !post_beside_list(split_view, page_width) {
         return None;
     }
     // 812771 clamps the panel, then adds the resize handle. At 1280
     // with the standard 375px navigation this leaves a 384px forum list.
-    let panel = preferred_post_width(window_width).min(page_width - POST_RESERVE);
+    let panel = match custom_panel {
+        Some(custom) => clamp_post_panel_width(custom, page_width, gap),
+        None => preferred_post_width(window_width).min(page_width - POST_RESERVE),
+    };
     Some(PostSplit {
-        list: page_width - panel - POST_HANDLE - POST_DIVIDER,
+        list: (page_width - panel - gap).max(0.),
         panel,
     })
 }
@@ -835,7 +856,42 @@ impl Root {
             Some(full) => !full,
             None => self.threads_split_view(),
         };
-        post_split(split_view, window_width, self.page_width_for(window_width))
+        let gap = super::theme_layout().map_or(POST_HANDLE + POST_DIVIDER, |layout| layout.gap);
+        post_split_with_gap(
+            split_view,
+            window_width,
+            self.page_width_for(window_width),
+            gap,
+            self.forum_split_width,
+        )
+    }
+
+    pub(super) fn forum_split_resize_move(&mut self, x: f32, cx: &mut Context<Self>) {
+        let Some((start_x, start_width)) = self.forum_split_resizing else {
+            return;
+        };
+        let gap = super::theme_layout().map_or(POST_HANDLE + POST_DIVIDER, |layout| layout.gap);
+        let page = self.page_width_for(self.viewport.0);
+        // The handle sits at the post panel's left edge, so dragging left widens the post panel.
+        let next = clamp_post_panel_width(start_width + (start_x - x), page, gap);
+        if self.forum_split_width.is_none_or(|prev| (next - prev).abs() > 0.25) {
+            self.forum_split_width = Some(next);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn forum_split_resize_end(&mut self, cx: &mut Context<Self>) {
+        if self.forum_split_resizing.take().is_some() {
+            if !crate::storage::is_capture_run()
+                && let Some(width) = self.forum_split_width
+            {
+                crate::storage::set(
+                    "resizable-forum-split-width",
+                    serde_json::Value::from(width as f64),
+                );
+            }
+            cx.notify();
+        }
     }
 
     pub(super) fn forum_post_in_split_width(&self, window_width: f32) -> bool {
@@ -2590,6 +2646,49 @@ impl Root {
         let list_width = split.list;
         let list = self.forum_column(channel, Some(list_width), window, cx);
         let panel = self.forum_post_panel(forum, split.panel, cx);
+        let layout = super::theme_layout();
+        let dragging = self.forum_split_resizing.is_some();
+        let panel_start = split.panel;
+        let handle_width = layout.map_or(POST_HANDLE, |l| l.gap.max(8.));
+        let resize_handle = div()
+            .id("forum-split-resize")
+            .group("forum-split-resize")
+            .w(px(handle_width))
+            .flex_none()
+            .h_full()
+            .when(layout.is_none(), |el| el.bg(color("--background-base-lowest")))
+            .cursor(gpui::CursorStyle::ResizeLeftRight)
+            .flex()
+            .justify_center()
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if event.click_count >= 2 {
+                        this.forum_split_resizing = None;
+                        this.forum_split_width = None;
+                        if !crate::storage::is_capture_run() {
+                            crate::storage::remove("resizable-forum-split-width");
+                        }
+                    } else {
+                        this.clear_transient_hovers();
+                        this.tip = None;
+                        this.forum_split_resizing = Some((f32::from(event.position.x), panel_start));
+                    }
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .w(px(2.))
+                    .h_full()
+                    .when(dragging, |bar| bar.bg(color("--background-mod-strong")))
+                    .when(!dragging, |bar| {
+                        bar.group_hover("forum-split-resize", |s| {
+                            s.bg(color("--background-mod-strong"))
+                        })
+                    }),
+            );
         Some(
             div()
                 .flex()
@@ -2604,20 +2703,16 @@ impl Root {
                         .h_full()
                         .child(list),
                 )
-                .child(
-                    div()
-                        .w(px(POST_DIVIDER))
-                        .flex_none()
-                        .h_full()
-                        .bg(color("--background-base-lowest")),
-                )
-                .child(
-                    div()
-                        .w(px(POST_HANDLE))
-                        .flex_none()
-                        .h_full()
-                        .bg(color("--background-base-lowest")),
-                )
+                .when(layout.is_none(), |row| {
+                    row.child(
+                        div()
+                            .w(px(POST_DIVIDER))
+                            .flex_none()
+                            .h_full()
+                            .bg(color("--background-base-lowest")),
+                    )
+                })
+                .child(resize_handle)
                 .child(panel)
                 .into_any_element(),
         )
@@ -2649,12 +2744,15 @@ impl Root {
                         .text_color(color("--text-muted")),
                 )
         };
+        let layout = super::theme_layout();
         let header = div()
             .flex_none()
             .h(px(49.))
-            .border_b_1()
-            .border_color(color("--background-mod-subtle"))
-            .bg(color("--background-base-lower"))
+            .when(layout.is_none(), |h| {
+                h.border_b_1()
+                    .border_color(color("--background-mod-subtle"))
+                    .bg(color("--background-base-lower"))
+            })
             .pl(px(16.))
             // The toolbar ends 9px short of the panel edge (1271 of 1280 in pt-forum-post-open).
             .pr(px(9.))
@@ -2730,6 +2828,62 @@ impl Root {
                     cx.notify();
                 },
             )));
+        let composer = if self.screening_pending() {
+            self.screening_composer(cx)
+        } else if self.follow_blocker_applies() {
+            self.follow_composer(cx)
+        } else {
+            self.regions
+                .place_composer()
+                .unwrap_or_else(|| self.composer_bar(cx).into_any_element())
+        };
+        let messages = self.regions.place(
+            super::regions::Kind::Messages,
+            super::regions::style_of(super::regions::Kind::Messages),
+        );
+        if let Some(layout) = layout {
+            let detached = self.detached_input(Some(layout)).is_some()
+                && !self.screening_pending()
+                && !self.follow_blocker_applies();
+            let header_panel = super::theme_panel("panel-frame-thread", layout, header)
+                .flex_none()
+                .w_full()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .mb(px(layout.gap));
+            let mut body_inner = div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.))
+                .min_h(px(0.))
+                .w_full()
+                .child(messages);
+            let detached_composer = if detached {
+                Some(composer)
+            } else {
+                body_inner = body_inner.child(composer);
+                None
+            };
+            let body_panel = super::theme_panel("panel-frame-messages", layout, body_inner)
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.))
+                .min_h(px(0.))
+                .w_full();
+            return div()
+                .w(px(width))
+                .flex_none()
+                .h_full()
+                .flex()
+                .flex_col()
+                .child(header_panel)
+                .child(body_panel)
+                .children(detached_composer)
+                .into_any_element();
+        }
         div()
             .w(px(width))
             .flex_none()
@@ -2740,19 +2894,8 @@ impl Root {
             .border_color(color("--border-subtle"))
             .bg(color("--background-base-lower"))
             .child(header)
-            .child(self.regions.place(
-                super::regions::Kind::Messages,
-                super::regions::style_of(super::regions::Kind::Messages),
-            ))
-            .child(if self.screening_pending() {
-                self.screening_composer(cx)
-            } else if self.follow_blocker_applies() {
-                self.follow_composer(cx)
-            } else {
-                self.regions
-                    .place_composer()
-                    .unwrap_or_else(|| self.composer_bar(cx).into_any_element())
-            })
+            .child(messages)
+            .child(composer)
             .into_any_element()
     }
 
@@ -3263,12 +3406,15 @@ impl Root {
         };
         let bell_active =
             self.notify_open && self.notify_anchor == Some("forum-col-notifications");
+        let layout = super::theme_layout();
         div()
             .flex_none()
             .h(px(49.))
-            .border_b_1()
-            .border_color(color("--background-mod-subtle"))
-            .bg(color("--background-base-lower"))
+            .when(layout.is_none(), |h| {
+                h.border_b_1()
+                    .border_color(color("--background-mod-subtle"))
+                    .bg(color("--background-base-lower"))
+            })
             .pl(px(15.))
             .pr(px(8.))
             .flex()
@@ -3281,16 +3427,22 @@ impl Root {
             .child(
                 div()
                     .ml(px(9.))
+                    .flex_1()
+                    .min_w(px(0.))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
                     .text_size(px(16.))
                     .line_height(px(20.))
                     .font_weight(FontWeight(500.))
                     .text_color(color("--text-strong"))
                     .child(channel.name.clone()),
             )
-            .child(div().flex_1())
             .child(
                 div()
                     .flex()
+                    .flex_none()
+                    .pl(px(8.))
                     .gap(px(8.))
                     // Module 187360: slashed while the forum is muted or its level is not All Messages.
                     .child(
@@ -4212,6 +4364,79 @@ impl Root {
         .pt(px(20.))
         .when(gallery, |row| row.px(px(24.)).pt(px(24.)))
         .pb(px(24.));
+        let header = if split.is_some() {
+            self.forum_column_header(&channel, cx).into_any_element()
+        } else {
+            self.header(cx).into_any_element()
+        };
+        let list_body = div()
+            .id("forum-scroll")
+            .parity("forum-list")
+            .relative()
+            .flex()
+            .flex_1()
+            .min_w(px(0.))
+            .h_full()
+            .child(rows)
+            .child(super::scrollbar::list_vertical(
+                list_state,
+                super::scrollbar::AUTO,
+                false,
+                None,
+                None,
+            ));
+        if let Some(layout) = super::theme_layout() {
+            let header_panel = super::theme_panel("panel-frame-header", layout, header)
+                .flex_none()
+                .w_full()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .mb(px(layout.gap));
+            let body_row = div()
+                .relative()
+                .flex()
+                .flex_1()
+                .min_h(px(0.))
+                .w_full()
+                .child(
+                    super::theme_panel("panel-frame-page", layout, list_body)
+                        .flex()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .h_full()
+                        .overflow_hidden(),
+                )
+                .when_some(
+                    super::motion::side_panel::step(
+                        super::motion::side_panel::Slot::ForumMembers,
+                        show_members,
+                        layout.gap + self.member_list_width(),
+                    ),
+                    |row, frame| {
+                        let panel = super::theme_panel(
+                            "panel-frame-members",
+                            layout,
+                            self.member_panel(cx),
+                        )
+                        .flex_none()
+                        .w(px(self.member_list_width()))
+                        .h_full()
+                        .ml(px(layout.gap))
+                        .into_any_element();
+                        row.child(super::motion::side_panel::wrap(frame, panel))
+                    },
+                );
+            return div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.))
+                .h_full()
+                .child(header_panel)
+                .child(body_row)
+                .into_any_element();
+        }
         let content = div()
             .flex()
             .flex_col()
@@ -4220,11 +4445,7 @@ impl Root {
             .h_full()
             .pt(px(1.))
             .bg(color("--background-base-lower"))
-            .child(if split.is_some() {
-                self.forum_column_header(&channel, cx).into_any_element()
-            } else {
-                self.header(cx).into_any_element()
-            })
+            .child(header)
             .child(
                 div()
                     .relative()
@@ -4233,24 +4454,7 @@ impl Root {
                     .min_h(px(0.))
                     // `scrollerBase_tqapBM auto_tqapBM`: the list keeps a stable 16px gutter, thumb 4px clear of it
                     // (`pt-forum-bugs-current`: x 1003..1010, y 86..215).
-                    .child(
-                        div()
-                            .id("forum-scroll")
-                            .parity("forum-list")
-                            .relative()
-                            .flex()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .h_full()
-                            .child(rows)
-                            .child(super::scrollbar::list_vertical(
-                                list_state,
-                                super::scrollbar::AUTO,
-                                false,
-                                None,
-                                None,
-                            )),
-                    )
+                    .child(list_body)
                     .when_some(
                         super::motion::side_panel::step(
                             super::motion::side_panel::Slot::ForumMembers,

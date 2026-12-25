@@ -152,6 +152,7 @@ pub(crate) struct OverlayView {
 
 impl Render for OverlayView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _native_ui = super::NativeUiGuard::enter();
         let area = window.viewport_size();
         let (width, height) = (f32::from(area.width), f32::from(area.height));
         // A panic while the overlay's elements are built closes the overlay window for the rest of the session; the

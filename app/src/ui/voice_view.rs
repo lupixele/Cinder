@@ -5530,15 +5530,20 @@ impl Root {
             .cursor_pointer()
             .flex()
             .items_center()
+            .gap(px(8.))
             .hover(move |style| style.bg(hover).rounded(px(crate::ui::theme_radius(4.))))
             .on_click(cx.listener(move |this, _, window, cx| {
                 run(this, window, cx);
                 cx.notify();
             }))
-            .children(glyph.map(|glyph| div().mr(px(8.)).child(icon(glyph, 20., subtle))))
+            .children(glyph.map(|glyph| div().flex_none().child(icon(glyph, 20., subtle))))
             .child(
                 div()
                     .flex_1()
+                    .min_w(px(0.))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
                     .text_size(px(14.))
                     .line_height(px(18.))
                     .font_weight(FontWeight(500.))
@@ -5550,6 +5555,7 @@ impl Root {
             })
             .children(checked.map(|on| {
                 div()
+                    .flex_none()
                     .size(px(20.))
                     .rounded(px(crate::ui::theme_radius(4.)))
                     .border_1()
@@ -5727,9 +5733,14 @@ impl Root {
                     ));
                     rows_height += 17. + 36.;
                 }
-                // Right edges meet, 16px above the button.
+                // Right edges meet, 16px above the button. Monospace themes need extra width for the longest label.
+                let more_width = if super::theme_layout().is_some() {
+                    312.
+                } else {
+                    MORE_WIDTH
+                };
                 let (ox, oy) = self.call_origin();
-                let left = f32::from(anchor.right()) - MORE_WIDTH - ox;
+                let left = (f32::from(anchor.right()) - more_width - ox).max(8.);
                 // Over the button when there is room, under it in a call area at the top of the window.
                 let top = super::audio_menu::popout_top(
                     f32::from(anchor.top()),
@@ -5741,7 +5752,7 @@ impl Root {
                 vec![
                     deferred(
                         div().absolute().left(px(left)).top(px(top)).child(
-                            self.menu_panel(MORE_WIDTH, true)
+                            self.menu_panel(more_width, true)
                                 .id("voice-more-menu")
                                 .popout("voice-more-menu", PopKind::Fade, PopSide::Top)
                                 .on_mouse_down_out(cx.listener(
