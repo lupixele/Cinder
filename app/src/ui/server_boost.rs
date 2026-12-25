@@ -1307,6 +1307,11 @@ impl Root {
                                 .rounded(px(crate::ui::theme_radius(9999.)))
                                 .overflow_hidden()
                                 .bg(solid("--background-base-low"))
+                                .when(crate::ui::theme_layout().is_some(), |track| {
+                                    track
+                                        .border_1()
+                                        .border_color(color("--border-subtle"))
+                                })
                                 .when(fill_width > 0., |track| {
                                     track.child(
                                         div()

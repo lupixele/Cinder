@@ -190,7 +190,7 @@ impl Root {
             .selectable(
                 (channel, u32::MAX),
                 self.selection.clone(),
-                gpui::Hsla::from(gpui::rgba(0x093d_a7ff)),
+                super::selection_highlight(),
             )
             .into_any_element()
     }

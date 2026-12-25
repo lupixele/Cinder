@@ -662,6 +662,15 @@ impl Video {
         owners
     }
 
+    /// The owners of streams belonging to `channel` (avoiding cross-channel leaks when viewing another call).
+    pub(super) fn held_owners_in(&self, channel: u64) -> Vec<u64> {
+        self.streams
+            .keys()
+            .filter(|key| key.channel() == channel)
+            .map(|key| key.owner())
+            .collect()
+    }
+
     pub(super) fn prune_watched_owners(&mut self, active_streamers: &[u64]) {
         self.watched_owners.retain(|owner| {
             active_streamers.contains(owner) || self.streams.keys().any(|k| k.owner() == *owner)

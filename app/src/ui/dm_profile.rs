@@ -783,7 +783,7 @@ impl Root {
         line.selectable(
             crate::inline::profile_block(user, surface, field),
             self.selection.clone(),
-            super::hsla_from(super::SELECTION),
+            super::selection_highlight(),
         )
         .on_piece_context(move |piece, at, _, cx| {
             let link = links.get(piece).cloned().flatten().map(|(url, _)| url);
@@ -814,7 +814,7 @@ impl Root {
                 crate::inline::profile_block(user, surface, field),
                 text,
                 self.selection.clone(),
-                super::hsla_from(super::SELECTION),
+                super::selection_label_highlight(),
             ))
             .child(label)
             .on_mouse_up(
@@ -874,7 +874,7 @@ impl Root {
         line.selectable(
             crate::inline::profile_block(user, surface, field),
             self.selection.clone(),
-            super::hsla_from(super::SELECTION),
+            super::selection_highlight(),
         )
         .shrink_width()
         .on_piece_context(move |_, at, _, cx| {

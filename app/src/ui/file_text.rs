@@ -11,7 +11,7 @@
 //! lines come out as they are. Ctrl+A in the dialog selects all of its text (`selectNodeContents` on the text, unless
 //! a text field has focus).
 
-use super::{MONO, Root, hsla, hsla_from, kerning, plain_code_piece, plugin_hooks};
+use super::{MONO, Root, hsla, kerning, plain_code_piece, plugin_hooks, selection_highlight};
 use crate::inline::{
     FILE_PREVIEW_SCOPE, FILE_VIEWER_BLOCK_OFFSET, FILE_VIEWER_SCOPE, Piece, Position,
     SharedSelection, block_scope, inline,
@@ -224,7 +224,7 @@ impl LineStyle {
         let text = inline(self.pieces(line, spans, tail), px(LINE_HEIGHT)).selectable(
             key,
             selection,
-            hsla_from(super::SELECTION),
+            selection_highlight(),
         );
         div()
             .min_h(px(LINE_HEIGHT))

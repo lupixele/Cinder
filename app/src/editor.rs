@@ -169,10 +169,12 @@ impl StyleColor {
 }
 
 /// System24 selects with `--accent-3`; selected glyphs are repainted in `--text-0`.
+/// Stock UI (in-game overlay) resolves the style's own selection colour instead.
 fn resolve_selection(style: &EditorStyle) -> Hsla {
     match style.selection {
         StyleColor::Fixed(color) => color,
-        _ => crate::ui::color("--accent-3").into(),
+        _ if crate::ui::theme_layout().is_some() => crate::ui::color("--accent-3").into(),
+        other => other.resolve(),
     }
 }
 

@@ -100,7 +100,7 @@ const apply=()=>{
   if(!document.getElementById('gc-transparent-bg')){
     const s=document.createElement('style');
     s.id='gc-transparent-bg';
-    s.textContent='html,body{background:transparent!important;background-color:transparent!important;color-scheme:dark;}';
+    s.textContent='html,body{background:transparent!important;background-color:transparent!important;color-scheme:dark;}iframe:fullscreen,::backdrop{background:#000!important;}';
     (document.head||document.documentElement).appendChild(s);
   }
 };
@@ -1175,6 +1175,8 @@ struct Popup {
     owner: windows::Win32::Foundation::HWND,
     /// Whether the popup is on screen, and where (screen pixels).
     on_screen: Option<Px>,
+    /// Whether the popup currently has fullscreen style adjustments applied.
+    fullscreen: bool,
 }
 
 #[cfg(windows)]
@@ -1277,6 +1279,7 @@ impl Popup {
             hwnd,
             owner,
             on_screen: None,
+            fullscreen: false,
         })
     }
 
@@ -1377,6 +1380,105 @@ impl Popup {
         self.on_screen = Some(screen);
         Some(screen)
     }
+
+    /// Expands the popup to cover the monitor containing its owner while an embedded player is in HTML fullscreen.
+    /// Clears `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW` so keyboard shortcuts (`Esc`) work and Windows hides the taskbar,
+    /// without forcing `HWND_TOPMOST` so `Alt+Tab` continues to behave normally.
+    fn apply_fullscreen(&mut self, view: &WebView) -> Option<Px> {
+        use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC;
+        use windows::Win32::Graphics::Gdi::{
+            MONITOR_DEFAULTTONEAREST, MONITORINFO, GetMonitorInfoW, MonitorFromWindow,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOP, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+            SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        };
+        use wry::WebViewExtWindows;
+        // SAFETY: reads monitor bounds for the live owner window.
+        let rect = unsafe {
+            let monitor = MonitorFromWindow(self.owner, MONITOR_DEFAULTTONEAREST);
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+                return None;
+            }
+            info.rcMonitor
+        };
+        let screen = Px {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+        };
+        let entering = !self.fullscreen;
+        if !entering && self.on_screen == Some(screen) {
+            return Some(screen);
+        }
+        // SAFETY: updates styles, position, and focus on this thread's own popup window.
+        unsafe {
+            if entering {
+                let ex = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+                let mask = (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize;
+                let _ = SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, ex & !mask);
+            }
+            let flags = if entering {
+                SWP_FRAMECHANGED | SWP_SHOWWINDOW
+            } else {
+                SWP_SHOWWINDOW | SWP_NOACTIVATE
+            };
+            let _ = SetWindowPos(
+                self.hwnd,
+                Some(HWND_TOP),
+                screen.left,
+                screen.top,
+                screen.width(),
+                screen.height(),
+                flags,
+            );
+            if entering {
+                let _ = SetForegroundWindow(self.hwnd);
+                let _ = view
+                    .controller()
+                    .MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            }
+        }
+        self.fullscreen = true;
+        self.on_screen = Some(screen);
+        Some(screen)
+    }
+
+    /// Restores the popup's non-activating toolwindow style after leaving HTML fullscreen.
+    fn exit_fullscreen(&mut self) {
+        if !self.fullscreen {
+            return;
+        }
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GWL_EXSTYLE, GetWindowLongPtrW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        };
+        // SAFETY: restores extended styles on this thread's own popup window and returns focus to its live owner.
+        unsafe {
+            let ex = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+            let flags = (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize;
+            let _ = SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, ex | flags);
+            let _ = SetWindowPos(
+                self.hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+            let _ = SetForegroundWindow(self.owner);
+        }
+        self.fullscreen = false;
+        self.on_screen = None;
+    }
 }
 
 #[cfg(windows)]
@@ -1400,6 +1502,8 @@ struct Surface {
     view_visible: bool,
     /// Where the surface was last logged on screen.
     shown_once: Option<Px>,
+    /// Whether the page currently has an element in HTML fullscreen.
+    fullscreen: bool,
     shown: Arc<Mutex<Shown>>,
 }
 
@@ -1407,6 +1511,47 @@ struct Surface {
 impl Surface {
     /// Makes the window and the view match the placement, the app's wish and the owner's state.
     fn apply(&mut self, popup: &mut Popup, view: &WebView) {
+        if self.fullscreen {
+            let on_screen = popup.apply_fullscreen(view);
+            let view_rect = on_screen.map(|s| Px {
+                left: 0,
+                top: 0,
+                right: s.width(),
+                bottom: s.height(),
+            });
+            if let Some(rect) = view_rect
+                && self.view != Some(rect)
+            {
+                let _ = view.set_bounds(physical(rect));
+                self.view = Some(rect);
+            }
+            if !self.view_visible {
+                let _ = view.set_visible(true);
+                self.view_visible = true;
+            }
+            if self.shown_once != on_screen {
+                tracing::debug!(
+                    "webhost: surface fullscreen at {:?} (view {:?})",
+                    on_screen,
+                    self.view
+                );
+                self.shown_once = on_screen;
+            }
+            if let Ok(mut shown) = self.shown.lock() {
+                *shown = Shown {
+                    window: popup.hwnd.0 as isize,
+                    visible: on_screen.is_some(),
+                    screen: on_screen.unwrap_or_default(),
+                    view: self.view.unwrap_or_default(),
+                };
+            }
+            return;
+        }
+        if popup.fullscreen {
+            popup.exit_fullscreen();
+            self.view = None;
+            self.shown_once = None;
+        }
         let target = popup.target(self.placement, self.wanted);
         if let Some(layout) = target
             && self.view != Some(layout.view)
@@ -1439,6 +1584,38 @@ impl Surface {
             };
         }
     }
+}
+
+/// Subscribes to WebView2's `ContainsFullScreenElementChanged` event so embedded players (YouTube, YouTube Shorts,
+/// Twitch, etc.) expand the host popup to fill the monitor when their fullscreen button is clicked and restore when
+/// exited (button or `Esc`).
+#[cfg(windows)]
+fn install_fullscreen_handler(
+    view: &WebView,
+    state: Arc<std::sync::atomic::AtomicBool>,
+    waker: Arc<Waker>,
+) -> windows::core::Result<()> {
+    use std::sync::atomic::Ordering;
+    use webview2_com::ContainsFullScreenElementChangedEventHandler;
+    use wry::WebViewExtWindows;
+    let core = view.webview();
+    // SAFETY: COM calls on the thread that created the view.
+    unsafe {
+        let handler = ContainsFullScreenElementChangedEventHandler::create(Box::new(
+            move |sender, _| {
+                let mut active = Default::default();
+                if let Some(sender) = sender {
+                    let _ = sender.ContainsFullScreenElement(&mut active);
+                }
+                state.store(active.as_bool(), Ordering::Relaxed);
+                waker.wake();
+                Ok(())
+            },
+        ));
+        let mut token = 0i64;
+        core.add_ContainsFullScreenElementChanged(&handler, &mut token)?;
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -1477,8 +1654,11 @@ fn run(
         view: None,
         view_visible: true,
         shown_once: None,
+        fullscreen: false,
         shown,
     };
+    #[cfg(windows)]
+    let fullscreen_state = Arc::new(std::sync::atomic::AtomicBool::new(false));
     tracing::debug!(
         "webhost: surface window made; building the web view ({} page, data in {})",
         if background.is_some() {
@@ -1623,6 +1803,11 @@ fn run(
                 let _ = sender.send(HostEvent::Failed(error.to_string()));
                 return;
             }
+            if let Err(error) =
+                install_fullscreen_handler(&view, fullscreen_state.clone(), waker.clone())
+            {
+                tracing::warn!("webhost: fullscreen handler setup failed: {error}");
+            }
             if youtube_policy.any_enabled()
                 && let Err(error) = install_youtube_cdp(&view, youtube_policy, deferred_url, attach_frames)
             {
@@ -1676,6 +1861,8 @@ fn run(
                 Ok(Command::Still) => capture_still(&view, &still),
                 Ok(Command::Shutdown) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     // Off the screen first: tearing the view down can take a while, and the app draws in its place.
+                    #[cfg(windows)]
+                    popup.exit_fullscreen();
                     let _ = view.set_visible(false);
                     #[cfg(windows)]
                     popup.apply(None);
@@ -1694,6 +1881,11 @@ fn run(
         #[cfg(windows)]
         {
             dirty |= hooks.take_changed();
+            let fs = fullscreen_state.load(std::sync::atomic::Ordering::Relaxed);
+            if fs != surface.fullscreen {
+                surface.fullscreen = fs;
+                dirty = true;
+            }
         }
         if !dirty && checked.elapsed() >= RECHECK {
             dirty = true;
@@ -1709,6 +1901,7 @@ fn run(
             && at.elapsed() >= STILL_EVERY
             && surface.view_visible
             && surface.wanted
+            && !surface.fullscreen
         {
             capture_still(&view, &still);
             *at = std::time::Instant::now();

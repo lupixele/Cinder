@@ -1516,7 +1516,13 @@ impl Root {
             let user = self.user_of(state.user_id);
             let is_me = Some(state.user_id) == me;
             let video = state.self_video || (is_me && own_camera);
-            let stream = self.video_stream_of(state.user_id);
+            let in_this_call = self
+                .call
+                .as_ref()
+                .is_some_and(|call| call.guild == guild && call.channel == channel);
+            let stream = in_this_call
+                .then(|| self.video_stream_of(state.user_id))
+                .flatten();
             let going_live = state.self_stream || stream.is_some();
             let local_mute = self
                 .context
@@ -2912,7 +2918,8 @@ impl Root {
             Some(Menu::Stream(id, _)) => id == user_id && stream_tile,
             _ => false,
         };
-        let stream = if stream_tile {
+        let outside = self.vv.outside;
+        let stream = if stream_tile && !outside {
             self.video_stream_of(user_id)
         } else {
             None
@@ -3016,9 +3023,9 @@ impl Root {
         let waiting =
             stream_tile && phase == StreamTilePhase::Preview && !person.hidden && !person.ended;
         let loading = if stream_tile {
-            phase == StreamTilePhase::Loading
+            !outside && phase == StreamTilePhase::Loading
         } else {
-            video_tiles::shows_video(&person.tile) && !video
+            !outside && video_tiles::shows_video(&person.tile) && !video
         };
         // A person's video still without a picture after 20 seconds: "Failed to start camera" (module 566566).
         let camera_failed = !stream_tile && !outside && {
@@ -3493,6 +3500,9 @@ impl Root {
         let user = person.user.id;
         match person.tile.kind {
             TileKind::Stream => {
+                if self.vv.outside {
+                    return TileMedia::None;
+                }
                 let key = (user, dc_voice::VideoSource::Stream(user));
                 if self.video_has_picture(&key) && self.video_stream_of(user).is_some() {
                     TileMedia::Video(key)
@@ -3501,6 +3511,9 @@ impl Root {
                 }
             }
             TileKind::User => {
+                if self.vv.outside {
+                    return TileMedia::Avatar;
+                }
                 let key = (user, dc_voice::VideoSource::Camera);
                 if video_tiles::shows_video(&person.tile) {
                     if self.video_has_picture(&key) {

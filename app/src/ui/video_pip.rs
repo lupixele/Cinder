@@ -362,7 +362,17 @@ impl Root {
         {
             return None;
         }
-        let streams: Vec<Id> = self.video.held_owners();
+        let mut streams: Vec<Id> = self.video.held_owners_in(call.channel);
+        let active_streamers = self.stores.voice_members(call.guild, call.channel);
+        for owner in self.video.held_owners() {
+            if !streams.contains(&owner)
+                && active_streamers
+                    .iter()
+                    .any(|state| state.user_id == owner && state.self_stream)
+            {
+                streams.push(owner);
+            }
+        }
         let cameras: Vec<Id> = self
             .stores
             .voice_members(call.guild, call.channel)

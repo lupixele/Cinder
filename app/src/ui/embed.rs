@@ -511,7 +511,7 @@ impl Root {
             .selectable(
                 block_key,
                 self.selection.clone(),
-                super::hsla_from(super::SELECTION),
+                super::selection_highlight(),
             )
             .direction(crate::inline::Direction::AutoStart);
         self.wire_inline_spans(element, spans, &spoilers, block_key, &[], &[])
@@ -1108,7 +1108,7 @@ impl Root {
                     .selectable(
                         row_key,
                         self.selection.clone(),
-                        super::hsla_from(super::SELECTION),
+                        super::selection_highlight(),
                     )
                     .direction(crate::inline::Direction::AutoStart);
                 if interactive {

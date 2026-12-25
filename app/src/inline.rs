@@ -3,10 +3,10 @@
 
 use crate::bidi::{self, Bidi};
 use gpui::{
-    App, Background, BorderStyle, Bounds, Corners, CursorStyle, DispatchPhase, Edges, Element,
-    ElementId, Font, GlobalElementId, Hitbox, HitboxBehavior, Hsla, Image, InspectorElementId,
-    IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, ShapedLine, SharedString, Size, Style, Styled, TextAlign,
+    App, Background, BorderStyle, Bounds, ContentMask, Corners, CursorStyle, DispatchPhase, Edges,
+    Element, ElementId, Font, GlobalElementId, Hitbox, HitboxBehavior, Hsla, Image,
+    InspectorElementId, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, ShapedLine, SharedString, Size, Style, Styled, TextAlign,
     TextRun, TransformationMatrix, Window, fill, point, px, quad, size,
 };
 use std::cell::{Cell, RefCell};
@@ -2879,14 +2879,104 @@ impl Element for Inline {
             } else {
                 point(px(0.), px(0.))
             };
-            let _ = shaped.as_ref().unwrap_or(&fragment.shaped).paint(
-                text_origin + wiggle_offset,
-                text_height,
-                TextAlign::Left,
-                None,
-                window,
-                cx,
-            );
+            let draw_origin = text_origin + wiggle_offset;
+            let sel_overlap = selected
+                .zip(crate::ui::selection_text_color())
+                .and_then(|((from, to), fg)| {
+                    let end = fragment.end();
+                    (from < end && to > fragment.start && fragment.atom == 0)
+                        .then_some((from.max(fragment.start), to.min(end), end, fg))
+                });
+            if let Some((sel_from, sel_to, end, selected_fg)) = sel_overlap {
+                let mut shown = piece.clone();
+                shown.color = selected_fg;
+                shown.gradient = None;
+                let selected_line = shape(&shown, fragment.shaped.text.as_ref(), window);
+                if sel_from == fragment.start && sel_to == end {
+                    let _ = selected_line.paint(
+                        draw_origin,
+                        text_height,
+                        TextAlign::Left,
+                        None,
+                        window,
+                        cx,
+                    );
+                } else {
+                    let normal_line = shaped.as_ref().unwrap_or(&fragment.shaped);
+                    let from_x = caret_x(&fragment.shaped, sel_from - fragment.start);
+                    let to_x = caret_x(&fragment.shaped, sel_to - fragment.start);
+                    let (sel_left, sel_right) = (from_x.min(to_x), from_x.max(to_x));
+                    let mask_top = top - px(2.);
+                    let mask_height = self.line_height + px(4.);
+                    let sel_x0 = bounds.origin.x + fragment.x + fragment.text_offset + sel_left;
+                    let sel_x1 = bounds.origin.x + fragment.x + fragment.text_offset + sel_right;
+                    let pad_x = px(4.);
+                    if sel_x0 > draw_origin.x {
+                        let mask = ContentMask {
+                            bounds: Bounds::new(
+                                point(draw_origin.x - pad_x, mask_top),
+                                size(sel_x0 - (draw_origin.x - pad_x), mask_height),
+                            ),
+                        };
+                        window.with_content_mask(Some(mask), |window| {
+                            let _ = normal_line.paint(
+                                draw_origin,
+                                text_height,
+                                TextAlign::Left,
+                                None,
+                                window,
+                                cx,
+                            );
+                        });
+                    }
+                    if sel_x1 > sel_x0 {
+                        let mask = ContentMask {
+                            bounds: Bounds::new(
+                                point(sel_x0, mask_top),
+                                size(sel_x1 - sel_x0, mask_height),
+                            ),
+                        };
+                        window.with_content_mask(Some(mask), |window| {
+                            let _ = selected_line.paint(
+                                draw_origin,
+                                text_height,
+                                TextAlign::Left,
+                                None,
+                                window,
+                                cx,
+                            );
+                        });
+                    }
+                    let frag_right = draw_origin.x + fragment.width + pad_x;
+                    if frag_right > sel_x1 {
+                        let mask = ContentMask {
+                            bounds: Bounds::new(
+                                point(sel_x1, mask_top),
+                                size(frag_right - sel_x1, mask_height),
+                            ),
+                        };
+                        window.with_content_mask(Some(mask), |window| {
+                            let _ = normal_line.paint(
+                                draw_origin,
+                                text_height,
+                                TextAlign::Left,
+                                None,
+                                window,
+                                cx,
+                            );
+                        });
+                    }
+                }
+            } else {
+                let _ = shaped.as_ref().unwrap_or(&fragment.shaped).paint(
+                    draw_origin,
+                    text_height,
+                    TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
+            }
             paint_decorations(piece, fragment, target, text_origin, text_height, window);
         }
     }

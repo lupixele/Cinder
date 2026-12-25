@@ -4,7 +4,9 @@
 //! `mention_0qTdvW`, `spinner_0qTdvW`).
 
 use super::motion::{PopKind, PopSide, Popout as _};
-use super::{Root, SANS, SELECTION, Theme, color, font, hsla, hsla_from, kerning, shadow_border, theme};
+use super::{
+    Root, SANS, Theme, color, font, hsla, kerning, selection_highlight, shadow_border, theme,
+};
 use crate::inline::{BoxStyle, COMMAND_POPOUT_BLOCK_OFFSET, Piece, inline};
 use crate::net::{Request, is_fetch_failure};
 use dc_state::message_kinds::{
@@ -717,7 +719,7 @@ impl Root {
                 .selectable(
                     (open.message, COMMAND_POPOUT_BLOCK_OFFSET),
                     self.selection.clone(),
-                    hsla_from(SELECTION),
+                    selection_highlight(),
                 )
                 .shrink_width();
             if click_users.iter().any(Option::is_some) {

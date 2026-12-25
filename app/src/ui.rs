@@ -1674,6 +1674,33 @@ fn theme_panel_border(id: &'static str, layout: dc_themes::ThemeLayout) -> Optio
 /// Selection highlight, measured on the official client. The bundle sets no `::selection`.
 const SELECTION: u32 = 0x093da7ff;
 
+/// Selection background highlight for the active layout: System24/Cinder uses `--accent-3`
+/// (matching `editor::resolve_selection` and OG System24 `::selection`); stock UI (in-game
+/// overlay) keeps Discord's measured `#093da7`.
+pub(super) fn selection_highlight() -> Hsla {
+    if theme_layout().is_some() {
+        hsla("--accent-3")
+    } else {
+        hsla_from(SELECTION)
+    }
+}
+
+/// Selection highlight painted behind a separate label element whose own glyph colour cannot
+/// be swapped to `--text-0` (e.g. author names). Translucent accent keeps light/coloured text
+/// readable under System24/Cinder.
+pub(super) fn selection_label_highlight() -> Hsla {
+    if theme_layout().is_some() {
+        hsla("--accent-3").opacity(0.45)
+    } else {
+        hsla_from(SELECTION)
+    }
+}
+
+/// Foreground colour for selected glyphs under System24/Cinder (`--text-0`, `#141414`).
+pub(crate) fn selection_text_color() -> Option<Hsla> {
+    theme_layout().map(|_| hsla("--text-0"))
+}
+
 /// The `alt` of an emoji's `<img>` (module 565645), which is what a selection copies of it (the copy listener of
 /// module 654255 steps in only for game mentions): a unicode emoji as written (`originalMatch[0]`, module 930101), a
 /// custom one, animated or not, by its `:name:` (the `customEmoji` rule of module 605275). Jumbo emoji are the same
@@ -8153,7 +8180,7 @@ impl Root {
                 (message.id, crate::inline::AUTHOR_BLOCK),
                 self.author_selection_name(author),
                 self.selection.clone(),
-                hsla_from(SELECTION),
+                selection_label_highlight(),
             ))
             .child(self.author_name(format!("author-{}", message.id), author))
             .into_any_element()
@@ -9605,7 +9632,7 @@ impl Root {
                 },
             ),
             self.selection.clone(),
-            hsla_from(SELECTION),
+            selection_highlight(),
         )
     }
 
@@ -16498,7 +16525,7 @@ impl Root {
             px((font_size * 1.375).round())
         };
         let element = inline(pieces, line)
-            .selectable(key, self.selection.clone(), hsla_from(SELECTION))
+            .selectable(key, self.selection.clone(), selection_highlight())
             .direction(Direction::AutoLeft);
         let element = self.wire_inline_spans(
             element,
@@ -17007,7 +17034,7 @@ impl Root {
         let edited_marks =
             self.append_content_marks(&mut pieces, &mut extra_hovers, marks, size, size * 1.375);
         let element = inline(pieces, px(line))
-            .selectable(key, self.selection.clone(), hsla_from(SELECTION))
+            .selectable(key, self.selection.clone(), selection_highlight())
             .direction(Direction::AutoLeft);
         let element = self.wire_inline_spans(element, spans, &spoilers, key, &extra_hovers, &[]);
         self.wire_edited_mark_clicks(element, edited_marks, key.0)
@@ -17048,7 +17075,7 @@ impl Root {
         let edited_marks =
             self.append_content_marks(&mut pieces, &mut extra_hovers, marks, 14., 19.);
         let element = inline(pieces, px(19.25))
-            .selectable(key, self.selection.clone(), hsla_from(SELECTION))
+            .selectable(key, self.selection.clone(), selection_highlight())
             .direction(Direction::AutoLeft);
         let element = self.wire_inline_spans(element, spans, &spoilers, key, &extra_hovers, &[]);
         self.wire_edited_mark_clicks(element, edited_marks, key.0)
@@ -21690,7 +21717,7 @@ impl Root {
                 ));
             }
         }
-        inline(pieces, px(18.)).selectable(key, self.selection.clone(), hsla_from(SELECTION))
+        inline(pieces, px(18.)).selectable(key, self.selection.clone(), selection_highlight())
     }
 }
 
