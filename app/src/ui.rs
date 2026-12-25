@@ -20220,8 +20220,12 @@ impl Root {
         let disabled = chat_input.is_some_and(|input| input.disabled);
         let shows_disabled = chat_input.is_some_and(|input| input.shows_disabled());
         // `(!eB || eG)`: the "+" stays while the account may still create threads here.
-        let plus_shown = !disabled || chat_input.is_some_and(|input| input.can_create_threads());
-        let placeholder = if shows_disabled {
+        let slash_pending = self.slash.pending.is_some();
+        let plus_shown =
+            !slash_pending && (!disabled || chat_input.is_some_and(|input| input.can_create_threads()));
+        let placeholder = if slash_pending {
+            String::new()
+        } else if shows_disabled {
             dc_intl::t("IYKTTc").to_owned()
         } else {
             placeholder
@@ -21056,6 +21060,18 @@ impl Root {
                                     });
                                 }),
                             )
+                            .children(self.pending_app_icon().map(|app_icon| {
+                                div()
+                                    .id("slash-app-icon")
+                                    .mt(px((inner_height - 24.) / 2.))
+                                    .ml(px(4.))
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(24.))
+                                    .child(app_icon)
+                            }))
                             .children(plus_shown.then(|| {
                                 div()
                                     .id("attach")
@@ -21104,7 +21120,13 @@ impl Root {
                             .child(
                                 div()
                                     // `.sansAttachButton_2x8-Qn`: the text starts `calc(var(--space-16) - 1px)` in.
-                                    .ml(px(if plus_shown { 20. } else { 15. - 11. }))
+                                    .ml(px(if plus_shown {
+                                        20.
+                                    } else if slash_pending {
+                                        12.
+                                    } else {
+                                        15. - 11.
+                                    }))
                                     .flex_1()
                                     .min_w(px(0.))
                                     .py(px((inner_height - crate::editor::LINE_HEIGHT) / 2.))
@@ -21142,18 +21164,18 @@ impl Root {
                                     .when(self.slash.pending.is_none(), |row| row.flex_wrap())
                                     .items_center()
                                     .children(self.pending_chips(cx))
-                                    .child(
-                                        div()
+                                    .child({
+                                        let editor = div()
                                             .flex_1()
-                                            .ml(px(if theme_layout().is_some() { 2. } else { 0. }))
-                                            // The text area has no minimum of its own (`.textArea_2x8-Qn` fills the
-                                            // scroller): a narrow window clips the hint under the buttons instead of
-                                            // pushing it over them. Keep a compact inline target after command chips.
-                                            .min_w(px(if self.slash.pending.is_some() {
-                                                24.
+                                            .ml(px(if theme_layout().is_some() && !slash_pending {
+                                                2.
                                             } else {
                                                 0.
                                             }))
+                                            // The text area has no minimum of its own (`.textArea_2x8-Qn` fills the
+                                            // scroller): a narrow window clips the hint under the buttons instead of
+                                            // pushing it over them. Keep a compact inline target inside option boxes.
+                                            .min_w(px(if slash_pending { 24. } else { 0. }))
                                             .when(!disabled, |text| {
                                                 text.on_mouse_up(
                                                     MouseButton::Right,
@@ -21186,8 +21208,45 @@ impl Root {
                                                         ))
                                                         .child(placeholder.clone()),
                                                 )
-                                            }),
-                                    )
+                                            });
+                                        if let Some(opt_name) = self.pending_active_option_name() {
+                                            div()
+                                                .id("slash-active-option")
+                                                .flex_none()
+                                                .max_w_full()
+                                                .min_h(px(24.))
+                                                .px(px(6.))
+                                                .rounded(px(theme_radius(3.)))
+                                                .border_1()
+                                                .border_color(color(if self.composer_focus.get() {
+                                                    "--background-brand"
+                                                } else {
+                                                    "--border-subtle"
+                                                }))
+                                                .bg(color("--background-base-low"))
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(6.))
+                                                .child(
+                                                    div()
+                                                        .flex_none()
+                                                        .text_size(px(14.))
+                                                        .line_height(px(20.))
+                                                        .text_color(color("--text-strong"))
+                                                        .child(opt_name),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .min_w(px(24.))
+                                                        .flex()
+                                                        .items_center()
+                                                        .child(editor),
+                                                )
+                                                .into_any_element()
+                                        } else {
+                                            editor.into_any_element()
+                                        }
+                                    })
                                     .child(crate::editor::caret_follow(
                                         self.composer.clone(),
                                         self.composer_scroll.clone(),
@@ -21246,9 +21305,10 @@ impl Root {
                                                 this.child(gif_button).child(sticker_button)
                                             })
                                             .child(emoji_button)
-                                            .when(!button_style.composer_apps_hidden, |this| {
-                                                this.child(apps_button)
-                                            })
+                                            .when(
+                                                !button_style.composer_apps_hidden && !slash_pending,
+                                                |this| this.child(apps_button),
+                                            )
                                     })
                                     .children(self.message_fetch_timer_badge(cx))
                                     .children(hide_chat_button)

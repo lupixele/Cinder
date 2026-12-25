@@ -834,6 +834,7 @@ pub(super) struct Pending {
     pub selected: usize,
     /// The arrows moved the highlight in the current option's list: Enter picks it rather than skipping the option.
     pub navigated: bool,
+    pub option_scroll: ScrollHandle,
 }
 
 /// The options now being asked: the command's, or those of the sub-command or group chosen so far.
@@ -1635,6 +1636,7 @@ impl Root {
             filled,
             selected: 0,
             navigated: false,
+            option_scroll: ScrollHandle::new(),
         });
         self.autocomplete.open = None;
         let text = text.to_owned();
@@ -2280,6 +2282,7 @@ impl Root {
                         (pending.selected + 1) % count
                     };
                     pending.navigated = true;
+                    pending.option_scroll.scroll_to_item(pending.selected);
                 }
             }
             "tab" if !keys.modifiers.shift => self.advance_pending(false, cx),
@@ -3077,7 +3080,33 @@ impl Root {
             .into_any_element()
     }
 
-    /// The chips in front of the editor: the command, then each option as `name value`.
+    /// The app/bot icon shown in the left composer slot while filling a slash command (in place of `+`).
+    pub(super) fn pending_app_icon(&self) -> Option<AnyElement> {
+        let pending = self.slash.pending.as_ref()?;
+        let picture = if pending.cmd.app_id == BUILT_IN_APP {
+            Self::section_glyph("slash_box", 24., false, None).into_any_element()
+        } else {
+            match self.app_picture(&pending.cmd) {
+                Some(picture) => img(picture)
+                    .size(px(24.))
+                    .rounded(px(crate::ui::theme_radius(12.)))
+                    .flex_none()
+                    .into_any_element(),
+                None => self.command_icon(&pending.cmd, 24.),
+            }
+        };
+        Some(picture)
+    }
+
+    /// The name of the option currently being typed, shown inside the unified active-option box with the editor.
+    pub(super) fn pending_active_option_name(&self) -> Option<String> {
+        let pending = self.slash.pending.as_ref()?;
+        let opt = current_option(&pending.cmd, &pending.filled)?;
+        (!matches!(opt.kind, SUB_COMMAND)).then_some(opt.name)
+    }
+
+    /// The command label and filled option chips in front of the active option box (matching vanilla Discord:
+    /// plain bold `/command sub`, followed by filled `name value` chips; the active option wraps the live editor).
     pub(super) fn pending_chips(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let pending = self.slash.pending.as_ref()?;
         let chip = |text: String, strong: bool| {
@@ -3100,8 +3129,17 @@ impl Root {
                 })
                 .child(text)
         };
-        let mut chips =
-            vec![chip(format!("/{}", pending.cmd.display_name()), true).into_any_element()];
+        let mut chips = vec![
+            div()
+                .flex_none()
+                .mr(px(8.))
+                .text_size(px(14.))
+                .line_height(px(22.))
+                .font_weight(FontWeight(700.))
+                .text_color(color("--text-strong"))
+                .child(format!("/{}", pending.cmd.display_name()))
+                .into_any_element(),
+        ];
         // Expanded subcommands already show their path inside `display_name()` (e.g. `/set voice`),
         // so skip those pre-filled steps instead of drawing a duplicate `[voice]` chip.
         let mut skip_sub = pending.cmd.sub_path.len();
@@ -3122,33 +3160,26 @@ impl Root {
                     .flex_none()
                     .flex()
                     .items_center()
+                    .mr(px(6.))
+                    .px(px(6.))
+                    .h(px(24.))
+                    .rounded(px(crate::ui::theme_radius(3.)))
+                    .border_1()
+                    .border_color(color("--border-subtle"))
+                    .bg(color("--background-base-low"))
                     .child(
                         div()
-                            .mr(px(4.))
+                            .mr(px(6.))
                             .text_size(px(14.))
                             .text_color(color("--text-muted"))
                             .child(step.opt.name.clone()),
                     )
-                    .child(chip(step.shown.clone(), false))
-                    .into_any_element(),
-            );
-        }
-        if let Some(opt) = current_option(&pending.cmd, &pending.filled)
-            && !matches!(opt.kind, SUB_COMMAND)
-        {
-            chips.push(
-                div()
-                    .flex_none()
-                    .h(px(22.))
-                    .px(px(6.))
-                    .mr(px(4.))
-                    .rounded(px(crate::ui::theme_radius(3.)))
-                    .bg(color("--background-mod-subtle"))
-                    .flex()
-                    .items_center()
-                    .text_size(px(14.))
-                    .text_color(color("--text-strong"))
-                    .child(opt.name.clone())
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .text_color(color("--text-default"))
+                            .child(step.shown.clone()),
+                    )
                     .into_any_element(),
             );
         }
@@ -3158,15 +3189,15 @@ impl Root {
                 .flex_none()
                 .flex()
                 .items_center()
-                .h(px(22.))
+                .h(px(24.))
                 .children(chips)
                 .into_any_element(),
         )
     }
 
-    /// The single-line option/command description bar shown directly above the composer input while filling a slash
-    /// command (matching vanilla Discord's attached `optionName  description` bar inside/over `input`).
-    pub(super) fn pending_option_bar(&self, cx: &Context<Self>) -> Option<AnyElement> {
+    /// The option/command description bar shown directly above the composer input while filling a slash
+    /// command (matching vanilla Discord's attached `optionName  description` bar with close `×` button).
+    pub(super) fn pending_option_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pending = self.slash.pending.as_ref()?;
         let (title, description) = if let Some(opt) = current_option(&pending.cmd, &pending.filled)
             && !matches!(opt.kind, SUB_COMMAND)
@@ -3185,8 +3216,8 @@ impl Root {
                 .unwrap_or_else(|| pending.cmd.description.clone());
             (format!("/{}", pending.cmd.display_name()), desc)
         };
-        let _ = cx;
         let themed = super::theme_layout().is_some();
+        let has_description = !description.is_empty();
         Some(
             div()
                 .id("slash-option-bar")
@@ -3194,14 +3225,14 @@ impl Root {
                 .px(px(12.))
                 .pt(px(if themed { 10. } else { 6. }))
                 .pb(px(6.))
-                .when(themed, |bar| {
-                    bar.border_b_1().border_color(color("--border-subtle"))
-                })
-                .when(!themed, |bar| {
-                    bar.border_b_1().border_color(color("--background-mod-subtle"))
-                })
+                .border_b_1()
+                .border_color(color(if themed {
+                    "--border-subtle"
+                } else {
+                    "--background-mod-subtle"
+                }))
                 .flex()
-                .items_center()
+                .items_start()
                 .gap(px(8.))
                 .min_w(px(0.))
                 .child(
@@ -3213,18 +3244,37 @@ impl Root {
                         .text_color(color("--text-strong"))
                         .child(title),
                 )
-                .when(!description.is_empty(), |bar| {
+                .when(has_description, |bar| {
                     bar.child(
                         div()
                             .flex_1()
                             .min_w(px(0.))
-                            .truncate()
                             .text_size(px(13.))
                             .line_height(px(18.))
                             .text_color(color("--text-muted"))
                             .child(description),
                     )
                 })
+                .when(!has_description, |bar| bar.child(div().flex_1()))
+                .child(
+                    div()
+                        .id("slash-pending-close")
+                        .flex_none()
+                        .size(px(18.))
+                        .rounded(px(crate::ui::theme_radius(9999.)))
+                        .bg(color("--text-muted"))
+                        .hover(|s| s.bg(color("--text-strong")))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.cancel_pending(cx);
+                        }))
+                        .child(icon("close", 11., "--background-base-low")),
+                )
                 .into_any_element(),
         )
     }
@@ -3289,6 +3339,7 @@ impl Root {
             })
             .collect();
         let themed = super::theme_layout().is_some();
+        let scroll = pending.option_scroll.clone();
         Some(
             div()
                 .id("slash-options")
@@ -3296,8 +3347,8 @@ impl Root {
                 .left(px(0.))
                 .right(px(if themed { 0. } else { 8. }))
                 .bottom(relative(1.))
-                .mb(px(8.))
-                .max_h(px(LIST_HEIGHT))
+                .mb(px(if themed { 10. } else { 8. }))
+                .max_h(px(LIST_HEIGHT + 16.))
                 .occlude()
                 .rounded(px(crate::ui::theme_radius(5.)))
                 .when(themed, |popup| {
@@ -3318,10 +3369,16 @@ impl Root {
                 )
                 .child(
                     div()
-                        .id("slash-options-scroll")
-                        .max_h(px(300.))
-                        .overflow_y_scroll()
-                        .children(rows),
+                        .relative()
+                        .child(
+                            div()
+                                .id("slash-options-scroll")
+                                .max_h(px(384.))
+                                .overflow_y_scroll()
+                                .track_scroll(&scroll)
+                                .children(rows),
+                        )
+                        .child(super::settings::auto_scrollbar(scroll)),
                 )
                 .into_any_element(),
         )
