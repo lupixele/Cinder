@@ -121,6 +121,7 @@ pub use audio::{
     prefs, preview,
 };
 pub use gate::FLOOR_DB;
+pub use dc_winaudio::{nvidia_afx_available, nvidia_afx_sdk_path};
 pub use process::{ProcessingPrefs, Suppression};
 pub use rtc_stats::RtcStatsSnapshot;
 pub use rtp::Mode;

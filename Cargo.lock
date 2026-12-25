@@ -3933,7 +3933,7 @@ dependencies = [
 
 [[package]]
 name = "gravecord"
-version = "0.6.2-beta.13"
+version = "0.6.2-beta.14"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

@@ -2798,11 +2798,14 @@ impl Root {
                     .flex()
                     .justify_between()
                     .child(
-                        div().flex().min_w(px(0.)).children(picture).child(
+                        div().flex().flex_1().min_w(px(0.)).children(picture).child(
                             div()
+                                .flex_1()
                                 .min_w(px(0.))
+                                .overflow_hidden()
                                 .child(
                                     div()
+                                        .truncate()
                                         .text_size(px(16.))
                                         .line_height(px(20.))
                                         .font_weight(FontWeight(500.))
@@ -2812,10 +2815,10 @@ impl Root {
                                 .child(
                                     div()
                                         .mt(px(4.))
+                                        .truncate()
                                         .text_size(px(12.))
                                         .line_height(px(16.))
                                         .text_color(color("--text-muted"))
-                                        .overflow_hidden()
                                         .child(command.description.clone()),
                                 ),
                         ),
@@ -2840,17 +2843,21 @@ impl Root {
                     .into_any_element(),
             );
         }
+        let themed = super::theme_layout().is_some();
         Some(
             div()
                 .id("slash-popup")
                 .absolute()
                 .left(px(0.))
-                .right(px(8.))
+                .right(px(if themed { 0. } else { 8. }))
                 .bottom(relative(1.))
                 .mb(px(8.))
                 .max_h(px(LIST_HEIGHT))
                 .occlude()
                 .rounded(px(crate::ui::theme_radius(5.)))
+                .when(themed, |popup| {
+                    popup.border_1().border_color(color("--border-subtle"))
+                })
                 .overflow_hidden()
                 .bg(color("--background-surface-high"))
                 .flex()
@@ -3026,17 +3033,21 @@ impl Root {
         }
         // `.autocomplete_rg6La1`: `border-radius: 5px; overflow: hidden;` with `--shadow-border` and `--shadow-high`,
         // placed and measured as `autocomplete_popup` places the composer's other lists.
+        let themed = super::theme_layout().is_some();
         div()
             .id("slash-popup")
             .debug_selector(|| "slash-query".to_owned())
             .absolute()
-            .left(px(8.))
-            .right(px(16.))
+            .left(px(if themed { 0. } else { 8. }))
+            .right(px(if themed { 0. } else { 16. }))
             .bottom(relative(1.))
             .mb(px(8.))
             .occlude()
             .overflow_hidden()
             .rounded(px(crate::ui::theme_radius(5.)))
+            .when(themed, |popup| {
+                popup.border_1().border_color(color("--border-subtle"))
+            })
             .bg(color("--background-surface-high"))
             .when_some(
                 super::theme_interactions::Popup::Autocomplete.surface(),
@@ -3091,8 +3102,15 @@ impl Root {
         };
         let mut chips =
             vec![chip(format!("/{}", pending.cmd.display_name()), true).into_any_element()];
+        // Expanded subcommands already show their path inside `display_name()` (e.g. `/set voice`),
+        // so skip those pre-filled steps instead of drawing a duplicate `[voice]` chip.
+        let mut skip_sub = pending.cmd.sub_path.len();
         for step in &pending.filled {
             if matches!(step.opt.kind, SUB_COMMAND | SUB_COMMAND_GROUP) {
+                if skip_sub > 0 {
+                    skip_sub -= 1;
+                    continue;
+                }
                 chips.push(chip(step.opt.name.clone(), true).into_any_element());
                 continue;
             }
@@ -3101,6 +3119,7 @@ impl Root {
             }
             chips.push(
                 div()
+                    .flex_none()
                     .flex()
                     .items_center()
                     .child(
@@ -3119,9 +3138,16 @@ impl Root {
         {
             chips.push(
                 div()
+                    .flex_none()
+                    .h(px(22.))
+                    .px(px(6.))
                     .mr(px(4.))
+                    .rounded(px(crate::ui::theme_radius(3.)))
+                    .bg(color("--background-mod-subtle"))
+                    .flex()
+                    .items_center()
                     .text_size(px(14.))
-                    .text_color(color("--text-muted"))
+                    .text_color(color("--text-strong"))
                     .child(opt.name.clone())
                     .into_any_element(),
             );
@@ -3129,6 +3155,7 @@ impl Root {
         let _ = cx;
         Some(
             div()
+                .flex_none()
                 .flex()
                 .items_center()
                 .h(px(22.))
@@ -3137,19 +3164,78 @@ impl Root {
         )
     }
 
-    /// The list under the chips while an option takes a pick, with the option's description and any notice.
+    /// The single-line option/command description bar shown directly above the composer input while filling a slash
+    /// command (matching vanilla Discord's attached `optionName  description` bar inside/over `input`).
+    pub(super) fn pending_option_bar(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let pending = self.slash.pending.as_ref()?;
+        let (title, description) = if let Some(opt) = current_option(&pending.cmd, &pending.filled)
+            && !matches!(opt.kind, SUB_COMMAND)
+        {
+            let desc = self
+                .slash
+                .notice
+                .clone()
+                .unwrap_or_else(|| opt.description.clone());
+            (opt.name.clone(), desc)
+        } else {
+            let desc = self
+                .slash
+                .notice
+                .clone()
+                .unwrap_or_else(|| pending.cmd.description.clone());
+            (format!("/{}", pending.cmd.display_name()), desc)
+        };
+        let _ = cx;
+        let themed = super::theme_layout().is_some();
+        Some(
+            div()
+                .id("slash-option-bar")
+                .w_full()
+                .px(px(12.))
+                .pt(px(if themed { 10. } else { 6. }))
+                .pb(px(6.))
+                .when(themed, |bar| {
+                    bar.border_b_1().border_color(color("--border-subtle"))
+                })
+                .when(!themed, |bar| {
+                    bar.border_b_1().border_color(color("--background-mod-subtle"))
+                })
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .min_w(px(0.))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(13.))
+                        .line_height(px(18.))
+                        .font_weight(FontWeight(700.))
+                        .text_color(color("--text-strong"))
+                        .child(title),
+                )
+                .when(!description.is_empty(), |bar| {
+                    bar.child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_size(px(13.))
+                            .line_height(px(18.))
+                            .text_color(color("--text-muted"))
+                            .child(description),
+                    )
+                })
+                .into_any_element(),
+        )
+    }
+
+    /// The list under the chips while an option takes a pick, with the vanilla `Options` header and single active
+    /// highlight shared between keyboard and pointer.
     pub(super) fn option_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pending = self.slash.pending.as_ref()?;
         let opt = current_option(&pending.cmd, &pending.filled)?;
         let choices = self.option_choices(&opt, self.composer.read(cx).text());
-        let hint = if self.slash.notice.is_some() {
-            self.slash.notice.clone()
-        } else if opt.description.is_empty() {
-            None
-        } else {
-            Some(opt.description.clone())
-        };
-        if choices.is_empty() && hint.is_none() {
+        if choices.is_empty() {
             return None;
         }
         let rows: Vec<AnyElement> = choices
@@ -3168,10 +3254,30 @@ impl Root {
                     .items_center()
                     .cursor_pointer()
                     .text_size(px(14.))
-                    .text_color(color("--text-default"))
-                    .when(selected, |row| row.bg(color("--background-mod-subtle")))
-                    .hover(|row| row.bg(color("--background-mod-subtle")))
-                    .child(choice.label)
+                    .text_color(color(if selected {
+                        "--interactive-text-active"
+                    } else {
+                        "--text-default"
+                    }))
+                    .when(selected, |row| {
+                        row.bg(color("--interactive-background-hover"))
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .child(choice.label),
+                    )
+                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                        if let Some(pending) = this.slash.pending.as_mut()
+                            && pending.selected != index
+                        {
+                            pending.selected = index;
+                            pending.navigated = true;
+                            this.redraw_composer(cx);
+                        }
+                    }))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
@@ -3182,39 +3288,34 @@ impl Root {
                     .into_any_element()
             })
             .collect();
+        let themed = super::theme_layout().is_some();
         Some(
             div()
                 .id("slash-options")
                 .absolute()
                 .left(px(0.))
-                .right(px(8.))
+                .right(px(if themed { 0. } else { 8. }))
                 .bottom(relative(1.))
                 .mb(px(8.))
                 .max_h(px(LIST_HEIGHT))
                 .occlude()
                 .rounded(px(crate::ui::theme_radius(5.)))
+                .when(themed, |popup| {
+                    popup.border_1().border_color(color("--border-subtle"))
+                })
                 .bg(color("--background-surface-high"))
                 .p(px(8.))
                 .child(
                     div()
-                        .h(px(32.))
+                        .h(px(28.))
                         .px(px(8.))
                         .flex()
                         .items_center()
-                        .text_size(px(14.))
-                        .font_weight(FontWeight(600.))
-                        .text_color(color("--text-default"))
-                        .child(opt.name.clone()),
-                )
-                .children(hint.map(|hint| {
-                    div()
-                        .px(px(8.))
-                        .pb(px(8.))
                         .text_size(px(12.))
-                        .line_height(px(16.))
+                        .font_weight(FontWeight(600.))
                         .text_color(color("--text-muted"))
-                        .child(hint)
-                }))
+                        .child("Options"),
+                )
                 .child(
                     div()
                         .id("slash-options-scroll")

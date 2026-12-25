@@ -27,6 +27,8 @@ const NOISE_ARTICLE: &str = "https://support.discord.com/hc/en-us/articles/36004
 const ENCRYPTION_ARTICLE: &str = "https://support.discord.com/hc/en-us/articles/25968222946071";
 const DEEP_FILTER_NET: &str = "https://github.com/Rikorose/DeepFilterNet";
 const DEEP_FILTER_NET_NAME: &str = "DeepFilterNet";
+const NVIDIA_AFX_URL: &str = "https://www.nvidia.com/en-us/geforce/broadcast-app/resources/";
+const NVIDIA_AFX_NAME: &str = "NVIDIA (RTX)";
 const PRIVACY_CODE_FONT: &str = "Consolas";
 
 /// `_pings` keeps fewer than this many.
@@ -120,12 +122,12 @@ impl CallStats {
         self.pings.last().map(|ping| ping.value)
     }
 
-    /// `get quality`.
+    /// `get quality` (matches vanilla Discord `RTCConnection`: last ping and outbound loss only).
     pub fn quality(&self, connected: bool) -> Quality {
         let Some(last) = self.last().filter(|_| connected) else {
             return Quality::Unknown;
         };
-        let loss = self.worst_loss().unwrap_or(0.);
+        let loss = self.loss.unwrap_or(0.);
         if last > 500. || loss > 10. {
             Quality::Bad
         } else if last > 250. || loss > 5. {
@@ -1298,7 +1300,17 @@ impl Root {
 
     /// `noiseCancellationPopout_9U6LUN`: 276 wide, centred over the button.
     fn noise_popout(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let description = dc_intl::t!("uKdWn6").replace("Krisp", DEEP_FILTER_NET_NAME);
+        let using_nvidia = self.noise_suppression_index() == 3;
+        let (engine_name, engine_url) = if using_nvidia {
+            (NVIDIA_AFX_NAME, NVIDIA_AFX_URL)
+        } else {
+            (DEEP_FILTER_NET_NAME, DEEP_FILTER_NET)
+        };
+        let description = if using_nvidia && !dc_voice::nvidia_afx_available() {
+            "NVIDIA Audio Effects SDK not detected — falling back to Standard. Install the Broadcast Audio Effects Redistributable to enable RTX denoising.".to_owned()
+        } else {
+            dc_intl::t!("uKdWn6").replace("Krisp", engine_name)
+        };
         let on = self.noise_cancellation();
         let locked = self.noise_cancellation_locked();
         let label = |text: &'static str| {
@@ -1420,8 +1432,8 @@ impl Root {
                                     .text_size(px(14.))
                                     .font_weight(FontWeight(700.))
                                     .text_color(color("--text-strong"))
-                                    .on_click(|_, _, cx| cx.open_url(DEEP_FILTER_NET))
-                                    .child(DEEP_FILTER_NET_NAME),
+                                    .on_click(move |_, _, cx| cx.open_url(engine_url))
+                                    .child(engine_name),
                             )
                             .child(
                                 div()
@@ -1971,7 +1983,7 @@ mod tests {
         stats.ping(71.);
         stats.set_loss(Some(0.));
         stats.set_inbound_loss(Some(28.2));
-        assert_eq!(stats.quality(true), Quality::Bad);
+        assert_eq!(stats.quality(true), Quality::Fine);
         assert_eq!(packet_loss_text(stats.loss, false).1, "0.0%");
         assert_eq!(packet_loss_text(stats.inbound_audio_loss, true).1, "28.2%");
         stats.set_inbound_loss(None);

@@ -8,11 +8,13 @@
 pub mod attenuation;
 #[cfg(windows)]
 mod endpoints;
+pub mod nvidia_afx;
 pub mod qos;
 #[cfg(windows)]
 mod wasapi;
 
 pub use attenuation::{Controller, Settings};
+pub use nvidia_afx::{NvidiaDenoiser, nvidia_afx_available, nvidia_afx_sdk_path};
 pub use qos::{Plan, QosError, QosFlow};
 
 use std::path::Path;

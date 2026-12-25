@@ -40,6 +40,8 @@ pub enum Suppression {
     Standard,
     /// `NONE`.
     None,
+    /// Optional NVIDIA Audio Effects SDK (RTX denoiser, loaded dynamically at runtime if installed).
+    Nvidia,
 }
 
 impl Suppression {
@@ -48,12 +50,14 @@ impl Suppression {
             Suppression::DeepFilterNet => 0,
             Suppression::Standard => 1,
             Suppression::None => 2,
+            Suppression::Nvidia => 3,
         }
     }
     fn from_u8(value: u8) -> Self {
         match value {
             0 => Suppression::DeepFilterNet,
             1 => Suppression::Standard,
+            3 => Suppression::Nvidia,
             _ => Suppression::None,
         }
     }
@@ -925,10 +929,112 @@ impl Deep {
     }
 }
 
+enum NvidiaMsg {
+    Frame(Frame),
+    Reset,
+    Stop,
+}
+
+/// Optional NVIDIA Audio Effects SDK denoiser running on its own thread (matching [`Deep`]) so loading
+/// `NVAudioEffects.dll` or executing TensorRT inference never blocks real-time audio capture.
+/// Falls back to WebRTC `Standard` suppression while loading or if the SDK is not installed.
+struct Nvidia {
+    send: mpsc::SyncSender<NvidiaMsg>,
+    recv: mpsc::Receiver<Frame>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    stand_in: AudioProcessing,
+    failed: bool,
+}
+
+impl Nvidia {
+    fn start() -> Option<Self> {
+        let (send_tx, send_rx) = mpsc::sync_channel::<NvidiaMsg>(2);
+        let (recv_tx, recv_rx) = mpsc::sync_channel::<Frame>(2);
+        let thread = std::thread::Builder::new()
+            .name("nvidia-afx".to_owned())
+            .spawn(move || {
+                let mut denoiser = match dc_winaudio::NvidiaDenoiser::new(48_000, 1.0) {
+                    Ok(denoiser) => {
+                        debug!(frame_size = denoiser.frame_size(), "NVIDIA Audio Effects denoiser loaded");
+                        denoiser
+                    }
+                    Err(error) => {
+                        warn!("NVIDIA Audio Effects SDK unavailable, using Standard fallback: {error}");
+                        return;
+                    }
+                };
+                for msg in send_rx {
+                    match msg {
+                        NvidiaMsg::Frame(mut frame) => {
+                            if let Err(error) = denoiser.process_frame(&mut frame) {
+                                warn!("NVIDIA Audio Effects process failed: {error}");
+                                break;
+                            }
+                            let _ = recv_tx.try_send(frame);
+                        }
+                        NvidiaMsg::Reset => denoiser.reset(),
+                        NvidiaMsg::Stop => break,
+                    }
+                }
+            })
+            .ok()?;
+        Some(Self {
+            send: send_tx,
+            recv: recv_rx,
+            thread: Some(thread),
+            stand_in: webrtc(standard_config()),
+            failed: false,
+        })
+    }
+
+    fn reset(&mut self) {
+        let config = StreamConfig::new(48_000, 1);
+        self.stand_in.initialize(config, config, config, config);
+        if !self.failed {
+            let _ = self.send.try_send(NvidiaMsg::Reset);
+        }
+        while self.recv.try_recv().is_ok() {}
+    }
+
+    fn process(&mut self, frame: &mut Frame) {
+        if self.failed {
+            apply_gain(&mut self.stand_in, frame);
+            return;
+        }
+        if self.send.try_send(NvidiaMsg::Frame(*frame)).is_err() {
+            if self.thread.as_ref().is_some_and(std::thread::JoinHandle::is_finished) {
+                self.failed = true;
+            }
+            apply_gain(&mut self.stand_in, frame);
+            return;
+        }
+        match self.recv.recv_timeout(Duration::from_millis(15)) {
+            Ok(processed) => *frame = processed,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                self.failed = true;
+                apply_gain(&mut self.stand_in, frame);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                apply_gain(&mut self.stand_in, frame);
+            }
+        }
+    }
+}
+
+impl Drop for Nvidia {
+    fn drop(&mut self) {
+        let _ = self.send.try_send(NvidiaMsg::Stop);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
 pub(crate) struct Processor {
     webrtc: AudioProcessing,
     room: Option<crate::dereverb::Dereverb>,
     deep: Option<Deep>,
+    nvidia: Option<Nvidia>,
     /// WebRTC's AGC2, adaptive digital only, last in the chain.
     gain: Option<AudioProcessing>,
     settings: Option<Settings>,
@@ -1032,6 +1138,7 @@ impl Processor {
             webrtc: webrtc(Config::default()),
             room: None,
             deep: None,
+            nvidia: None,
             gain: None,
             settings: None,
             suppressed: 0.0,
@@ -1082,6 +1189,13 @@ impl Processor {
             self.deep = None;
             DEEP_BOOST.store(0f32.to_bits(), Ordering::Relaxed);
         }
+        if settings.suppression == Suppression::Nvidia {
+            if self.nvidia.is_none() {
+                self.nvidia = Nvidia::start();
+            }
+        } else {
+            self.nvidia = None;
+        }
         self.settings = Some(settings);
     }
 
@@ -1094,6 +1208,9 @@ impl Processor {
         }
         if let Some(deep) = &mut self.deep {
             deep.reset();
+        }
+        if let Some(nvidia) = &mut self.nvidia {
+            nvidia.reset();
         }
     }
 
@@ -1151,6 +1268,8 @@ impl Processor {
         }
         if let Some(deep) = &mut self.deep {
             deep.process(frame);
+        } else if let Some(nvidia) = &mut self.nvidia {
+            nvidia.process(frame);
         }
         self.suppressed += frame
             .iter()

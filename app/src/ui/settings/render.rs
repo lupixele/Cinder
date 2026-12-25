@@ -720,7 +720,7 @@ const SELECT_OPTIONS: &[(&str, &str, &[&str])] = &[
     (
         "voice_noise_suppression_setting",
         "voice_noise_suppression_setting/open",
-        &["DeepFilterNet", "Standard", "None"],
+        &["DeepFilterNet", "Standard", "None", "NVIDIA (RTX)"],
     ),
     // Module 158935 `nu`: `render_spoilers` ON_CLICK, ALWAYS, IF_MODERATOR.
     (
@@ -792,19 +792,22 @@ const SELECT_OPTIONS: &[(&str, &str, &[&str])] = &[
     ),
 ];
 
-/// Noise Suppression's description names what runs. The official one says "Powered by Krisp", which cannot run here;
-/// DeepFilterNet, which does, is named in the same design.
+/// Noise Suppression's description names the available engines. The official one says "Powered by Krisp", which
+/// cannot run here; DeepFilterNet (bundled) and optional NVIDIA Broadcast/AFX SDK (when installed) are named instead.
 const NOISE_DESCRIPTION: Runs = &[
     ("Reduces background noise from your mic. Powered by ", false),
     ("DeepFilterNet", true),
-    (".", false),
+    (" or optional ", false),
+    ("NVIDIA (RTX)", true),
+    (" Audio Effects SDK.", false),
 ];
 
-/// The select's option index as the processors take it: Krisp, Standard, None.
+/// The select's option index as the processors take it: DeepFilterNet, Standard, None, NVIDIA (RTX).
 pub(super) fn suppression(index: usize) -> dc_voice::Suppression {
     match index {
         0 => dc_voice::Suppression::DeepFilterNet,
         1 => dc_voice::Suppression::Standard,
+        3 => dc_voice::Suppression::Nvidia,
         _ => dc_voice::Suppression::None,
     }
 }
@@ -2106,10 +2109,14 @@ mod voice_tests {
             .iter()
             .find(|(key, ..)| *key == "voice_noise_suppression_setting")
             .expect("the select opens");
-        assert_eq!(*options, ["DeepFilterNet", "Standard", "None"]);
+        assert_eq!(
+            *options,
+            ["DeepFilterNet", "Standard", "None", "NVIDIA (RTX)"]
+        );
         assert_eq!(suppression(0), dc_voice::Suppression::DeepFilterNet);
         assert_eq!(suppression(1), dc_voice::Suppression::Standard);
         assert_eq!(suppression(2), dc_voice::Suppression::None);
+        assert_eq!(suppression(3), dc_voice::Suppression::Nvidia);
     }
 
     /// gravecord's switch sits right after Echo Cancellation, off unless turned on.

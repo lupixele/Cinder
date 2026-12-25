@@ -20953,6 +20953,7 @@ impl Root {
                             .then(|| settings::client_theme::cover(8.))
                             .flatten(),
                     )
+                    .children(self.pending_option_bar(cx))
                     .child(self.composer_box_probe(composer_border, anchor))
                     .children(self.autocomplete_popup(cx))
                     .children(self.slash_popup(cx))
@@ -21111,7 +21112,7 @@ impl Root {
                                         }),
                                     )
                                     .flex()
-                                    .flex_wrap()
+                                    .when(self.slash.pending.is_none(), |row| row.flex_wrap())
                                     .items_center()
                                     .children(self.pending_chips(cx))
                                     .child(
@@ -21120,10 +21121,9 @@ impl Root {
                                             .ml(px(if theme_layout().is_some() { 2. } else { 0. }))
                                             // The text area has no minimum of its own (`.textArea_2x8-Qn` fills the
                                             // scroller): a narrow window clips the hint under the buttons instead of
-                                            // pushing it over them. After a command's chip the editor keeps 80px so
-                                            // it wraps onto its own line.
+                                            // pushing it over them. Keep a compact inline target after command chips.
                                             .min_w(px(if self.slash.pending.is_some() {
-                                                80.
+                                                24.
                                             } else {
                                                 0.
                                             }))
