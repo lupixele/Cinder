@@ -25133,6 +25133,7 @@ fn bar_button(id: &'static str, name: &'static str, selected: bool) -> gpui::Sta
 }
 
 /// The status of a 20px avatar (`svg-mask-avatar-status-round-20`): a 6px dot at (14, 14) in a 10px hole.
+/// In square/System24 mode, matches the larger 8px dot in a 12px cutout (2px overhang) with themed status colors.
 fn status_dot_small(status: &str, ring: &str) -> impl IntoElement {
     let square = theme_radii().square_status;
     let tint = match status {
@@ -25141,21 +25142,34 @@ fn status_dot_small(status: &str, ring: &str) -> impl IntoElement {
         "invisible" | "offline" => "--neutral-34",
         _ => "--green-new-38",
     };
+    let themed_token = match status {
+        "dnd" => "--icon-status-dnd",
+        "idle" => "--icon-status-idle",
+        "invisible" | "offline" => "--icon-status-offline",
+        "streaming" => "--streaming",
+        _ => "--icon-status-online",
+    };
+    let dot_color = if square {
+        crate::themes::color_override(themed_token, theme()).unwrap_or_else(|| color(tint))
+    } else {
+        color(tint)
+    };
+    let (hole, dot) = if square { (12., 8.) } else { (10., 6.) };
     div()
         .absolute()
         .left(px(12.))
         .top(px(12.))
-        .size(px(10.))
-        .rounded(px(if square { 0. } else { 5. }))
+        .size(px(hole))
+        .rounded(px(if square { 0. } else { hole / 2. }))
         .bg(color(ring))
         .flex()
         .items_center()
         .justify_center()
         .child(
             div()
-                .size(px(6.))
-                .rounded(px(if square { 0. } else { 3. }))
-                .bg(color(tint))
+                .size(px(dot))
+                .rounded(px(if square { 0. } else { dot / 2. }))
+                .bg(dot_color)
                 .flex()
                 .items_center()
                 .justify_center()
