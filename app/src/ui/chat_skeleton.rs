@@ -103,7 +103,7 @@ fn blob(width: f32, opacity: f32, rem: f32) -> gpui::Div {
         .w(px(width))
         .h(px(rem))
         .mt(px(0.1875 * rem))
-        .rounded(px(0.5 * rem))
+        .rounded(px(crate::ui::theme_radius(0.5 * rem)))
         .bg(color("--text-default"))
         .opacity(opacity)
 }

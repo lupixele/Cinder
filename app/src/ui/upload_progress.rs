@@ -227,6 +227,7 @@ impl Root {
             }))
             .children(shown.map(|fraction| {
                 // `progressContainer_-9z-XO`: 16 high, the 8px track 4px down.
+                let bar_radius = crate::ui::theme_radius(4.);
                 div()
                     .parity("upload-file-progress")
                     .h(px(16.))
@@ -239,7 +240,7 @@ impl Root {
                             .relative()
                             .w_full()
                             .h(px(8.))
-                            .rounded(px(crate::ui::theme_radius(4.)))
+                            .rounded(px(bar_radius))
                             .overflow_hidden()
                             .bg(color("--progressbar-track-background"))
                             .child(
@@ -262,7 +263,7 @@ impl Root {
                                                 );
                                                 window.paint_quad(
                                                     gpui::fill(visible, indicator_color)
-                                                        .corner_radii(px(4.)),
+                                                        .corner_radii(px(bar_radius)),
                                                 );
                                             }
                                         },

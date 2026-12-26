@@ -730,7 +730,7 @@ impl Root {
                     .child(
                         div()
                             .size_full()
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(gpui::rgba(0x717177ff))
                             .flex()
                             .items_center()
@@ -748,7 +748,7 @@ impl Root {
                             .right(px(-1.))
                             .bottom(px(-1.))
                             .size(px(10.))
-                            .rounded_full()
+                            .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(gpui::rgba(0x706f74ff)),
                     ),
             )
@@ -852,7 +852,7 @@ impl Root {
         };
         let inner_w = (size - 8.).max(16.);
         let row_h = 30. * s;
-        let radius = 8. * s;
+        let radius = crate::ui::theme_radius(8. * s);
         let avatar_px = 24. * s;
         let dot_px = (7.5 * s).max(4.);
         let bar_h = 10. * s;
@@ -886,7 +886,7 @@ impl Root {
                         .child(
                             div()
                                 .size_full()
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--background-mod-subtle")),
                         )
                         .child(
@@ -895,7 +895,7 @@ impl Root {
                                 .right(px(-1.))
                                 .bottom(px(-1.))
                                 .size(px(dot_px))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .bg(color("--border-subtle")),
                         ),
                 )
@@ -944,7 +944,7 @@ impl Root {
                             .child(
                                 div()
                                     .size_full()
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(gpui::rgba(0x717177ff))
                                     .flex()
                                     .items_center()
@@ -962,7 +962,7 @@ impl Root {
                                     .right(px(-1.))
                                     .bottom(px(-1.))
                                     .size(px(dot_px))
-                                    .rounded_full()
+                                    .rounded(px(crate::ui::theme_radius(9999.)))
                                     .bg(gpui::rgba(0x706f74ff)),
                             ),
                     )
@@ -2582,7 +2582,7 @@ fn nameplate_placeholder_row(width: f32, opacity: f32) -> gpui::Div {
                 .child(
                     div()
                         .size_full()
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--background-mod-subtle")),
                 )
                 .child(
@@ -2591,7 +2591,7 @@ fn nameplate_placeholder_row(width: f32, opacity: f32) -> gpui::Div {
                         .right(px(-1.))
                         .bottom(px(-1.))
                         .size(px(10.))
-                        .rounded_full()
+                        .rounded(px(crate::ui::theme_radius(9999.)))
                         .bg(color("--border-subtle")),
                 ),
         )
