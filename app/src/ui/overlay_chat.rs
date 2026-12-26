@@ -453,6 +453,7 @@ impl Root {
         let min_size = widget.min_size;
         let header = div()
             .id("overlay-chat-top-bar")
+            .touch_drag()
             .flex_none()
             .h(px(40.))
             .pt(px(4.))
@@ -865,7 +866,6 @@ impl Root {
                 let mut editor = Editor::new(style, cx);
                 editor.set_scrolling_single_line();
                 editor.set_placeholder(dc_intl::t("UyA6ST").to_owned());
-                editor.set_reports_all_edits(true);
                 editor
             });
             let sub = cx.subscribe(&editor, |this, ed, event: &EditorEvent, cx| match event {

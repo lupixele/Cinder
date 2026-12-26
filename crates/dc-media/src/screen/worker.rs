@@ -194,7 +194,7 @@ pub struct Worker {
     state: Arc<State>,
     thread: Option<JoinHandle<()>>,
     _audio: Option<AudioCapture>,
-    /// Mixes gravecord's own media into `_audio`'s sound; dropped after it.
+    /// Mixes gravecord's own media into `_audio`'s sound, or keeps a silenced application's out; dropped after it.
     _app_audio: Option<super::app_audio::Pump>,
 }
 
@@ -231,7 +231,10 @@ impl Worker {
         audio: impl FnMut(AudioChunk) + Send + 'static,
     ) -> Result<Self> {
         #[cfg(windows)]
-        let policy = super::capture::CapturePolicy::from_env();
+        let policy = super::capture::CapturePolicy {
+            recording: settings.overrides.clips_preset,
+            ..super::capture::CapturePolicy::from_env()
+        };
         #[cfg(not(windows))]
         let policy = ();
         Self::start_inner(settings, bitrate, stop, policy, video, audio)
@@ -603,8 +606,8 @@ fn source_process(source: super::SourceId) -> Option<u32> {
     }
 }
 
-/// A share's sound as it started: the capture, the pump mixing gravecord's own media into a whole-machine capture,
-/// and whether a capture was wanted and refused.
+/// A share's sound as it started: the capture, the pump mixing gravecord's own media into a whole-machine capture (for
+/// a window, watching whether its application is silenced), and whether a capture was wanted and refused.
 pub(super) struct AudioStart {
     pub(super) capture: Option<AudioCapture>,
     pub(super) pump: Option<super::app_audio::Pump>,
@@ -635,6 +638,15 @@ pub(super) fn start_audio(
     let target = soundshare_target(pid, own);
     let mut pump = None;
     let started = match target {
+        #[cfg(windows)]
+        Some(pid) => match super::app_audio::unless_silenced(pid, audio) {
+            Ok((watching, audio)) => {
+                pump = Some(watching);
+                AudioCapture::start_process(pid, audio)
+            }
+            Err(_) => Err(Error::unavailable("system audio worker could not start")),
+        },
+        #[cfg(not(windows))]
         Some(pid) => AudioCapture::start_process(pid, audio),
         None if carries_app_audio(target, &super::audio::audio_selection(), &own_binary()) => {
             match super::app_audio::merge(audio) {
@@ -1225,10 +1237,13 @@ fn run(
                     exclusive.record_sample(class);
                 }
             }
+            if fresh.is_none() && !state.held.load(Ordering::Acquire) {
+                exclusive.record_silence(now, last_fresh.elapsed());
+            }
             if let Some(switch) = exclusive.poll(
                 now,
                 capture.method(),
-                || capture.exclusive_gate(),
+                || capture.exclusive_gate(policy.recording),
                 capture.exclusive_ended(),
             ) {
                 drop(fresh);

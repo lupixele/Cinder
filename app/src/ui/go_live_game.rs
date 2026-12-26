@@ -675,7 +675,7 @@ impl Root {
                         .rounded(px(crate::ui::theme_radius(12.)))
                         .flex_none()
                         .overflow_hidden()
-                        .bg(color("--background-base-lowest"))
+                        .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
                         .flex()
                         .items_center()
                         .justify_center()

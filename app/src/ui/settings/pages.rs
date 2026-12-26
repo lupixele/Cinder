@@ -2264,6 +2264,17 @@ const ACCESSIBILITY: &[Node] = &[
                 description: &[],
                 on: true,
             },
+            // Not in the pinned client.
+            Node::Switch {
+                key: "smooth_scrolling",
+                label: "Smooth scrolling",
+                badge: false,
+                description: &[(
+                    "Lists and chats glide when you turn the mouse wheel. Turn this off to move a whole step at once.",
+                    false,
+                )],
+                on: true,
+            },
             Node::Slider {
                 key: "toast_duration",
                 label: "Minimum notification duration",
@@ -2478,7 +2489,7 @@ const SYSTEM_GENERAL: &[Node] = system_general!(
         label: "Remember the window's size and position",
         badge: false,
         description: &[(
-            "Opens gravecord where you closed it. On Wayland your desktop chooses where windows go, so only the size and whether it was maximized come back.",
+            "Opens Cinder where you closed it. On Wayland your desktop chooses where windows go, so only the size and whether it was maximized come back.",
             false,
         )],
         on: true,
@@ -2488,7 +2499,7 @@ const SYSTEM_GENERAL: &[Node] = system_general!(
         label: "Use your desktop's title bar",
         badge: false,
         description: &[(
-            "Shows your desktop's title bar and window buttons above gravecord instead of its own.",
+            "Shows your desktop's title bar and window buttons above Cinder instead of its own.",
             false,
         )],
         on: false,
@@ -2714,6 +2725,17 @@ const ACTIVITYPRIVACY: &[Node] = &[
                     false,
                 )],
                 on: true,
+            },
+            // Not in the pinned client (`game_time.rs`).
+            Node::Switch {
+                key: "gravecord_report_game_time",
+                label: "Report game time to Discord",
+                badge: false,
+                description: &[(
+                    "Cinder sends no analytics. Turn this on to tell Discord which detected game you play and for how long, so that recent activity and game streaks can count it.",
+                    false,
+                )],
+                on: false,
             },
         ],
     },

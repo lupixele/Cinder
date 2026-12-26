@@ -55,10 +55,8 @@ impl Root {
             return false;
         };
         self.stores
-            .guilds
-            .iter()
-            .find(|guild| guild.channels.iter().any(|known| known.id == channel.id))
-            .is_some_and(|guild| permissions::can_in_channel(guild, channel, me, permission))
+            .guild_channel(channel.id)
+            .is_some_and(|(guild, _)| permissions::can_in_channel(guild, channel, me, permission))
     }
 
     /// Servers to invite this person to, in rail order: inviting allowed (or a vanity code), not the one in view.

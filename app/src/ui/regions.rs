@@ -115,6 +115,33 @@ thread_local! {
     static SWEPT_RENDERED: RefCell<HashSet<EntityId>> = RefCell::new(HashSet::new());
     /// The main view's pulse, once placed in its tree (`Regions::place_pulse`).
     static PULSE: std::cell::Cell<Option<EntityId>> = const { std::cell::Cell::new(None) };
+    /// The regions (`reader_bit`) redrawn for a change since they were last built: the main view was notified, or
+    /// `wake_kinds` named them.
+    static CHANGED: std::cell::Cell<u32> = const { std::cell::Cell::new(u32::MAX) };
+    /// See `only_moves`.
+    static ONLY_MOVES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the region being built now is redrawn only because something in it moves or scrolls, and for no change of
+/// state: what it reads is what its last frame read.
+pub(crate) fn only_moves() -> bool {
+    ONLY_MOVES.get()
+}
+
+/// Runs `f` as a build of a region that only moves.
+#[cfg(all(test, feature = "capture"))]
+pub(crate) fn as_only_moving<T>(f: impl FnOnce() -> T) -> T {
+    let before = ONLY_MOVES.replace(true);
+    let out = f();
+    ONLY_MOVES.set(before);
+    out
+}
+
+/// Whether `kind` was redrawn for a change since this was last asked.
+fn take_changed(kind: Kind) -> bool {
+    let changed = CHANGED.get();
+    CHANGED.set(changed & !reader_bit(kind));
+    changed & reader_bit(kind) != 0
 }
 
 /// Starts a render of the main view: computes which cached regions mounted in the previous frame reused their
@@ -192,6 +219,22 @@ pub(crate) fn kinds_of(readers: u32) -> Vec<Kind> {
         .collect()
 }
 
+/// Whether `view` is a cached region that the last frame placed in the window.
+pub(crate) fn in_window(view: EntityId) -> bool {
+    MOUNTED.with(|mounted| mounted.borrow().contains(&view))
+}
+
+/// Takes `views` as the cached regions the last frame placed in the window.
+#[cfg(test)]
+pub(crate) fn place_for_tests(views: &[EntityId]) {
+    MOUNTED.with(|mounted| *mounted.borrow_mut() = views.iter().copied().collect());
+}
+
+/// Whether the window with this id shows the main view's regions.
+pub(crate) fn is_main_window(window_id: u64) -> bool {
+    MAIN_WINDOW.get() == Some(window_id)
+}
+
 fn id_of(kind: Kind) -> Option<EntityId> {
     IDS.with(|ids| ids.borrow().1.get(kind as usize).copied())
 }
@@ -200,6 +243,14 @@ fn id_of(kind: Kind) -> Option<EntityId> {
 /// should fall back to notifying the main view.
 #[track_caller]
 pub(crate) fn wake_kinds(cx: &mut App, kinds: &[Kind]) -> bool {
+    let bits = kinds.iter().fold(0, |bits, kind| bits | reader_bit(*kind));
+    CHANGED.set(CHANGED.get() | bits);
+    move_kinds(cx, kinds)
+}
+
+/// [`wake_kinds`] for areas whose content only moves (a scroll, a row that slides): no state they read changed.
+#[track_caller]
+pub(crate) fn move_kinds(cx: &mut App, kinds: &[Kind]) -> bool {
     if kinds.is_empty() {
         return false;
     }
@@ -265,6 +316,43 @@ pub(crate) fn wake_main(cx: &mut App) {
     }
 }
 
+impl Root {
+    /// Redraws the message rows of the main window for a change that shows on nothing else (the row the pointer is
+    /// on): the chat's region, and with it the main view, which draws the rows of a thread beside the chat and of a
+    /// call's chat itself. Another window may show rows of its own, so with one open everything is redrawn.
+    #[track_caller]
+    pub(super) fn wake_rows(&self, cx: &mut Context<Self>) {
+        if !main_apart() || cx.windows().len() > 1 || !wake_kinds(cx, &[Kind::Messages]) {
+            cx.notify();
+            return;
+        }
+        wake_main(cx);
+    }
+
+    /// Redraws the tooltips, which the main view draws over its regions; every window with another one open, where
+    /// they are drawn by that window's own view.
+    #[track_caller]
+    pub(super) fn wake_tips(&self, cx: &mut Context<Self>) {
+        if !main_apart() || cx.windows().len() > 1 {
+            cx.notify();
+            return;
+        }
+        wake_main(cx);
+    }
+}
+
+/// Whether the main view can be redrawn without its regions (`wake_main`).
+pub(crate) fn main_apart() -> bool {
+    PULSE.get().is_some()
+}
+
+/// Asks for the next frame of something that moves where it is painted now: `Window::request_animation_frame` that
+/// redraws the view it is painted in and, for one the main view paints itself, none of the regions.
+pub(crate) fn request_frame(window: &Window) {
+    let view = window.current_view();
+    window.on_next_frame(move |_, cx| wake_views(cx, &[view]));
+}
+
 /// Redraws the Shop's scroller and the main view's own drawing (the Shop's header, its dialogs and menus), and none
 /// of the other regions: for a Shop picture that arrived.
 #[track_caller]
@@ -281,6 +369,7 @@ pub(crate) fn wake_shop(cx: &mut App) {
 pub(crate) fn notify_all(cx: &mut App) {
     #[cfg(feature = "capture")]
     crate::perf::tally_at("wake_all", std::panic::Location::caller());
+    CHANGED.set(u32::MAX);
     let ids = IDS.with(|ids| ids.borrow().1.clone());
     for id in ids {
         cx.notify(id);
@@ -352,7 +441,10 @@ impl Region {
             root: root.downgrade(),
             kind,
             // Whatever the main view notifies, every region redraws.
-            _observing: cx.observe(root, |_, _, cx| cx.notify()),
+            _observing: cx.observe(root, move |_, _, cx| {
+                CHANGED.set(CHANGED.get() | reader_bit(kind));
+                cx.notify();
+            }),
         }
     }
 }
@@ -376,14 +468,19 @@ impl Render for Region {
         let kind = self.kind;
         // A presence this area asks for is one it shows: an update of it redraws the area (`presence_readers`).
         let _reading = dc_state::presence::reading(reader_bit(kind));
+        ONLY_MOVES.set(!take_changed(kind) && cached);
         let content = match self.root.upgrade() {
             Some(root) => root.update(cx, |root, cx| {
                 let content = root.render_region(kind, window, cx);
+                if kind == Kind::Sidebar {
+                    root.voice_hover_rows_done(cx);
+                }
                 root.flush_image_demands(cx);
                 content
             }),
             None => div().into_any_element(),
         };
+        ONLY_MOVES.set(false);
         motion::leave_view();
         if !cached {
             return content;
@@ -430,6 +527,32 @@ impl Regions {
         let ids = self.views.iter().map(Entity::entity_id).collect();
         IDS.with(|cell| *cell.borrow_mut() = (Some(root.entity_id()), ids));
         self.pulse = Some(cx.new(|_| Pulse));
+    }
+
+    /// Counts how often each region (by its kind) and the main view alone (last) are asked to draw again.
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn watch_for_tests(
+        &self,
+        cx: &mut App,
+    ) -> (
+        std::rc::Rc<[std::cell::Cell<u32>; KINDS + 1]>,
+        Vec<Subscription>,
+    ) {
+        let counts: std::rc::Rc<[std::cell::Cell<u32>; KINDS + 1]> = Default::default();
+        let count = |index: usize| {
+            let counts = counts.clone();
+            move || counts[index].set(counts[index].get() + 1)
+        };
+        let mut watching = Vec::new();
+        for (index, view) in self.views.iter().enumerate() {
+            let count = count(index);
+            watching.push(cx.observe(view, move |_, _| count()));
+        }
+        if let Some(pulse) = &self.pulse {
+            let count = count(KINDS);
+            watching.push(cx.observe(pulse, move |_, _| count()));
+        }
+        (counts, watching)
     }
 
     /// The pulse as a child of the main view's tree; an empty element before `ensure`. From the first time it is
@@ -728,6 +851,100 @@ impl Root {
                     .into_any_element()
             }
         }
+    }
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod picture_tests {
+    use super::*;
+    use crate::net::{Update, request_channel};
+    use serde_json::json;
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    /// Pictures of a page come in by the hundred, most of them out of sight: those redraw nothing, and one a view left
+    /// a place for redraws the areas that show it.
+    #[test]
+    fn an_arrived_picture_redraws_the_areas_that_drew_without_it() {
+        std::thread::Builder::new()
+            .stack_size(128 << 20)
+            .spawn(|| {
+                let mut app = gpui::TestAppContext::single();
+                let (requests, _queue) = request_channel();
+                let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+                let (root, cx) = app.add_window_view(|_, cx| Root::new(requests, updates, cx));
+                cx.simulate_resize(gpui::size(px(1280.), px(720.)));
+                root.update(cx, |root, cx| {
+                    root.stores.dispatch(
+                        "READY",
+                        &json!({
+                            "user": {"id": "1", "username": "me"},
+                            "guilds": [],
+                            "private_channels": [{
+                                "id": "41", "type": 1,
+                                "recipients": [{"id": "4", "username": "a", "avatar": "abc"}],
+                            }],
+                        }),
+                    );
+                    root.ready = true;
+                    root.select_home(Some(41));
+                    root.update(
+                        Update::Messages {
+                            channel: 41,
+                            page: json!([]),
+                            started_ms: 0,
+                        },
+                        cx,
+                    );
+                    cx.notify();
+                });
+                cx.run_until_parked();
+                let redrawn: Rc<[Cell<u32>; KINDS]> = Rc::default();
+                let views = root.read_with(cx, |root, _| root.regions.views.clone());
+                let _subs: Vec<Subscription> = views
+                    .iter()
+                    .enumerate()
+                    .map(|(index, view)| {
+                        let redrawn = redrawn.clone();
+                        cx.update(|_, cx| {
+                            cx.observe(view, move |_, _| {
+                                redrawn[index].set(redrawn[index].get() + 1);
+                            })
+                        })
+                    })
+                    .collect();
+                let mut arrive = |key: &str| {
+                    root.update(cx, |root, cx| {
+                        let bytes = key.as_bytes().to_vec();
+                        root.update(
+                            Update::Image {
+                                key: key.to_owned(),
+                                bytes,
+                            },
+                            cx,
+                        );
+                    });
+                    cx.run_until_parked();
+                    redrawn.iter().map(Cell::take).collect::<Vec<u32>>()
+                };
+                assert_eq!(arrive("avatar:77:nobody"), [0; KINDS]);
+                let user = dc_state::User {
+                    id: 4,
+                    avatar: Some("abc".into()),
+                    ..Default::default()
+                };
+                let areas = arrive(&super::super::avatar_source(&user).0);
+                // The title bar shows it too, on the open tab.
+                for shown in [Kind::Sidebar, Kind::Titlebar] {
+                    assert!(areas[shown as usize] > 0, "{areas:?}");
+                }
+                for without in [Kind::Rail, Kind::Composer, Kind::UserPanel] {
+                    assert_eq!(areas[without as usize], 0, "{areas:?}");
+                }
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }
 

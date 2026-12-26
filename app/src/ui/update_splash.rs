@@ -480,7 +480,7 @@ fn open(
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
                 // `<title>Discord Updater</title>`, with the app's name.
-                title: Some("gravecord Updater".into()),
+                title: Some("Cinder Updater".into()),
                 appears_transparent: true,
                 ..Default::default()
             }),

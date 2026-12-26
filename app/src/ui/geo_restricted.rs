@@ -129,7 +129,7 @@ impl Root {
                     .bottom(px(-2.))
                     .size(px(20.))
                     .rounded(px(crate::ui::theme_radius(9999.)))
-                    .bg(color("--background-base-lowest"))
+                    .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
                     .child(
                         div()
                             .absolute()

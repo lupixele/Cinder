@@ -243,6 +243,10 @@ thread_local! {
     static OCCLUDED: Cell<bool> = const { Cell::new(false) };
     /// Generation counter preventing duplicate 500 ms occlusion poll loops from stacking.
     static OCCLUSION_POLL_GEN: Cell<u64> = const { Cell::new(0) };
+    /// [`page_in_front`].
+    static PAGE_IN_FRONT: Cell<bool> = const { Cell::new(false) };
+    /// The newest [`Root::watch_page_in_front`]; an older one ends.
+    static PAGE_WATCH: Cell<u64> = const { Cell::new(0) };
     /// Native main window handle (`HWND` on Windows), captured in [`watch_window`].
     #[cfg(windows)]
     static MAIN_HWND: Cell<usize> = const { Cell::new(0) };
@@ -289,22 +293,40 @@ fn is_window_strictly_opaque(
     true
 }
 
-/// Desktop shell window classes that must never count as occluders.
+/// Desktop shell window classes that must never count as occluders. Start and Search are windows over the whole
+/// screen with little drawn in them.
 #[cfg(any(windows, test))]
 fn is_ignored_shell_class(class_name: &str) -> bool {
-    matches!(class_name, "Progman" | "WorkerW" | "Shell_TrayWnd")
+    matches!(
+        class_name,
+        "Progman"
+            | "WorkerW"
+            | "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "ForegroundStaging"
+            | "Windows.UI.Core.CoreWindow"
+    )
 }
 
-#[cfg(windows)]
-fn is_ignored_shell_class_utf16(wide: &[u16]) -> bool {
-    if wide.len() > 16 || wide.iter().any(|&code| code > 0x7f) {
-        return false;
-    }
-    let mut ascii = [0u8; 16];
-    for (dst, &src) in ascii.iter_mut().zip(wide) {
-        *dst = src as u8;
-    }
-    std::str::from_utf8(&ascii[..wide.len()]).is_ok_and(is_ignored_shell_class)
+/// The windows of Alt+Tab, Task View and the taskbar's previews (Windows 11, 10 and the classic switcher). They lie
+/// over the whole screen with the windows below still in sight, and draw live pictures of the covered ones.
+#[cfg(any(windows, test))]
+fn shows_covered_windows(class_name: &str) -> bool {
+    matches!(
+        class_name,
+        "XamlExplorerHostIslandWindow"
+            | "MultitaskingViewFrame"
+            | "TaskSwitcherWnd"
+            | "TaskSwitcherOverlayWnd"
+            | "TaskListThumbnailWnd"
+    )
+}
+
+/// A helper window composed by its app without a surface of its own, as overlays are: nothing says it is opaque.
+#[cfg(any(windows, test))]
+fn is_composed_helper(ex_style: u32, no_redirection_bitmap: u32, tool_window: u32) -> bool {
+    let both = no_redirection_bitmap | tool_window;
+    ex_style & both == both
 }
 
 fn effective_shown_for(shown: bool, occluded: bool) -> bool {
@@ -388,7 +410,8 @@ fn is_hwnd_occluded(mine: windows::Win32::Foundation::HWND) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
         GW_HWNDPREV, GWL_EXSTYLE, GetClassNameW, GetLayeredWindowAttributes, GetWindow,
         GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-        LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+        LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP,
+        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     };
 
     if mine.0.is_null() {
@@ -436,7 +459,18 @@ fn is_hwnd_occluded(mine: windows::Win32::Foundation::HWND) -> bool {
             {
                 continue;
             }
+            let class_len = GetClassNameW(cur, &mut class_buf).max(0) as usize;
+            let class = String::from_utf16_lossy(&class_buf[..class_len.min(class_buf.len())]);
+            if shows_covered_windows(&class) {
+                return false;
+            }
+            if is_ignored_shell_class(&class) {
+                continue;
+            }
             let ex_style = GetWindowLongW(cur, GWL_EXSTYLE) as u32;
+            if is_composed_helper(ex_style, WS_EX_NOREDIRECTIONBITMAP.0, WS_EX_TOOLWINDOW.0) {
+                continue;
+            }
             let layered_attrs = if (ex_style & WS_EX_LAYERED.0) != 0 {
                 let mut alpha = 0u8;
                 let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
@@ -453,11 +487,6 @@ fn is_hwnd_occluded(mine: windows::Win32::Foundation::HWND) -> bool {
                 layered_attrs,
                 LWA_ALPHA.0,
             ) {
-                continue;
-            }
-            let class_len = GetClassNameW(cur, &mut class_buf) as usize;
-            if class_len > 0 && is_ignored_shell_class_utf16(&class_buf[..class_len.min(class_buf.len())])
-            {
                 continue;
             }
             let Some(cover_rect) = window_bounds(cur) else {
@@ -631,6 +660,33 @@ pub(crate) fn on_window_unfocused(weak: WeakEntity<Root>, window: &Window, cx: &
     #[cfg(not(windows))]
     let _ = (weak, cx, OCCLUSION_POLL_INTERVAL);
     was_occluded && !occluded
+}
+
+/// Whether a web page of the app is what the user clicked in, an activity or a player. Its window belongs to the web
+/// view, so the app's own windows are told that they lost the focus while the user is still in the app.
+pub(crate) fn page_in_front() -> bool {
+    PAGE_IN_FRONT.get()
+}
+
+/// [`dc_webhost::surface_in_front`].
+fn surface_in_front() -> Option<bool> {
+    #[cfg(test)]
+    return FRONT.get();
+    #[cfg(not(test))]
+    dc_webhost::surface_in_front()
+}
+
+/// Whether a page counts as in front after a look at the window in front: `was` is the last answer, and one look that
+/// finds no window at all, as between two, leaves it.
+fn page_front(front: Option<bool>, was: bool, unsettled: &mut bool) -> bool {
+    let before = std::mem::replace(unsettled, front.is_none());
+    front.unwrap_or(was && !before)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What [`surface_in_front`] finds in a test.
+    static FRONT: Cell<Option<bool>> = const { Cell::new(Some(false)) };
 }
 
 fn schedule_hidden_purge(weak: WeakEntity<Root>, hide: u64, delay: Duration, cx: &mut App) {
@@ -1029,6 +1085,84 @@ impl Root {
         schedule_hidden_purge(self.weak.clone(), hide, remaining, cx);
     }
 
+    /// The client is in use again: clears occlusion and restores the priority class and EcoQoS before the held updates
+    /// are applied, so the first frame back never runs throttled. Whether the main window was occluded.
+    pub(crate) fn client_in_use(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        let was_occluded = on_window_focused(window);
+        self.update_power_mode(cx);
+        self.sync_gravecord_memory_timer(super::motion::window_visible(), cx);
+        self.flush_held_updates(cx);
+        was_occluded
+    }
+
+    /// The main window has lost the focus: to another window or page of the app, or to another app.
+    pub(crate) fn main_window_blurred(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.watch_page_in_front(window, cx);
+        if client_unfocused(cx) {
+            self.client_left(window, cx);
+        } else {
+            self.update_power_mode(cx);
+        }
+    }
+
+    /// Another app is in front.
+    fn client_left(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let became_unoccluded = on_window_unfocused(self.weak.clone(), window, cx);
+        self.update_power_mode(cx);
+        self.sync_gravecord_memory_timer(super::motion::window_visible(), cx);
+        if became_unoccluded {
+            cx.notify();
+        }
+        self.release_memory(Unfocused, cx);
+    }
+
+    /// While the user can click in a page of the app, looks at which window is in front until the main one is
+    /// again: neither a click in the page from another app nor another app coming in front of the page is told to a
+    /// window of the app.
+    fn watch_page_in_front(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let watch = PAGE_WATCH.get().wrapping_add(1);
+        PAGE_WATCH.set(watch);
+        let mut unsettled = false;
+        PAGE_IN_FRONT.set(
+            self.web_page_up()
+                && cx.active_window().is_none()
+                && page_front(surface_in_front(), true, &mut unsettled),
+        );
+        if !self.web_page_up() {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(OCCLUSION_POLL_INTERVAL)
+                    .await;
+                let goes_on = this.update_in(cx, |this, window, cx| {
+                    if PAGE_WATCH.get() != watch {
+                        return false;
+                    }
+                    if cx.active_window().is_some() {
+                        PAGE_IN_FRONT.set(false);
+                        return !window.is_window_active() && this.web_page_up();
+                    }
+                    let was = PAGE_IN_FRONT.get();
+                    let now = page_front(surface_in_front(), was, &mut unsettled);
+                    PAGE_IN_FRONT.set(now);
+                    if now && !was {
+                        this.client_in_use(window, cx);
+                        cx.notify();
+                    } else if was && !now {
+                        this.client_left(window, cx);
+                    }
+                    now || this.web_page_up()
+                });
+                if !goes_on.unwrap_or(false) {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
     /// EcoQoS, priority class, and per-thread media policy while the client is in the background (`crate::power`).
     pub(crate) fn update_power_mode(&self, cx: &App) {
         let shown = effective_shown();
@@ -1321,6 +1455,16 @@ mod tests {
         assert!(!is_ignored_shell_class("CoDWindowClass"));
         assert!(!is_ignored_shell_class(""));
 
+        // The Alt+Tab window of Windows 11 (extended style 0x00200088) covers a maximised window to the pixel.
+        assert!(shows_covered_windows("XamlExplorerHostIslandWindow"));
+        assert!(!shows_covered_windows("Chrome_WidgetWin_1"));
+        const NO_BITMAP: u32 = 0x0020_0000;
+        const TOOL: u32 = 0x0000_0080;
+        assert!(is_composed_helper(0x0020_0088, NO_BITMAP, TOOL));
+        // An ordinary app window drawn the same way (Chromium's and this app's) still covers.
+        assert!(!is_composed_helper(0x0020_0100, NO_BITMAP, TOOL));
+        assert!(!is_composed_helper(TOOL, NO_BITMAP, TOOL));
+
         // Effective shown combines `SHOWN && !OCCLUDED`.
         assert!(effective_shown_for(true, false));
         assert!(!effective_shown_for(true, true));
@@ -1332,6 +1476,19 @@ mod tests {
         assert!(!should_continue_occlusion_poll(2, 3, true, true));
         assert!(!should_continue_occlusion_poll(3, 3, false, true));
         assert!(!should_continue_occlusion_poll(3, 3, true, false));
+    }
+
+    #[test]
+    fn one_look_between_two_windows_changes_nothing() {
+        let mut unsettled = false;
+        assert!(page_front(Some(true), false, &mut unsettled));
+        assert!(page_front(None, true, &mut unsettled));
+        assert!(!page_front(None, true, &mut unsettled));
+        assert!(!page_front(Some(false), true, &mut unsettled));
+        assert!(!page_front(None, false, &mut unsettled));
+        // A window in front ends the wait: the next gap is a new one.
+        assert!(page_front(Some(true), true, &mut unsettled));
+        assert!(page_front(None, true, &mut unsettled));
     }
 
     #[test]
@@ -1347,7 +1504,7 @@ mod tests {
 
 #[cfg(all(test, feature = "capture"))]
 mod focus_tests {
-    use gpui::{IntoElement, Render, TestAppContext, Window, div};
+    use gpui::{AppContext, IntoElement, Render, TestAppContext, Window, div};
 
     struct Blank;
 
@@ -1355,6 +1512,72 @@ mod focus_tests {
         fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
             div()
         }
+    }
+
+    /// A click in an activity takes the focus from every window of the app. The app stays in use until another one
+    /// comes in front, and is again once the page is clicked from there; no window of the app is told of either.
+    #[gpui::test]
+    fn the_app_is_in_use_while_its_activity_is(cx: &mut TestAppContext) {
+        use super::super::activity_launch::{Instance, Running};
+        use crate::power::{ASKED, Mode::Full, Mode::IdleBackground};
+        let (requests, _queue) = crate::net::request_channel();
+        let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+        let cx = cx.add_empty_window();
+        let root = cx.update(|_, cx| cx.new(|cx| super::Root::new(requests, updates, cx)));
+        root.update(cx, |root, _| {
+            root.activities.running = Some(Running {
+                application_id: "880".into(),
+                name: "x".into(),
+                launch_id: "L1".into(),
+                location_id: "LOC".into(),
+                channel: 55,
+                guild: 44,
+                instance: Instance {
+                    application_id: "880".into(),
+                    launch_id: "L1".into(),
+                    composite_instance_id: "C1".into(),
+                    location_id: "LOC".into(),
+                    channel_id: None,
+                    guild_id: None,
+                    participants: Vec::new(),
+                },
+                ticket: None,
+                url: None,
+                frame_id: "f".into(),
+                started: std::time::Instant::now(),
+            });
+        });
+        let look = |front, cx: &mut gpui::VisualTestContext| {
+            super::FRONT.set(front);
+            cx.executor().advance_clock(super::OCCLUSION_POLL_INTERVAL);
+            cx.run_until_parked();
+            (ASKED.get(), cx.update(|_, cx| super::client_unfocused(cx)))
+        };
+        super::FRONT.set(Some(true));
+        cx.deactivate_window();
+        root.update_in(cx, |root, window, cx| root.main_window_blurred(window, cx));
+        assert_eq!(ASKED.get(), Some(Full), "the click in the page");
+        assert_eq!(look(Some(true), cx), (Some(Full), false), "playing");
+        assert_eq!(look(None, cx), (Some(Full), false), "between two windows");
+        assert_eq!(
+            look(Some(false), cx),
+            (Some(IdleBackground), true),
+            "another app"
+        );
+        assert_eq!(
+            look(Some(true), cx),
+            (Some(Full), false),
+            "back by a click in the page"
+        );
+        assert_eq!(
+            look(Some(false), cx),
+            (Some(IdleBackground), true),
+            "another app again"
+        );
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        assert!(!look(Some(false), cx).1, "the app's own window");
+        assert!(!super::page_in_front());
     }
 
     /// Unlocking the overlay hands it the keyboard while the game still covers the main window: the occlusion poll

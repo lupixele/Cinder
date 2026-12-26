@@ -465,7 +465,6 @@ impl Root {
             editor.set_scrolling_single_line();
             // `GIF_PICKER_QUERY` follows every change of the field, deleting included: a shortened query searches
             // again, and an emptied one returns to the front page.
-            editor.set_reports_all_edits(true);
             // Not in the pinned client: GifProviderSwitcher's provider (`plugin_hooks/gif_provider_switcher.rs`).
             editor.set_placeholder(gif_search_placeholder());
             editor
@@ -866,7 +865,7 @@ impl Root {
             .group(button_group.clone())
             .p(px(6.))
             .rounded(px(crate::ui::theme_radius(5.)))
-            .bg(color("--background-base-low"))
+            .bg(crate::ui::settings::client_theme::solid("--background-base-low"))
             .flex()
             .items_center()
             .justify_center()
@@ -1845,6 +1844,20 @@ impl Root {
                     })
                     .children(art)
                     .children(video)
+                    // `.result_H8nOze:hover:after`: a light veil over the picture.
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(px(crate::ui::theme_radius(5.)))
+                            .invisible()
+                            .group_hover(group.clone(), |style| style.visible())
+                            .bg(gpui::linear_gradient(
+                                180.,
+                                gpui::linear_color_stop(color("--background-mod-strong"), 0.),
+                                gpui::linear_color_stop(color("--background-mod-subtle"), 1.),
+                            )),
+                    )
                     .when(show_star, |this| {
                         this.child({
                             // `gifFavoriteButton_cT9zhv` (module 439401/47299): `--background-base-low`, 5 radius, 6
@@ -1861,15 +1874,13 @@ impl Root {
                                 .right(px(4.))
                                 .size(px(32.))
                                 .rounded(px(crate::ui::theme_radius(5.)))
-                                .bg(color("--background-base-low"))
+                                .bg(crate::ui::settings::client_theme::solid("--background-base-low"))
                                 .flex()
                                 .items_center()
                                 .justify_center()
                                 .cursor_pointer()
-                                .when(!favorite, |this| {
-                                    this.opacity(0.)
-                                        .group_hover(group, |style| style.opacity(1.))
-                                })
+                                .opacity(0.)
+                                .group_hover(group, |style| style.opacity(1.))
                                 .child(
                                     icon(
                                         if favorite {

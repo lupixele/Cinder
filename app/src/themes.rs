@@ -39,6 +39,8 @@ pub const BETTERDISCORD_STORE_URL: &str = "https://api.betterdiscord.app/v3/stor
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static HAS_BACKDROP: AtomicBool = AtomicBool::new(false);
 static GENERATION: AtomicU64 = AtomicU64::new(1);
+/// [`ThemeRuntime::fetched_since_compile`], for a reader without the lock.
+static FETCHED_SINCE_COMPILE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -338,6 +340,13 @@ impl Default for ThemeRuntime {
     }
 }
 
+impl ThemeRuntime {
+    fn set_fetched(&mut self, fetched: bool) {
+        self.fetched_since_compile = fetched;
+        FETCHED_SINCE_COMPILE.store(fetched, Ordering::Relaxed);
+    }
+}
+
 fn runtime() -> &'static Mutex<ThemeRuntime> {
     static RT: OnceLock<Mutex<ThemeRuntime>> = OnceLock::new();
     RT.get_or_init(|| Mutex::new(ThemeRuntime::default()))
@@ -433,7 +442,7 @@ fn persist_locked(rt: &ThemeRuntime) {
 fn bump_generation_locked(rt: &mut ThemeRuntime) {
     rt.compiled = None;
     rt.backdrop_cache = None;
-    rt.fetched_since_compile = false;
+    rt.set_fetched(false);
     GENERATION.fetch_add(1, Ordering::Relaxed);
     sync_flags_locked(rt);
 }
@@ -448,6 +457,13 @@ fn sync_flags_locked(rt: &ThemeRuntime) {
 
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
+}
+
+/// Changes with every colour [`color_override`] gives: the generation, and whether a theme is active here. `None` while
+/// the next lookup starts a new generation.
+pub(crate) fn look() -> Option<(u64, bool)> {
+    let active = is_active();
+    (!active || !FETCHED_SINCE_COMPILE.load(Ordering::Relaxed)).then(|| (generation(), active))
 }
 
 pub fn is_active() -> bool {
@@ -1274,6 +1290,24 @@ pub fn active_ui_font_weight(base_theme: Theme) -> Option<u16> {
     resolved.ui_font_weight
 }
 
+/// The letter spacing the active CSS themes give the page (`body { letter-spacing }`).
+pub fn active_ui_letter_spacing(base_theme: Theme) -> Option<dc_themes::LetterSpacing> {
+    if !is_active() {
+        return None;
+    }
+    let mut rt = lock_rt();
+    ensure_compiled_locked(&mut rt, base_theme).ui_letter_spacing
+}
+
+/// What the active CSS themes make of the loading screen (module 805955).
+pub fn active_loader(base_theme: Theme) -> Option<dc_themes::ThemeLoader> {
+    if !is_active() {
+        return None;
+    }
+    let mut rt = lock_rt();
+    ensure_compiled_locked(&mut rt, base_theme).loader.clone()
+}
+
 /// Active code/monospace font override from CSS themes (`--font-code`, `--code-font`).
 pub fn active_code_font(base_theme: Theme) -> Option<String> {
     if !is_active() {
@@ -1704,7 +1738,11 @@ pub fn take_unregistered_font_bytes(base_theme: Theme) -> (Vec<Vec<u8>>, Option<
         }
     }
     if !out.is_empty() {
-        GENERATION.fetch_add(1, Ordering::Relaxed);
+        // The text views hold is laid out again with the new faces. What the stylesheets compiled to stays.
+        let generation = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Some(compiled) = rt.compiled.as_mut() {
+            compiled.generation = generation;
+        }
     }
     (out, next_wait)
 }
@@ -1770,7 +1808,7 @@ pub fn handle_fetched_bytes(key: &str, bytes: Option<&[u8]>, err: Option<&str>) 
 /// the next compile queues them.
 fn css_fetch_failed_locked(rt: &mut ThemeRuntime) {
     if rt.compiled.as_ref().is_some_and(|c| c.imports_held_back) {
-        rt.fetched_since_compile = true;
+        rt.set_fetched(true);
     }
 }
 
@@ -1805,7 +1843,7 @@ fn handle_fetched_bytes_locked(rt: &mut ThemeRuntime, key: &str, bytes: Option<&
                 && write_atomic(&path, text.as_bytes()).is_ok()
             {
                 rt.failed_urls.remove(url);
-                rt.fetched_since_compile = true;
+                rt.set_fetched(true);
             } else {
                 rt.failed_urls
                     .insert(url.to_owned(), "CSS file invalid or too large".to_owned());
@@ -1820,7 +1858,7 @@ fn handle_fetched_bytes_locked(rt: &mut ThemeRuntime, key: &str, bytes: Option<&
                     && write_atomic(&path, &font_bytes).is_ok()
                 {
                     rt.failed_urls.remove(url);
-                    rt.fetched_since_compile = true;
+                    rt.set_fetched(true);
                 } else {
                     rt.failed_urls
                         .insert(url.to_owned(), "Font decode failed".to_owned());
@@ -1837,7 +1875,7 @@ fn handle_fetched_bytes_locked(rt: &mut ThemeRuntime, key: &str, bytes: Option<&
             {
                 rt.failed_urls.remove(url);
                 rt.backdrop_cache = None;
-                rt.fetched_since_compile = true;
+                rt.set_fetched(true);
             } else {
                 rt.failed_urls
                     .insert(url.to_owned(), "Background image too large".to_owned());
@@ -2917,8 +2955,7 @@ mod tests {
             assert!(backdrop_image(Theme::Darker).is_some());
             fonts
         };
-        // The first frames register the font, here or in another test's window that draws while the theme is on, and
-        // compile again for the generation that starts.
+        // The first frames register the font, here or in another test's window that draws while the theme is on.
         let registered: Vec<Vec<u8>> = (0..3).flat_map(|_| frame()).collect();
         assert!(registered.is_empty() || registered == [font.to_vec()]);
         assert!(lock_rt().registered_font_paths.contains(&font_path));

@@ -1,5 +1,6 @@
 //! Gives the free pages of the process heaps back to the system. Rust's allocator here is `System`, which is the
-//! process heap (`HeapAlloc`) on Windows and glibc malloc on Linux; the C and C++ libraries may keep their own heaps.
+//! process heap (`HeapAlloc`) on Windows and glibc malloc on Linux, below the small blocks (Windows) and large trees
+//! `dc_proto::scratch` serves; the C and C++ libraries may keep their own heaps.
 //! A heap keeps pages it once committed after the blocks on them are freed, so memory used for a moment (a decode, a
 //! parse, a screen that was left) stays counted against the process. The official client runs a thread named
 //! `malloc-trim` that asks every heap of the process to decommit its free pages every 5 seconds, unconditionally; this
@@ -41,6 +42,7 @@ pub(crate) fn start() {
                     std::thread::park_timeout(INTERVAL);
                     let started = std::time::Instant::now();
                     windows_impl::optimize_heaps();
+                    dc_proto::scratch::release_empty();
                     record(started.elapsed());
                 }
             });

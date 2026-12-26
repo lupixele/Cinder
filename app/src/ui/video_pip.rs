@@ -1137,6 +1137,7 @@ impl Root {
                             .child(
                                 div()
                                     .id("video-pip")
+                                    .touch_drag()
                                     .occlude()
                                     .size_full()
                                     .rounded(px(crate::ui::theme_radius(8.)))

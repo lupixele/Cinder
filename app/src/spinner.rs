@@ -63,13 +63,13 @@ fn discord_clip() -> Option<Clip> {
 
 #[cfg(test)]
 fn gravecord_clip() -> Option<Clip> {
-    let decoder = WebPDecoder::new(Cursor::new(SPINNER_WEBP)).ok()?;
+    let decoded = crate::pictures::webp_frames_uncleared(SPINNER_WEBP)?;
     let mut compressor = zstd::bulk::Compressor::new(1).ok();
     let mut frames = Vec::new();
     // Decode and pack in one pass. Collecting the full animated WebP first
     // leaves an entire loop of raw pixels resident during startup.
-    for decoded in decoder.into_frames() {
-        let frame = decoded.ok()?;
+    for frame in decoded {
+        let frame = frame.ok()?;
         let (num, den) = frame.delay().numer_denom_ms();
         let ms = if den == 0 {
             0.

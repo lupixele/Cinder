@@ -2053,7 +2053,7 @@ fn new_badge() -> AnyElement {
         .left(px(-6.))
         .p(px(3.))
         .rounded(px(crate::ui::theme_radius(9999.)))
-        .bg(color("--background-base-low"))
+        .bg(crate::ui::settings::client_theme::solid("--background-base-low"))
         .child(
             div()
                 .h(px(16.))

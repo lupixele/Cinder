@@ -151,6 +151,8 @@ struct Shared {
     status: Mutex<String>,
     detail: Mutex<String>,
     version: Mutex<Option<String>>,
+    /// The version installed before.
+    previous: Mutex<Option<String>>,
     failed: Mutex<Option<String>>,
     busy: AtomicBool,
     close_hint: AtomicBool,
@@ -165,6 +167,7 @@ impl Default for Shared {
             status: Mutex::new("Installing update\u{2026}".into()),
             detail: Mutex::new("Checking update package\u{2026}".into()),
             version: Mutex::new(None),
+            previous: Mutex::new(None),
             failed: Mutex::new(None),
             busy: AtomicBool::new(true),
             close_hint: AtomicBool::new(false),
@@ -191,6 +194,12 @@ impl Shared {
             && let Ok(mut slot) = self.version.lock()
         {
             *slot = Some(label);
+        }
+    }
+
+    fn set_previous(&self, version: Option<&str>) {
+        if let Ok(mut slot) = self.previous.lock() {
+            *slot = version.and_then(wording::version_label);
         }
     }
 }
@@ -344,7 +353,7 @@ impl SplashApp {
                 if let Ok(mut slot) = self.shared.lock.lock() {
                     *slot = None;
                 }
-                winsys::launch(&self.dir.join("cinder.exe"), &self.dir);
+                let _ = winsys::launch(&self.dir.join("cinder.exe"), &self.dir);
                 unsafe {
                     let _ = DestroyWindow(self.hwnd);
                 }
@@ -429,6 +438,7 @@ impl SplashApp {
                 .unwrap_or_default()
         };
         let version = self.shared.version.lock().ok().and_then(|v| v.clone());
+        let previous = self.shared.previous.lock().ok().and_then(|v| v.clone());
 
         unsafe {
             let slot_size = self.px(SPINNER_SLOT);
@@ -507,7 +517,7 @@ impl SplashApp {
                     self.fonts.caption,
                     draw::rgb((0x7d, 0x82, 0x8c)),
                     self.rect(20, 318, WIDTH - 20, 338),
-                    &format!("v{ver}"),
+                    &wording::version_line(previous.as_deref(), &ver),
                     DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS,
                 );
             }
@@ -578,6 +588,15 @@ impl SplashApp {
     }
 }
 
+fn env_is(name: &str, value: &str) -> bool {
+    std::env::var_os(name).is_some_and(|set| set == value)
+}
+
+/// The app was started minimized: no window is shown for its update.
+fn start_hidden() -> bool {
+    env_is("GRAVECORD_SETUP_SPLASH", "0")
+}
+
 fn clone_options(src: &Options) -> Options {
     Options {
         silent: src.silent,
@@ -613,28 +632,40 @@ fn run_install_steps(
         "Checking update package\u{2026}",
     );
     let payload::Loaded { archive, stub } = payload::load(exe)?;
-    let archive = archive.ok_or_else(|| anyhow::anyhow!("this setup has no payload"))?;
+    let archive = archive
+        .ok_or_else(|| anyhow::anyhow!("this setup has no payload"))?
+        .resolve(dir)?;
     shared.set_version(&archive.version);
 
     let old = install::read_manifest(dir);
+    shared.set_previous(old.as_ref().map(|old| old.version.as_str()));
     let desktop = winsys::desktop_dir().ok();
     let plan = install::Plan::silent(dir.to_path_buf(), old.as_ref(), desktop.as_deref(), options);
     let app_exe = plan.dir.join("cinder.exe");
 
-    shared.set_stage(
-        hwnd,
-        INDETERMINATE,
-        "Installing update\u{2026}",
-        "Closing Cinder\u{2026}",
-    );
-    anyhow::ensure!(
-        winsys::ask_to_close(&app_exe, Duration::from_secs(10)),
-        "Cinder is still running. Close it and click Retry update."
-    );
+    let close = |permille: u32| {
+        shared.set_stage(
+            hwnd,
+            permille,
+            "Installing update\u{2026}",
+            "Closing Cinder\u{2026}",
+        );
+        anyhow::ensure!(
+            winsys::ask_to_close(&app_exe, Duration::from_secs(10)),
+            "Cinder is still running. Close it and click Retry update."
+        );
+        Ok(())
+    };
+    // Updating from the app's own button leaves its window in use until the files are ready to be swapped in. At a
+    // launch there is only its splash, which goes at once.
+    let app_in_use = env_is("GRAVECORD_SETUP_APP_IN_USE", "1");
+    if !app_in_use {
+        close(INDETERMINATE)?;
+    }
 
     let mut last_pct = u32::MAX;
     let mut last_label = String::new();
-    install::install(&archive, &stub, &plan, &mut |permille, label| {
+    let mut progress = |permille: u32, label: &str| {
         let pct = permille / 10;
         if pct != last_pct || label != last_label {
             last_pct = pct;
@@ -646,7 +677,12 @@ fn run_install_steps(
                 wording::step_words(label),
             );
         }
-    })?;
+    };
+    let prepared = install::prepare(&archive, &stub, &plan, &mut progress)?;
+    if app_in_use {
+        close(890)?;
+    }
+    prepared.finish(&mut progress)?;
 
     shared.set_stage(
         hwnd,
@@ -659,8 +695,14 @@ fn run_install_steps(
         *slot = None;
     }
     if options.launch {
-        winsys::launch(&app_exe, &plan.dir);
-        winsys::wait_for_app_start(&app_exe, Duration::from_secs(3));
+        // A hidden update (the app started minimized) has no window to hand over from.
+        let drawn = (!start_hidden())
+            .then(|| winsys::AppDrawn::listen(&plan.dir))
+            .flatten();
+        let app = winsys::launch(&app_exe, &plan.dir);
+        if let (Some(drawn), Some(app)) = (drawn, app) {
+            drawn.wait(&app, Duration::from_secs(15));
+        }
     }
     Ok(())
 }
@@ -829,8 +871,7 @@ pub fn run_update(options: Options, exe: &Path, default_dir: PathBuf) -> anyhow:
         Some(chosen) => paths::resolve_from_disk(chosen).map_err(anyhow::Error::msg)?,
         None => default_dir,
     };
-    let start_hidden = std::env::var_os("GRAVECORD_SETUP_SPLASH").is_some_and(|v| v == "0");
-    let start_inactive = std::env::var_os("GRAVECORD_SETUP_INACTIVE").is_some_and(|v| v == "1");
+    let start_inactive = env_is("GRAVECORD_SETUP_INACTIVE", "1");
 
     winsys::com_init();
     let shared = Arc::new(Shared::default());
@@ -934,7 +975,7 @@ pub fn run_update(options: Options, exe: &Path, default_dir: PathBuf) -> anyhow:
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
 
-        if !start_hidden {
+        if !start_hidden() {
             let cmd = if start_inactive {
                 SW_SHOWNOACTIVATE
             } else {

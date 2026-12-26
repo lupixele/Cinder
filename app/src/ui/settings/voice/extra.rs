@@ -479,6 +479,7 @@ impl Root {
             BYPASS_INPUT => {
                 extra.bypass_input = on;
                 storage::set(BYPASS_INPUT_STORED, json!(on));
+                self.voice.push_bypass();
             }
             OPENH264 => {
                 extra.openh264 = on;
@@ -740,6 +741,7 @@ impl Root {
                 .flex()
                 .flex_1()
                 .min_h(px(0.))
+                .min_w(px(0.))
                 .children(side_rail)
                 .when(!hide_sidebar, |r| r.child(sidebar))
                 .when(page_divider, |r| r.child(page_border()))
@@ -751,6 +753,7 @@ impl Root {
                 .flex()
                 .flex_1()
                 .min_h(px(0.))
+                .min_w(px(0.))
                 .children(side_rail)
                 .child(
                     div()

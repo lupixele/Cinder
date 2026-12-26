@@ -46,6 +46,11 @@ pub(super) fn read_in(state: &crate::plugins::State) -> Option<Settings> {
     })
 }
 
+/// Whether the title bar has the lock button.
+pub(in crate::ui) fn enabled() -> bool {
+    settings().is_some()
+}
+
 /// The settings while the plugin is on.
 fn settings() -> Option<Settings> {
     if crate::plugins::bypassed() {
@@ -1115,6 +1120,54 @@ mod root_tests {
                     cx,
                 );
                 assert_eq!(root.stores.read_states.acked(OPEN, 0), 0);
+            });
+        });
+    }
+
+    /// The stores of the kept screen are filled before the window exists: a locked start still reads and opens
+    /// nothing of it, and the PIN shows it, not yet live.
+    #[test]
+    fn a_locked_start_keeps_the_kept_screen_behind_the_lock() {
+        with_root(|root, cx| {
+            turn_on_with_a_pin();
+            lock_at_start();
+            assert!(locked());
+            let ready = json!({
+                "user": {"id": "1", "username": "me"},
+                "users": [{"id": "4", "username": "a"}],
+                "private_channels": [
+                    {"id": "41", "type": 1, "last_message_id": "1400000000000000000",
+                     "recipients": [{"id": "4", "username": "a"}]}
+                ]
+            });
+            let page = json!([{
+                "id": "1400000000000000000", "channel_id": "41",
+                "author": {"id": "4", "username": "a"}, "content": "hello",
+                "timestamp": "2026-11-01T12:00:00Z", "type": 0
+            }]);
+            root.update(cx, |root, cx| {
+                root.stores = crate::ui::start_cache::new_stores();
+                let kept = crate::ui::start_cache::kept_by(1, &ready, Some((OPEN, page)));
+                root.apply_cache(kept, cx);
+            });
+            for keys in ["ctrl-k", "ctrl-,", "escape"] {
+                cx.simulate_keystrokes(keys);
+            }
+            cx.simulate_input("hello");
+            cx.run_until_parked();
+            assert!(locked());
+            root.read_with(cx, |root, _| {
+                assert!(root.quick_switcher.is_none() && root.settings.is_none());
+                assert_eq!(root.stores.read_states.acked(OPEN, 0), 0);
+            });
+            let typed = cx.update(|_, cx| root.read(cx).composer.read(cx).text().to_owned());
+            assert_eq!(typed, "");
+
+            type_digits(PIN, cx);
+            assert!(!locked());
+            root.read_with(cx, |root, _| {
+                assert!(root.stores.private_channels.iter().any(|dm| dm.id == OPEN));
+                assert!(!root.live_ready());
             });
         });
     }

@@ -519,12 +519,14 @@ impl Root {
     }
 
     /// A route change only cancels the jump or the call. Text the user
-    /// already submitted and a separate SidebarChat request still belong to
-    /// their original recipient.
+    /// already submitted, a separate SidebarChat request and the overlay's
+    /// own chat still belong to their original recipient.
     pub(super) fn cancel_pending_dm_navigation(&mut self) {
         self.pending_dms.retain_mut(|dm| {
-            dm.main = None;
-            dm.sidebar_popout.is_some() || !dm.messages.is_empty()
+            if !matches!(dm.main, Some(DmRoute::OverlayChat { .. })) {
+                dm.main = None;
+            }
+            dm.main.is_some() || dm.sidebar_popout.is_some() || !dm.messages.is_empty()
         });
     }
 
@@ -653,7 +655,12 @@ impl Root {
         if let Some(channel) = self.dm_channel_for_user(user) {
             self.enter_person_dm(channel, route, cx);
         } else if let Some(pending) = self.request_person_dm(user) {
-            pending.main = Some(route);
+            // Another click on the same person takes over: the notification of the first one ends here.
+            if let Some(DmRoute::OverlayChat { notice: before }) = pending.main.replace(route)
+                && !matches!(route, DmRoute::OverlayChat { notice } if notice == before)
+            {
+                self.overlay_dm_click_done(before, cx);
+            }
         } else if let DmRoute::OverlayChat { notice } = route {
             self.overlay_dm_click_done(notice, cx);
         }
@@ -695,7 +702,7 @@ impl Root {
             self.stores.relationships.remove(&user);
         }
         self.stores.clear_relationship_request_flags(user);
-        self.rebuild_rows();
+        self.rebuild_rows_in_place();
         cx.notify();
     }
 
@@ -804,13 +811,15 @@ impl Root {
                 })
                 .size(px(36.))
                 .rounded(px(super::theme_radii().round_or(18.)))
-                .bg(if menu_open {
-                    color("--background-base-lowest")
+                .bg(super::settings::client_theme::solid(if menu_open {
+                    "--background-base-lowest"
                 } else {
-                    color("--background-base-lower")
-                })
+                    "--background-base-lower"
+                }))
                 .group_hover(group.clone(), |style| {
-                    style.bg(color("--background-base-lowest"))
+                    style.bg(super::settings::client_theme::solid(
+                        "--background-base-lowest",
+                    ))
                 })
                 // `.actionButton_5GqXgh:hover` the hovered text colour (accept green, deny red), `:active` the active
                 // background and text colour (827776); the icon follows the button's colour.

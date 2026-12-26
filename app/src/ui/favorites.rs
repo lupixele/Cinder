@@ -6,7 +6,7 @@
 //! favorites-rail-menu, favorites-channel-menu, dm-pinned (the star in the rail).
 
 use super::tooltip::{Body, Tip};
-use super::{Root, avatar_source, channel_icon, color, context_menu, icon, motion, status_dot};
+use super::{Root, channel_icon, color, context_menu, icon, motion};
 use crate::parity::Parity;
 use dc_state::{Channel, ChannelKind, Id, PrivateChannel};
 use gpui::{
@@ -173,13 +173,9 @@ impl Root {
     }
 
     pub(super) fn favorite_channel(&self, id: Id) -> Option<(Id, &Channel)> {
-        self.stores.guilds.iter().find_map(|guild| {
-            guild
-                .channels
-                .iter()
-                .find(|channel| channel.id == id)
-                .map(|channel| (guild.id, channel))
-        })
+        self.stores
+            .guild_channel(id)
+            .map(|(guild, channel)| (guild.id, channel))
     }
 
     /// The star's click: the favourite last open, else the first one (`/channels/@favorites/<channel>`).
@@ -1572,21 +1568,16 @@ impl Root {
             {
                 let user = self.stores.dm_recipient(dm).cloned();
                 let Some(user) = user else { continue };
-                let avatar = self.images.get(&avatar_source(&user).0).cloned();
-                if avatar.is_none() {
-                    let (k, u) = avatar_source(&user);
-                    self.want_image(k, u, cx);
-                }
                 let status = self.stores.status(user.id).to_owned();
                 (
-                    div()
-                        .relative()
-                        .size(px(32.))
-                        .children(avatar.map(|image| {
-                            img(image).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.))).into_any_element()
-                        }))
-                        .child(status_dot(&status, "--background-base-lowest"))
-                        .into_any_element(),
+                    self.status_avatar(
+                        &user,
+                        &status,
+                        super::member_avatars::Size::Member,
+                        "favorite-suggestion",
+                        cx,
+                    )
+                    .into_any_element(),
                     self.private_channel_name(dm),
                     user.username.clone(),
                 )
@@ -1888,7 +1879,6 @@ impl Root {
         } else {
             FontWeight(500.)
         };
-        let avatar = self.images.get(&avatar_source(&recipient).0).cloned();
         let status = self.display_status(recipient.id, None);
         let typing = self
             .stores
@@ -1964,28 +1954,31 @@ impl Root {
                                 .flex_none()
                                 .size(px(20.))
                                 .when(muted_rest, |icon_box| icon_box.opacity(0.5))
-                                .children(self.live_avatar(&recipient, 20., hovered, cx).or_else(
-                                    || {
-                                        if avatar.is_none() {
-                                            let (k, u) = avatar_source(&recipient);
-                                            self.want_image(k, u, cx);
-                                        }
-                                        avatar.map(|image| {
-                                            img(image)
-                                                .size(px(20.))
-                                                .rounded(px(crate::ui::theme_radius(9999.)))
-                                                .into_any_element()
-                                        })
+                                .child(self.decorated_avatar_custom(
+                                    &recipient,
+                                    super::member_avatars::AvatarOptions {
+                                        guild: None,
+                                        status: &status,
+                                        size: super::member_avatars::Size::Small20,
+                                        probe: false,
+                                        hovered,
+                                        only_animate_decoration_on_hover: true,
+                                        typing,
+                                        avatar_override: None,
+                                        decoration_override: Some(None),
+                                        speaking_ring: None,
+                                        tile_scope: "favorite-dm",
                                     },
+                                    cx,
                                 ))
-                                .child(super::typing_avatar::status_corner(
-                                    &status,
-                                    typing,
-                                    "--background-base-lowest",
-                                    20.,
-                                    motion::key(&("fav-dm-avatar", id)),
-                                    super::typing_avatar::css_dots(&self.stores.experiments),
-                                )),
+                                .when(typing, |this| {
+                                    this.child(super::typing_avatar::typing_pill_overlay(
+                                        &status,
+                                        20.,
+                                        motion::key(&("fav-dm-avatar", id)),
+                                        super::typing_avatar::css_dots(&self.stores.experiments),
+                                    ))
+                                }),
                         )
                         .child(
                             div()

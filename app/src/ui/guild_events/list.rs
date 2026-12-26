@@ -272,14 +272,15 @@ impl Root {
             .cloned()
     }
 
-    /// A round avatar of `size`, or an empty disc while the picture loads.
+    /// An avatar of `size`, round unless the theme gives avatars a corner, or an empty disc while the picture loads.
     pub(in crate::ui) fn event_avatar(&self, user: Option<&User>, size: f32) -> AnyElement {
         let image = user.and_then(|user| self.images.get(&avatar_source(user).0).cloned());
+        let corner = px(crate::ui::theme_radii().avatar_or(9999.));
         match image {
-            Some(image) => img(image).size(px(size)).rounded(px(crate::ui::theme_radius(9999.))).into_any_element(),
+            Some(image) => img(image).size(px(size)).rounded(corner).into_any_element(),
             None => div()
                 .size(px(size))
-                .rounded(px(crate::ui::theme_radius(9999.)))
+                .rounded(corner)
                 .bg(color("--background-brand"))
                 .into_any_element(),
         }
@@ -1064,7 +1065,7 @@ impl Root {
                     .h(px(20.))
                     .px(px(8.))
                     .rounded(px(crate::ui::theme_radius(12.)))
-                    .bg(color("--background-base-lowest"))
+                    .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
                     .flex()
                     .items_center()
                     .gap(px(4.))
@@ -1232,7 +1233,7 @@ impl Root {
                                     .flex_none()
                                     .size(px(20.))
                                     .rounded(px(crate::ui::theme_radius(9999.)))
-                                    .bg(color("--background-base-lowest"))
+                                    .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
                                     .flex()
                                     .items_center()
                                     .justify_center()

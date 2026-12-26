@@ -19,10 +19,12 @@ pub mod draft;
 pub mod emoji_packs;
 pub mod entitlements;
 pub mod experiments;
+mod fields;
 pub mod folders;
 pub mod forum_counts;
 pub mod frecency;
 pub mod game_relationships;
+pub mod game_time;
 mod gateway_extra;
 pub mod gift_codes;
 pub mod grouping;
@@ -31,8 +33,10 @@ pub mod guild_integrations;
 pub mod guild_join_requests;
 pub mod guild_member_counts;
 pub mod guild_settings;
+pub mod guild_space;
 pub mod guild_subscriptions;
 pub mod interactions;
+pub mod last_online;
 pub mod local_activity;
 pub mod location_metadata;
 pub mod member_list;
@@ -42,6 +46,7 @@ pub mod users;
 pub mod message_kinds;
 pub mod message_requests;
 pub mod message_window;
+pub mod names;
 pub mod notes;
 pub mod notification_center;
 pub mod notifications;
@@ -55,6 +60,9 @@ pub mod private_channels;
 pub mod profile_effects;
 pub mod quests;
 pub mod read_state;
+#[cfg(test)]
+mod reader_judge;
+pub mod ready;
 pub mod regional_features;
 pub mod running_games;
 pub mod scheduled_events;
@@ -68,13 +76,16 @@ pub mod thread_member_list;
 pub mod thread_members;
 pub mod thread_messages;
 pub mod thread_previews;
+pub mod typing_style;
 pub mod unread;
 pub mod unread_notice;
 
 use chrono::{DateTime, Local, Utc};
 use dc_proto::settings;
+use fields::fields;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::{Duration, Instant};
 
 pub type Id = u64;
@@ -168,8 +179,62 @@ fn id(value: &Value) -> Option<Id> {
     value.as_str()?.parse().ok()
 }
 
+/// Collects without the spare room a growing list ends up with, for lists that are kept and seldom grow.
+pub(crate) fn exact<T>(items: impl Iterator<Item = T>) -> Vec<T> {
+    let mut list: Vec<T> = items.collect();
+    list.shrink_to_fit();
+    list
+}
+
 fn text(value: &Value) -> Option<String> {
     value.as_str().map(str::to_owned)
+}
+
+/// Each `set` puts a value in its place and tells whether that changed it. What is there already stays as it is, so
+/// an object that is sent again unchanged allocates nothing.
+fn set<T: PartialEq>(slot: &mut T, value: T) -> bool {
+    let changed = *slot != value;
+    if changed {
+        *slot = value;
+    }
+    changed
+}
+
+fn set_str(slot: &mut String, value: &str) -> bool {
+    let changed = slot != value;
+    if changed {
+        value.clone_into(slot);
+    }
+    changed
+}
+
+/// `set_str` of a value that is text; any other leaves the slot alone.
+fn set_string(slot: &mut String, value: &Value) -> bool {
+    value.as_str().is_some_and(|value| set_str(slot, value))
+}
+
+fn set_text(slot: &mut Option<String>, value: &Value) -> bool {
+    let changed = slot.as_deref() != value.as_str();
+    if changed {
+        *slot = text(value);
+    }
+    changed
+}
+
+fn set_shared<T: PartialEq>(slot: &mut Option<std::sync::Arc<T>>, value: Option<T>) -> bool {
+    let changed = slot.as_deref() != value.as_ref();
+    if changed {
+        *slot = value.map(std::sync::Arc::new);
+    }
+    changed
+}
+
+fn set_boxed<T: PartialEq>(slot: &mut Option<Box<T>>, value: Option<T>) -> bool {
+    let changed = slot.as_deref() != value.as_ref();
+    if changed {
+        *slot = value.map(Box::new);
+    }
+    changed
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -241,122 +306,206 @@ impl User {
     }
 
     pub fn from_value(value: &Value) -> Option<Self> {
+        fields!(value =>
+            user_id: b"id",
+            username: b"username",
+            global_name: b"global_name",
+            avatar: b"avatar",
+            discriminator: b"discriminator",
+            primary_guild: b"primary_guild",
+            clan: b"clan",
+            bot: b"bot",
+            system: b"system",
+            collectibles: b"collectibles",
+            decoration: b"avatar_decoration_data",
+            flags: b"flags",
+            public_flags: b"public_flags",
+            styles: b"display_name_styles",
+        );
         Some(Self {
-            id: id(&value["id"])?,
-            username: text(&value["username"])?,
-            global_name: text(&value["global_name"]),
-            avatar: text(&value["avatar"]),
-            discriminator: text(&value["discriminator"]).unwrap_or_else(|| "0".to_owned()),
-            tag: ServerTag::from_value(&value["primary_guild"])
-                .or_else(|| ServerTag::from_value(&value["clan"]))
+            id: id(user_id)?,
+            username: text(username)?,
+            global_name: text(global_name),
+            avatar: text(avatar),
+            discriminator: text(discriminator).unwrap_or_else(|| "0".to_owned()),
+            tag: ServerTag::from_value(primary_guild)
+                .or_else(|| ServerTag::from_value(clan))
                 .map(std::sync::Arc::new),
-            bot: value["bot"].as_bool().unwrap_or(false),
-            system: value["system"].as_bool().unwrap_or(false),
-            nameplate: collectibles::Nameplate::from_value(&value["collectibles"]["nameplate"])
+            bot: bot.as_bool().unwrap_or(false),
+            system: system.as_bool().unwrap_or(false),
+            nameplate: collectibles::Nameplate::from_value(&collectibles["nameplate"])
                 .map(std::sync::Arc::new),
-            avatar_decoration: collectibles::AvatarDecoration::from_value(
-                &value["avatar_decoration_data"],
-            )
-            .map(Box::new),
-            flags: value["flags"].as_u64().unwrap_or(0),
-            public_flags: value["public_flags"].as_u64().unwrap_or(0),
-            display_name_styles: display_name_styles::DisplayNameStyles::from_value(
-                &value["display_name_styles"],
-            )
-            .map(Box::new),
+            avatar_decoration: collectibles::AvatarDecoration::from_value(decoration).map(Box::new),
+            flags: flags.as_u64().unwrap_or(0),
+            public_flags: public_flags.as_u64().unwrap_or(0),
+            display_name_styles: display_name_styles::DisplayNameStyles::from_value(styles)
+                .map(Box::new),
         })
     }
 
     /// Updates only fields whose keys are present on `value` (`287809` `mergeUser` / `es`), so partial `{ "id": ... }`
-    /// payloads never clobber existing username, display name, avatar or collectibles.
-    pub fn merge_value(&mut self, value: &Value) {
-        if let Some(username) = text(&value["username"]).filter(|name| !name.is_empty()) {
-            self.username = username;
+    /// payloads never clobber existing username, display name, avatar or collectibles. Tells whether a field changed;
+    /// one that is sent again as it is allocates nothing.
+    pub fn merge_value(&mut self, value: &Value) -> bool {
+        fields!(value =>
+            username: b"username",
+            global_name: b"global_name",
+            avatar: b"avatar",
+            discriminator: b"discriminator",
+            bot: b"bot",
+            flags: b"flags",
+            public_flags: b"public_flags",
+        );
+        let mut changed = false;
+        if username.as_str().is_some_and(|name| !name.is_empty()) {
+            changed |= set_string(&mut self.username, username);
         }
-        if let Some(field) = value.get("global_name") {
-            self.global_name = text(field);
+        if fields::sent(global_name) {
+            changed |= set_text(&mut self.global_name, global_name);
         }
-        if let Some(field) = value.get("avatar") {
-            self.avatar = text(field);
+        if fields::sent(avatar) {
+            changed |= set_text(&mut self.avatar, avatar);
         }
-        if let Some(discriminator) = text(&value["discriminator"]).filter(|disc| !disc.is_empty()) {
-            self.discriminator = discriminator;
+        if discriminator.as_str().is_some_and(|disc| !disc.is_empty()) {
+            changed |= set_string(&mut self.discriminator, discriminator);
         }
-        if value.get("primary_guild").is_some() || value.get("clan").is_some() {
-            self.tag = ServerTag::from_value(&value["primary_guild"])
-                .or_else(|| ServerTag::from_value(&value["clan"]))
-                .map(std::sync::Arc::new);
+        if let Some(bot) = bot.as_bool() {
+            changed |= set(&mut self.bot, bot);
         }
-        if let Some(bot) = value["bot"].as_bool() {
-            self.bot = bot;
+        if let Some(flags) = flags.as_u64() {
+            changed |= set(&mut self.flags, flags);
         }
-        if let Some(collectibles) = value.get("collectibles") {
-            self.nameplate = collectibles::Nameplate::from_value(&collectibles["nameplate"])
-                .map(std::sync::Arc::new);
+        if let Some(public_flags) = public_flags.as_u64() {
+            changed |= set(&mut self.public_flags, public_flags);
         }
-        if let Some(decoration) = value.get("avatar_decoration_data") {
-            self.avatar_decoration =
-                collectibles::AvatarDecoration::from_value(decoration).map(Box::new);
-        }
-        if let Some(flags) = value["flags"].as_u64() {
-            self.flags = flags;
-        }
-        if let Some(public_flags) = value["public_flags"].as_u64() {
-            self.public_flags = public_flags;
-        }
-        if let Some(styles) = value.get("display_name_styles") {
-            self.display_name_styles =
-                display_name_styles::DisplayNameStyles::from_value(styles).map(Box::new);
-        }
+        changed | self.merge_cosmetics(value)
     }
 
-    /// Fills in fields missing on `self` from an embedded secondary payload without clearing existing values.
-    fn enrich_from_value(&mut self, value: &Value) {
-        if self.username.is_empty()
-            && let Some(username) = text(&value["username"]).filter(|name| !name.is_empty())
-        {
-            self.username = username;
+    /// `from_value` into the user it was read of before, telling whether that changed it. A tag, nameplate, decoration
+    /// or name style that the object does not mention stays. An object without a name is no user and changes nothing.
+    fn update(&mut self, value: &Value) -> bool {
+        fields!(value =>
+            username: b"username",
+            global_name: b"global_name",
+            avatar: b"avatar",
+            discriminator: b"discriminator",
+            bot: b"bot",
+            system: b"system",
+            flags: b"flags",
+            public_flags: b"public_flags",
+        );
+        if !username.is_string() {
+            return false;
+        }
+        set_string(&mut self.username, username)
+            | set_text(&mut self.global_name, global_name)
+            | set_text(&mut self.avatar, avatar)
+            | set_str(
+                &mut self.discriminator,
+                discriminator.as_str().unwrap_or("0"),
+            )
+            | set(&mut self.bot, bot.as_bool().unwrap_or(false))
+            | set(&mut self.system, system.as_bool().unwrap_or(false))
+            | set(&mut self.flags, flags.as_u64().unwrap_or(0))
+            | set(&mut self.public_flags, public_flags.as_u64().unwrap_or(0))
+            | self.merge_cosmetics(value)
+    }
+
+    /// The tag, nameplate, decoration and name style that the object mentions.
+    fn merge_cosmetics(&mut self, value: &Value) -> bool {
+        fields!(value =>
+            primary_guild: b"primary_guild",
+            clan: b"clan",
+            collectibles: b"collectibles",
+            decoration: b"avatar_decoration_data",
+            styles: b"display_name_styles",
+        );
+        let mut changed = false;
+        if fields::sent(primary_guild) || fields::sent(clan) {
+            changed |= set_shared(
+                &mut self.tag,
+                ServerTag::from_value(primary_guild).or_else(|| ServerTag::from_value(clan)),
+            );
+        }
+        if fields::sent(collectibles) {
+            changed |= set_shared(
+                &mut self.nameplate,
+                collectibles::Nameplate::from_value(&collectibles["nameplate"]),
+            );
+        }
+        if fields::sent(decoration) {
+            changed |= set_boxed(
+                &mut self.avatar_decoration,
+                collectibles::AvatarDecoration::from_value(decoration),
+            );
+        }
+        if fields::sent(styles) {
+            changed |= set_boxed(
+                &mut self.display_name_styles,
+                display_name_styles::DisplayNameStyles::from_value(styles),
+            );
+        }
+        changed
+    }
+
+    /// Fills in fields missing on `self` from an embedded secondary payload without clearing existing values. Tells
+    /// whether that filled any.
+    fn enrich_from_value(&mut self, value: &Value) -> bool {
+        fields!(value =>
+            username: b"username",
+            global_name: b"global_name",
+            avatar: b"avatar",
+            discriminator: b"discriminator",
+            primary_guild: b"primary_guild",
+            clan: b"clan",
+            bot: b"bot",
+            collectibles: b"collectibles",
+            flags: b"flags",
+            public_flags: b"public_flags",
+            styles: b"display_name_styles",
+        );
+        let mut changed = false;
+        if self.username.is_empty() && username.is_string() {
+            changed |= set_string(&mut self.username, username);
         }
         if self.global_name.is_none() {
-            self.global_name = text(&value["global_name"]);
+            changed |= set_text(&mut self.global_name, global_name);
         }
         if self.avatar.is_none() {
-            self.avatar = text(&value["avatar"]);
+            changed |= set_text(&mut self.avatar, avatar);
         }
-        if self.discriminator == "0"
-            && let Some(discriminator) =
-                text(&value["discriminator"]).filter(|disc| !disc.is_empty() && disc != "0")
+        if self.discriminator == "0" && discriminator.as_str().is_some_and(|disc| !disc.is_empty())
         {
-            self.discriminator = discriminator;
+            changed |= set_string(&mut self.discriminator, discriminator);
         }
         if self.tag.is_none() {
-            self.tag = ServerTag::from_value(&value["primary_guild"])
-                .or_else(|| ServerTag::from_value(&value["clan"]))
-                .map(std::sync::Arc::new);
+            changed |= set_shared(
+                &mut self.tag,
+                ServerTag::from_value(primary_guild).or_else(|| ServerTag::from_value(clan)),
+            );
         }
-        if !self.bot && value["bot"].as_bool() == Some(true) {
-            self.bot = true;
+        if !self.bot {
+            changed |= set(&mut self.bot, bot.as_bool().unwrap_or(false));
         }
         if self.nameplate.is_none() {
-            self.nameplate =
-                collectibles::Nameplate::from_value(&value["collectibles"]["nameplate"])
-                    .map(std::sync::Arc::new);
+            changed |= set_shared(
+                &mut self.nameplate,
+                collectibles::Nameplate::from_value(&collectibles["nameplate"]),
+            );
         }
-        if self.flags == 0
-            && let Some(flags) = value["flags"].as_u64()
-        {
-            self.flags = flags;
+        if self.flags == 0 {
+            changed |= set(&mut self.flags, flags.as_u64().unwrap_or(0));
         }
-        if self.public_flags == 0
-            && let Some(public_flags) = value["public_flags"].as_u64()
-        {
-            self.public_flags = public_flags;
+        if self.public_flags == 0 {
+            changed |= set(&mut self.public_flags, public_flags.as_u64().unwrap_or(0));
         }
         if self.display_name_styles.is_none() {
-            self.display_name_styles =
-                display_name_styles::DisplayNameStyles::from_value(&value["display_name_styles"])
-                    .map(Box::new);
+            changed |= set_boxed(
+                &mut self.display_name_styles,
+                display_name_styles::DisplayNameStyles::from_value(styles),
+            );
         }
+        changed
     }
 
     /// 619019 `hasFlag`: `(flags | publicFlags) & flag === flag`.
@@ -450,6 +599,10 @@ pub enum ChannelKind {
 /// `ChannelTypes.GUILD_APP` (module 478437 / 98492).
 pub const GUILD_APP_CHANNEL_TYPE: u64 = 21;
 
+/// `ChannelTypes.GUILD_SPACE`: what a server's Server Hub page hangs on. The channel lists leave it out (as the
+/// official guild channel store does) and it takes no messages, so it is never one of a guild's `channels`.
+const GUILD_SPACE_CHANNEL_TYPE: u64 = 20;
+
 impl ChannelKind {
     fn from_u64(value: u64) -> Self {
         match value {
@@ -495,7 +648,6 @@ pub struct Channel {
     pub user_limit: u64,
     pub bitrate: u64,
     pub video_quality_mode: u64,
-    pub rtc_region: Option<String>,
     pub topic: Option<String>,
     /// Slowmode in seconds (`rate_limit_per_user`).
     pub rate_limit_per_user: u64,
@@ -504,6 +656,16 @@ pub struct Channel {
     pub nsfw: bool,
     /// Minutes a new thread stays listed without activity (`default_auto_archive_duration`).
     pub default_auto_archive_duration: Option<u64>,
+    /// `application_id`: configured application on a `GUILD_APP` channel (type 21, module 98492).
+    pub application_id: Option<Id>,
+    /// What few channels have; read and written as fields of the channel (`Deref`).
+    pub extras: Extras,
+}
+
+/// The fields of a [`Channel`] that most channels leave at their defaults.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChannelExtras {
+    pub rtc_region: Option<String>,
     /// Forum and media channels: the tags a post can carry (`available_tags`).
     pub available_tags: Vec<ForumTag>,
     /// `default_sort_order`: 0 latest activity, 1 creation date.
@@ -514,10 +676,43 @@ pub struct Channel {
     pub default_reaction_emoji: Option<DefaultReactionEmoji>,
     /// `linked_lobby.application_id`: application linked to this channel (module 181094 `Ud5ryv`).
     pub linked_lobby_application_id: Option<Id>,
-    /// `application_id`: configured application on a `GUILD_APP` channel (type 21, module 98492).
-    pub application_id: Option<Id>,
     /// `member_list_id` (module 95701 `memberListId`): the member list the channel reads, when the server names it.
     pub member_list_id: Option<String>,
+}
+
+/// A channel's [`ChannelExtras`], which take an allocation only when one of them is set: an account in many servers
+/// holds thousands of channels, nearly all without any.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Extras(Option<Box<ChannelExtras>>);
+
+static NO_EXTRAS: ChannelExtras = ChannelExtras {
+    rtc_region: None,
+    available_tags: Vec::new(),
+    default_sort_order: None,
+    default_forum_layout: 0,
+    default_reaction_emoji: None,
+    linked_lobby_application_id: None,
+    member_list_id: None,
+};
+
+impl From<ChannelExtras> for Extras {
+    fn from(extras: ChannelExtras) -> Self {
+        Self((extras != NO_EXTRAS).then(|| Box::new(extras)))
+    }
+}
+
+impl std::ops::Deref for Channel {
+    type Target = ChannelExtras;
+
+    fn deref(&self) -> &ChannelExtras {
+        self.extras.0.as_deref().unwrap_or(&NO_EXTRAS)
+    }
+}
+
+impl std::ops::DerefMut for Channel {
+    fn deref_mut(&mut self) -> &mut ChannelExtras {
+        self.extras.0.get_or_insert_default()
+    }
 }
 
 /// `ChannelFlags.IS_GUILD_RESOURCE_CHANNEL` (module 746080, `1 << 7`).
@@ -670,32 +865,88 @@ impl Channel {
     }
 
     fn from_value(value: &Value) -> Option<Self> {
+        Self::of_any_type(value).filter(|channel| !channel.is_guild_space())
+    }
+
+    /// The Server Hub's channel, when `value` is one.
+    fn guild_space(value: &Value) -> Option<Box<Self>> {
+        Self::of_any_type(value)
+            .filter(Self::is_guild_space)
+            .map(Box::new)
+    }
+
+    /// The channels of a server, and its Server Hub's channel apart from them.
+    fn list(channels: &[Value]) -> (Vec<Self>, Option<Box<Self>>) {
+        let mut hub = None;
+        let list = exact(channels.iter().filter_map(|value| {
+            let channel = Self::of_any_type(value)?;
+            if channel.is_guild_space() {
+                hub.get_or_insert_with(|| Box::new(channel));
+                return None;
+            }
+            Some(channel)
+        }));
+        (list, hub)
+    }
+
+    fn is_guild_space(&self) -> bool {
+        self.kind == ChannelKind::Other(GUILD_SPACE_CHANNEL_TYPE)
+    }
+
+    fn of_any_type(value: &Value) -> Option<Self> {
+        fields!(value =>
+            channel_id: b"id",
+            kind: b"type",
+            name: b"name",
+            position: b"position",
+            parent: b"parent_id",
+            last_message: b"last_message_id",
+            overwrites: b"permission_overwrites",
+            user_limit: b"user_limit",
+            bitrate: b"bitrate",
+            video_quality_mode: b"video_quality_mode",
+            topic: b"topic",
+            rate_limit: b"rate_limit_per_user",
+            flags: b"flags",
+            archive_duration: b"default_auto_archive_duration",
+            nsfw: b"nsfw",
+            application: b"application_id",
+            rtc_region: b"rtc_region",
+            tags: b"available_tags",
+            sort_order: b"default_sort_order",
+            forum_layout: b"default_forum_layout",
+            reaction_emoji: b"default_reaction_emoji",
+            linked_lobby: b"linked_lobby",
+            member_list: b"member_list_id",
+        );
+        let kind = kind.as_u64()?;
         Some(Self {
-            id: id(&value["id"])?,
-            name: text(&value["name"]).unwrap_or_default(),
-            kind: ChannelKind::from_u64(value["type"].as_u64()?),
-            position: value["position"].as_i64().unwrap_or(0),
-            parent_id: id(&value["parent_id"]),
-            last_message_id: id(&value["last_message_id"]),
-            overwrites: permissions::Overwrite::list(&value["permission_overwrites"]),
-            user_limit: value["user_limit"].as_u64().unwrap_or(0),
-            bitrate: value["bitrate"].as_u64().unwrap_or(64_000),
-            video_quality_mode: value["video_quality_mode"].as_u64().unwrap_or(1),
-            rtc_region: text(&value["rtc_region"]),
-            topic: text(&value["topic"]),
-            rate_limit_per_user: value["rate_limit_per_user"].as_u64().unwrap_or(0),
-            flags: value["flags"].as_u64().unwrap_or(0),
-            default_auto_archive_duration: value["default_auto_archive_duration"].as_u64(),
-            nsfw: value["nsfw"].as_bool().unwrap_or(false),
-            available_tags: ForumTag::list(&value["available_tags"]),
-            default_sort_order: value["default_sort_order"].as_u64(),
-            default_forum_layout: value["default_forum_layout"].as_u64().unwrap_or(0),
-            default_reaction_emoji: DefaultReactionEmoji::from_value(
-                &value["default_reaction_emoji"],
-            ),
-            linked_lobby_application_id: id(&value["linked_lobby"]["application_id"]),
-            application_id: id(&value["application_id"]),
-            member_list_id: text(&value["member_list_id"]),
+            id: id(channel_id)?,
+            name: text(name).unwrap_or_default(),
+            kind: ChannelKind::from_u64(kind),
+            position: position.as_i64().unwrap_or(0),
+            parent_id: id(parent),
+            last_message_id: id(last_message),
+            overwrites: permissions::Overwrite::list(overwrites),
+            user_limit: user_limit.as_u64().unwrap_or(0),
+            bitrate: bitrate.as_u64().unwrap_or(64_000),
+            video_quality_mode: video_quality_mode.as_u64().unwrap_or(1),
+            topic: text(topic),
+            rate_limit_per_user: rate_limit.as_u64().unwrap_or(0),
+            flags: flags.as_u64().unwrap_or(0),
+            default_auto_archive_duration: archive_duration.as_u64(),
+            nsfw: nsfw.as_bool().unwrap_or(false),
+            application_id: id(application),
+            extras: ChannelExtras {
+                rtc_region: text(rtc_region),
+                available_tags: ForumTag::list(tags),
+                default_sort_order: sort_order.as_u64(),
+                default_forum_layout: forum_layout.as_u64().unwrap_or(0),
+                default_reaction_emoji: DefaultReactionEmoji::from_value(reaction_emoji),
+                linked_lobby_application_id: id(&linked_lobby["application_id"]),
+                member_list_id: text(member_list),
+            }
+            .into(),
         })
     }
 }
@@ -781,6 +1032,10 @@ pub struct Guild {
     pub tag: Option<String>,
     /// `profile.badge` / `clan.badge`: clan badge hash for the guild's server tag.
     pub tag_badge: Option<String>,
+    /// `guild_space_settings`: whether the Server Hub is on and published (module 537975).
+    pub guild_space_settings: Option<guild_space::GuildSpaceSettings>,
+    /// The hub's own channel, kept beside `channels` for its permissions: no list shows it.
+    pub guild_space_channel: Option<Box<Channel>>,
 }
 
 fn is_lurking_guild_json(data: &Value) -> bool {
@@ -877,50 +1132,61 @@ impl Thread {
     }
 
     pub fn from_value(value: &Value) -> Option<Self> {
-        let kind = value["type"].as_u64()?;
+        fields!(value =>
+            thread_id: b"id",
+            kind: b"type",
+            parent: b"parent_id",
+            name: b"name",
+            owner: b"owner_id",
+            message_count: b"message_count",
+            last_message: b"last_message_id",
+            metadata: b"thread_metadata",
+            member: b"member",
+            applied_tags: b"applied_tags",
+            flags: b"flags",
+            total_message_sent: b"total_message_sent",
+            last_activity: b"last_non_message_activity_timestamp",
+            rate_limit: b"rate_limit_per_user",
+        );
+        let kind = kind.as_u64()?;
         if !matches!(kind, 10..=12) {
             return None;
         }
+        fields!(metadata =>
+            archived: b"archived",
+            locked: b"locked",
+            invitable: b"invitable",
+            archive_duration: b"auto_archive_duration",
+            archived_at: b"archive_timestamp",
+        );
         let mut thread = Self {
-            id: id(&value["id"])?,
-            parent_id: id(&value["parent_id"])?,
-            name: text(&value["name"]).unwrap_or_default(),
+            id: id(thread_id)?,
+            parent_id: id(parent)?,
+            name: text(name).unwrap_or_default(),
             kind,
-            owner_id: id(&value["owner_id"]),
-            message_count: value["message_count"].as_u64().unwrap_or(0),
-            last_message_id: id(&value["last_message_id"]),
-            archived: value["thread_metadata"]["archived"]
-                .as_bool()
-                .unwrap_or(false),
-            joined: value["member"].is_object(),
-            applied_tags: value["applied_tags"]
+            owner_id: id(owner),
+            message_count: message_count.as_u64().unwrap_or(0),
+            last_message_id: id(last_message),
+            archived: archived.as_bool().unwrap_or(false),
+            joined: member.is_object(),
+            applied_tags: applied_tags
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(id)
                 .collect(),
-            flags: value["flags"].as_u64().unwrap_or(0),
-            total_message_sent: value["total_message_sent"].as_u64().unwrap_or(0),
-            locked: value["thread_metadata"]["locked"]
-                .as_bool()
-                .unwrap_or(false),
-            invitable: value["thread_metadata"]["invitable"]
-                .as_bool()
-                .unwrap_or(true),
-            auto_archive_duration: value["thread_metadata"]["auto_archive_duration"]
-                .as_u64()
-                .unwrap_or(0),
-            archive_timestamp_ms: thread_list::time_ms(
-                &value["thread_metadata"]["archive_timestamp"],
-            ),
-            last_non_message_activity_ms: thread_list::time_ms(
-                &value["last_non_message_activity_timestamp"],
-            ),
-            rate_limit_per_user: value["rate_limit_per_user"].as_u64().unwrap_or(0),
+            flags: flags.as_u64().unwrap_or(0),
+            total_message_sent: total_message_sent.as_u64().unwrap_or(0),
+            locked: locked.as_bool().unwrap_or(false),
+            invitable: invitable.as_bool().unwrap_or(true),
+            auto_archive_duration: archive_duration.as_u64().unwrap_or(0),
+            archive_timestamp_ms: thread_list::time_ms(archived_at),
+            last_non_message_activity_ms: thread_list::time_ms(last_activity),
+            rate_limit_per_user: rate_limit.as_u64().unwrap_or(0),
             ..Self::default()
         };
-        if value["member"].is_object() {
-            thread.apply_member(&value["member"]);
+        if member.is_object() {
+            thread.apply_member(member);
         }
         Some(thread)
     }
@@ -938,19 +1204,20 @@ pub struct GuildEmoji {
 
 impl GuildEmoji {
     fn list(value: &Value) -> Vec<Self> {
-        value
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|emoji| {
-                Some(Self {
-                    id: id(&emoji["id"])?,
-                    name: text(&emoji["name"])?,
-                    animated: emoji["animated"].as_bool().unwrap_or(false),
-                    available: emoji["available"].as_bool().unwrap_or(true),
-                })
+        exact(value.as_array().into_iter().flatten().filter_map(|emoji| {
+            fields!(emoji =>
+                emoji_id: b"id",
+                name: b"name",
+                animated: b"animated",
+                available: b"available",
+            );
+            Some(Self {
+                id: id(emoji_id)?,
+                name: text(name)?,
+                animated: animated.as_bool().unwrap_or(false),
+                available: available.as_bool().unwrap_or(true),
             })
-            .collect()
+        }))
     }
 }
 
@@ -965,23 +1232,14 @@ pub struct RoleIcon {
 }
 
 impl RoleIcon {
-    fn from_value(role: &Value) -> Option<Self> {
-        let icon = text(&role["icon"]).filter(|hash| !hash.is_empty());
-        let unicode_emoji = text(&role["unicode_emoji"]).filter(|emoji| !emoji.is_empty());
+    fn read(icon: &Value, unicode_emoji: &Value, tags: &Value) -> Option<Self> {
+        let icon = text(icon).filter(|hash| !hash.is_empty());
+        let unicode_emoji = text(unicode_emoji).filter(|emoji| !emoji.is_empty());
         (icon.is_some() || unicode_emoji.is_some()).then_some(Self {
             icon,
             unicode_emoji,
-            subscription: role["tags"].get("subscription_listing_id").is_some(),
+            subscription: tags.get("subscription_listing_id").is_some(),
         })
-    }
-
-    fn list(roles: &Value) -> HashMap<Id, Self> {
-        roles
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|role| Some((id(&role["id"])?, Self::from_value(role)?)))
-            .collect()
     }
 
     /// `roles/{id}/{icon}.webp?size=` on the CDN (`getRoleIconData`).
@@ -1020,24 +1278,88 @@ pub struct RoleColors {
     pub tertiary: Option<u32>,
 }
 
-impl RoleInfo {
-    fn from_value(role: &Value) -> Self {
-        let colors = &role["colors"];
-        Self {
-            position: role["position"].as_i64().unwrap_or(0),
-            color: role["color"].as_u64().unwrap_or(0) as u32,
-            mentionable: role["mentionable"].as_bool().unwrap_or(false),
-            hoist: role["hoist"].as_bool().unwrap_or(false),
-            guild_connection: role["tags"].get("guild_connections").is_some(),
-            managed: role["managed"].as_bool().unwrap_or(false),
-            secondary_color: colors["secondary_color"].as_u64().map(|c| c as u32),
-            tertiary_color: colors["tertiary_color"].as_u64().map(|c| c as u32),
-            has_subscription_listing: role["tags"]
-                .get("subscription_listing_id")
-                .is_some_and(|v| !v.is_null()),
-        }
-    }
+/// The roles of a server as it keeps them, by what is read of a role.
+#[derive(Default)]
+struct Roles {
+    names: HashMap<Id, String>,
+    permissions: HashMap<Id, u64>,
+    info: HashMap<Id, RoleInfo>,
+    icons: HashMap<Id, RoleIcon>,
+}
 
+impl Roles {
+    fn list(roles: &[Value]) -> Self {
+        let mut all = Self {
+            names: HashMap::with_capacity(roles.len()),
+            permissions: HashMap::with_capacity(roles.len()),
+            info: HashMap::with_capacity(roles.len()),
+            icons: HashMap::new(),
+        };
+        for value in roles {
+            let Some(role) = Role::from_value(value) else {
+                continue;
+            };
+            if let Some(name) = role.name {
+                all.names.insert(role.id, name.to_owned());
+            }
+            all.permissions.insert(role.id, role.permissions);
+            all.info.insert(role.id, role.info);
+            if let Some(icon) = role.icon {
+                all.icons.insert(role.id, icon);
+            }
+        }
+        all
+    }
+}
+
+struct Role<'a> {
+    id: Id,
+    name: Option<&'a str>,
+    permissions: u64,
+    info: RoleInfo,
+    icon: Option<RoleIcon>,
+}
+
+impl<'a> Role<'a> {
+    fn from_value(value: &'a Value) -> Option<Self> {
+        fields!(value =>
+            role: b"id",
+            name: b"name",
+            permissions: b"permissions",
+            position: b"position",
+            color: b"color",
+            mentionable: b"mentionable",
+            hoist: b"hoist",
+            managed: b"managed",
+            tags: b"tags",
+            colors: b"colors",
+            icon: b"icon",
+            unicode_emoji: b"unicode_emoji",
+        );
+        fields!(colors => secondary: b"secondary_color", tertiary: b"tertiary_color");
+        Some(Self {
+            id: id(role)?,
+            name: name.as_str(),
+            permissions: permissions::bits(permissions),
+            info: RoleInfo {
+                position: position.as_i64().unwrap_or(0),
+                color: color.as_u64().unwrap_or(0) as u32,
+                mentionable: mentionable.as_bool().unwrap_or(false),
+                hoist: hoist.as_bool().unwrap_or(false),
+                guild_connection: tags.get("guild_connections").is_some(),
+                managed: managed.as_bool().unwrap_or(false),
+                secondary_color: secondary.as_u64().map(|c| c as u32),
+                tertiary_color: tertiary.as_u64().map(|c| c as u32),
+                has_subscription_listing: tags
+                    .get("subscription_listing_id")
+                    .is_some_and(|v| !v.is_null()),
+            },
+            icon: RoleIcon::read(icon, unicode_emoji, tags),
+        })
+    }
+}
+
+impl RoleInfo {
     /// The colours of the gradient name, when the role has a second colour (the `primaryColor`/`secondaryColor`
     /// test of module 967144).
     pub fn gradient(&self) -> Option<RoleColors> {
@@ -1046,15 +1368,6 @@ impl RoleInfo {
             secondary: Some(self.secondary_color?),
             tertiary: self.tertiary_color,
         })
-    }
-
-    fn list(roles: &Value) -> HashMap<Id, Self> {
-        roles
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|role| Some((id(&role["id"])?, Self::from_value(role))))
-            .collect()
     }
 }
 
@@ -1130,107 +1443,132 @@ impl Guild {
 
     /// READY nests name and icon under `properties`; GUILD_CREATE may not.
     pub fn from_value(value: &Value) -> Option<Self> {
-        let properties = if value["properties"].is_object() {
-            &value["properties"]
-        } else {
-            value
-        };
-        let channels = value["channels"].as_array()?;
+        fields!(value =>
+            guild_id: b"id",
+            nested: b"properties",
+            joined_at: b"joined_at",
+            channels: b"channels",
+            roles: b"roles",
+            threads: b"threads",
+            emojis: b"emojis",
+            boosts: b"premium_subscription_count",
+            max_stage_video: b"max_stage_video_channel_users",
+            max_video: b"max_video_channel_users",
+            max_members: b"max_members",
+            progress_bar: b"premium_progress_bar_enabled",
+            system_flags: b"system_channel_flags",
+            hub_settings: b"guild_space_settings",
+        );
+        let properties = if nested.is_object() { nested } else { value };
+        fields!(properties =>
+            name: b"name",
+            icon: b"icon",
+            banner: b"banner",
+            splash: b"splash",
+            discovery_splash: b"discovery_splash",
+            description: b"description",
+            preferred_locale: b"preferred_locale",
+            verification_level: b"verification_level",
+            verification_role: b"verification_role_id",
+            owner: b"owner_id",
+            home_header: b"home_header",
+            rules_channel: b"rules_channel_id",
+            message_notifications: b"default_message_notifications",
+            nsfw_level: b"nsfw_level",
+            mfa_level: b"mfa_level",
+            vanity_url_code: b"vanity_url_code",
+            features: b"features",
+            incidents: b"incidents_data",
+            alerts_channel: b"safety_alerts_channel_id",
+            updates_channel: b"public_updates_channel_id",
+            premium_tier: b"premium_tier",
+            premium_features: b"premium_features",
+            own_boosts: b"premium_subscription_count",
+            own_max_stage_video: b"max_stage_video_channel_users",
+            own_max_video: b"max_video_channel_users",
+            own_max_members: b"max_members",
+            own_progress_bar: b"premium_progress_bar_enabled",
+            own_system_flags: b"system_channel_flags",
+            own_hub_settings: b"guild_space_settings",
+        );
+        let channels = channels.as_array()?;
         let (tag, tag_badge) = guild_tag_pair(properties);
+        let (guild_id, name) = (id(guild_id)?, text(name)?);
+        let (channels, guild_space_channel) = Channel::list(channels);
+        let roles = Roles::list(roles.as_array().map_or(&[], Vec::as_slice));
         Some(Self {
-            id: id(&value["id"])?,
-            name: text(&properties["name"])?,
-            icon: text(&properties["icon"]),
-            banner: text(&properties["banner"]),
-            splash: text(&properties["splash"]),
-            discovery_splash: text(&properties["discovery_splash"]),
-            description: text(&properties["description"]),
-            preferred_locale: text(&properties["preferred_locale"]),
-            verification_level: properties["verification_level"].as_u64(),
-            verification_role_id: id(&properties["verification_role_id"]),
-            owner_id: id(&properties["owner_id"]),
-            home_header: text(&properties["home_header"]),
-            rules_channel_id: id(&properties["rules_channel_id"]),
-            default_message_notifications: properties["default_message_notifications"]
-                .as_u64()
-                .unwrap_or(0),
-            nsfw_level: properties["nsfw_level"].as_u64().unwrap_or(0),
-            joined_at: text(&value["joined_at"]).unwrap_or_default(),
-            channels: channels.iter().filter_map(Channel::from_value).collect(),
-            roles: value["roles"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|role| Some((id(&role["id"])?, text(&role["name"])?)))
-                .collect(),
-            role_permissions: value["roles"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|role| {
-                    Some((id(&role["id"])?, permissions::bits(&role["permissions"])))
-                })
-                .collect(),
-            role_info: RoleInfo::list(&value["roles"]),
-            role_icons: RoleIcon::list(&value["roles"]),
+            id: guild_id,
+            name,
+            icon: text(icon),
+            banner: text(banner),
+            splash: text(splash),
+            discovery_splash: text(discovery_splash),
+            description: text(description),
+            preferred_locale: text(preferred_locale),
+            verification_level: verification_level.as_u64(),
+            verification_role_id: id(verification_role),
+            owner_id: id(owner),
+            home_header: text(home_header),
+            rules_channel_id: id(rules_channel),
+            default_message_notifications: message_notifications.as_u64().unwrap_or(0),
+            nsfw_level: nsfw_level.as_u64().unwrap_or(0),
+            joined_at: text(joined_at).unwrap_or_default(),
+            channels,
+            guild_space_channel,
+            roles: roles.names,
+            role_permissions: roles.permissions,
+            role_info: roles.info,
+            role_icons: roles.icons,
             my_roles: Vec::new(),
             my_pending: false,
             my_flags: 0,
             my_timeout_until: None,
             viewing_roles: None,
             viewing_roles_timestamp: None,
-            mfa_level: properties["mfa_level"].as_u64().unwrap_or(0),
-            vanity_url_code: text(&properties["vanity_url_code"]),
-            features: properties["features"]
+            mfa_level: mfa_level.as_u64().unwrap_or(0),
+            vanity_url_code: text(vanity_url_code),
+            features: features
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(text)
                 .collect(),
-            threads: value["threads"]
+            threads: threads
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(Thread::from_value)
                 .collect(),
-            invites_disabled_until: text(&properties["incidents_data"]["invites_disabled_until"]),
-            dms_disabled_until: text(&properties["incidents_data"]["dms_disabled_until"]),
-            lockdown_duration_hours: properties["incidents_data"]["lockdown_duration_hours"]
-                .as_u64(),
-            raid_detected_at: text(&properties["incidents_data"]["raid_detected_at"]),
-            dm_spam_detected_at: text(&properties["incidents_data"]["dm_spam_detected_at"]),
-            alerts_channel: id(&properties["safety_alerts_channel_id"])
-                .or_else(|| id(&properties["public_updates_channel_id"])),
-            premium_tier: properties["premium_tier"].as_u64().unwrap_or(0),
-            additional_sound_slots: properties["premium_features"]["additional_sound_slots"]
+            invites_disabled_until: text(&incidents["invites_disabled_until"]),
+            dms_disabled_until: text(&incidents["dms_disabled_until"]),
+            lockdown_duration_hours: incidents["lockdown_duration_hours"].as_u64(),
+            raid_detected_at: text(&incidents["raid_detected_at"]),
+            dm_spam_detected_at: text(&incidents["dm_spam_detected_at"]),
+            alerts_channel: id(alerts_channel).or_else(|| id(updates_channel)),
+            premium_tier: premium_tier.as_u64().unwrap_or(0),
+            additional_sound_slots: premium_features["additional_sound_slots"]
                 .as_u64()
                 .unwrap_or(0),
-            premium_subscription_count: value["premium_subscription_count"]
+            premium_subscription_count: boosts.as_u64().or(own_boosts.as_u64()).unwrap_or(0),
+            max_stage_video_channel_users: max_stage_video
                 .as_u64()
-                .or(properties["premium_subscription_count"].as_u64())
+                .or(own_max_stage_video.as_u64())
                 .unwrap_or(0),
-            max_stage_video_channel_users: value["max_stage_video_channel_users"]
-                .as_u64()
-                .or(properties["max_stage_video_channel_users"].as_u64())
-                .unwrap_or(0),
-            max_video_channel_users: value["max_video_channel_users"]
-                .as_u64()
-                .or(properties["max_video_channel_users"].as_u64())
-                .unwrap_or(0),
-            max_members: value["max_members"]
-                .as_u64()
-                .or(properties["max_members"].as_u64()),
-            premium_progress_bar_enabled: value["premium_progress_bar_enabled"]
+            max_video_channel_users: max_video.as_u64().or(own_max_video.as_u64()).unwrap_or(0),
+            max_members: max_members.as_u64().or(own_max_members.as_u64()),
+            premium_progress_bar_enabled: progress_bar
                 .as_bool()
-                .or(properties["premium_progress_bar_enabled"].as_bool())
+                .or(own_progress_bar.as_bool())
                 .unwrap_or(false),
-            system_channel_flags: value["system_channel_flags"]
+            system_channel_flags: system_flags
                 .as_u64()
-                .or(properties["system_channel_flags"].as_u64())
+                .or(own_system_flags.as_u64())
                 .unwrap_or(0),
-            emojis: GuildEmoji::list(&value["emojis"]),
+            emojis: GuildEmoji::list(emojis),
             tag,
             tag_badge,
+            guild_space_settings: guild_space::GuildSpaceSettings::from_value(own_hub_settings)
+                .or_else(|| guild_space::GuildSpaceSettings::from_value(hub_settings)),
         })
     }
 
@@ -1306,21 +1644,17 @@ impl Guild {
             .as_u64()
             .unwrap_or(self.system_channel_flags);
         if let Some(roles) = value["roles"].as_array() {
-            self.roles = roles
-                .iter()
-                .filter_map(|role| Some((id(&role["id"])?, text(&role["name"])?)))
-                .collect();
-            self.role_permissions = roles
-                .iter()
-                .filter_map(|role| {
-                    Some((id(&role["id"])?, permissions::bits(&role["permissions"])))
-                })
-                .collect();
-            self.role_info = RoleInfo::list(&value["roles"]);
-            self.role_icons = RoleIcon::list(&value["roles"]);
+            let roles = Roles::list(roles);
+            self.roles = roles.names;
+            self.role_permissions = roles.permissions;
+            self.role_info = roles.info;
+            self.role_icons = roles.icons;
         }
         if value["emojis"].is_array() {
             self.emojis = GuildEmoji::list(&value["emojis"]);
+        }
+        if let Some(settings) = value.get("guild_space_settings") {
+            self.guild_space_settings = guild_space::GuildSpaceSettings::from_value(settings);
         }
         if value.get("profile").is_some() || value.get("clan").is_some() {
             let (tag, badge) = guild_tag_pair(value);
@@ -1514,6 +1848,8 @@ pub struct Attachment {
     pub flags: u64,
     /// The image description (alt text) the sender wrote.
     pub description: Option<String>,
+    /// The ThumbHash drawn while the picture loads ([`placeholder`]).
+    pub placeholder: Option<String>,
     /// `duration_secs`: the length of a voice message, in seconds.
     pub duration_secs: Option<f64>,
     /// `waveform`: the base64 bytes a voice message's player draws its bars from.
@@ -1551,6 +1887,7 @@ impl Attachment {
             size: value["size"].as_u64().unwrap_or(0),
             flags: value["flags"].as_u64().unwrap_or(0),
             description: text(&value["description"]).filter(|text| !text.is_empty()),
+            placeholder: placeholder(value),
             duration_secs: value["duration_secs"].as_f64(),
             waveform: text(&value["waveform"]),
             clip_created_at: text(&value["clip_created_at"]).filter(|s| !s.is_empty()),
@@ -1657,6 +1994,14 @@ pub struct EmbedMedia {
     pub description: Option<String>,
     /// `flags`; `IS_ANIMATED` (32) is `srcIsAnimated`.
     pub flags: u64,
+    /// The ThumbHash drawn while the picture loads ([`placeholder`]).
+    pub placeholder: Option<String>,
+}
+
+/// The `placeholder` of a media item: module 251843 draws only version 1, a base64 ThumbHash.
+pub(crate) fn placeholder(value: &Value) -> Option<String> {
+    text(&value["placeholder"])
+        .filter(|hash| !hash.is_empty() && value["placeholder_version"].as_u64() == Some(1))
 }
 
 impl EmbedMedia {
@@ -1671,6 +2016,7 @@ impl EmbedMedia {
             height,
             description: text(&value["description"]).filter(|text| !text.is_empty()),
             flags: value["flags"].as_u64().unwrap_or(0),
+            placeholder: placeholder(value),
         })
     }
 
@@ -1809,6 +2155,8 @@ pub struct Embed {
     pub flags: u64,
     /// `content_scan_version` (`contentScanVersion` in module 659674), for sensitive-media scan gating.
     pub content_scan_version: Option<i64>,
+    /// `components` of a "components" embed: a page can describe its link card with message components.
+    pub components: Vec<components::Component>,
 }
 
 impl Embed {
@@ -1818,6 +2166,11 @@ impl Embed {
 
     /// `fK` in module 659674 for an embed of the message `message` (its id decides the pre-2017 video rule).
     pub fn from_value_in(value: &Value, message: Option<Id>) -> Self {
+        Self::numbered(value, message, 0)
+    }
+
+    /// The embed at place `index` of its message.
+    fn numbered(value: &Value, message: Option<Id>, index: usize) -> Self {
         let kind = text(&value["type"]).unwrap_or_else(|| "rich".to_owned());
         let mut embed = Self {
             url: text(&value["url"]),
@@ -1841,6 +2194,7 @@ impl Embed {
                 .map(|time| time.with_timezone(&Utc)),
             flags: value.get("flags").and_then(Value::as_u64).unwrap_or(0),
             content_scan_version: value.get("content_scan_version").and_then(Value::as_i64),
+            components: components::parse_embed(&value["components"], index),
             ..Self::default()
         };
         // Articles and images show their thumbnail as the image; every other type keeps it as the thumbnail
@@ -1870,6 +2224,7 @@ impl Embed {
                     height: video["height"].as_u64().unwrap_or(0) as u32,
                     description: None,
                     flags: 0,
+                    placeholder: placeholder(video),
                 });
             }
             let provider = text(&value["provider"]["name"]);
@@ -2067,7 +2422,8 @@ impl Embed {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .map(|embed| Self::from_value_in(embed, message))
+                .enumerate()
+                .map(|(index, embed)| Self::numbered(embed, message, index))
                 .collect(),
         )
     }
@@ -2557,6 +2913,8 @@ pub struct Account {
     pub age_verification_status: Option<u64>,
     /// `READY.age_gated_features` bitmask (module 687123 `t`, bit 128 = `STAGE_SPEAKING`).
     pub age_gated_features: u64,
+    /// The account's own `typing_indicator_style`.
+    pub typing_style: Option<typing_style::TypingStyle>,
 }
 
 impl Account {
@@ -2584,6 +2942,7 @@ impl Account {
             premium_type: value["premium_type"].as_u64().filter(|kind| *kind > 0),
             age_verification_status: value["age_verification_status"].as_u64(),
             age_gated_features: 0,
+            typing_style: typing_style::TypingStyle::from_value(&value["typing_indicator_style"]),
         }
     }
 
@@ -2771,6 +3130,23 @@ pub struct DeletedChannel {
     pub parent: Option<Id>,
 }
 
+/// The index in `Stores::guilds` a guild was last found at, in a slot chosen by its id. `guilds` changes freely, and
+/// two guilds may share a slot, so a reader compares the id at that index before it takes the guild.
+struct GuildPlaces([AtomicU16; 256]);
+
+impl Default for GuildPlaces {
+    fn default() -> Self {
+        Self([const { AtomicU16::new(0) }; 256])
+    }
+}
+
+impl GuildPlaces {
+    fn of(&self, guild: Id) -> &AtomicU16 {
+        // The top bits of a multiplicative hash: the low bits of a snowflake are mostly zero.
+        &self.0[(guild.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 56) as usize]
+    }
+}
+
 #[derive(Default)]
 pub struct Stores {
     /// Not in the pinned client: MessageLogger's `handleDelete`. While the app's plugin is on, a deleted message this
@@ -2801,6 +3177,8 @@ pub struct Stores {
     users_revision: u64,
     /// Channel to who is typing and when that notice ends.
     pub typing: HashMap<Id, Vec<(Id, Instant)>>,
+    /// The custom indicators of the people who type (`typing_style`).
+    typing_styles: HashMap<Id, std::sync::Arc<typing_style::TypingStyle>>,
     /// Channels whose typing was ever asked for (`typing_users`); a notice anywhere else changes nothing on screen.
     typing_asked: std::sync::Mutex<std::collections::HashSet<Id>>,
     /// User id to relationship type.
@@ -2924,6 +3302,9 @@ pub struct Stores {
     /// Channel or thread id to the guild that holds it. Lookups check the answer against the guild, so a guild
     /// changed directly (not through `dispatch`) still resolves, by the slow way.
     channel_guilds: HashMap<Id, Id>,
+    /// The READY that comes next, read ahead (`prepare`); after it, what it took the place of (`take_spent`).
+    prepared: Option<Box<ready::Ready>>,
+    spent: Option<Box<ready::Ready>>,
     /// Guilds the account only lurks in: their `joined_at` is null (260509 `DG`, 857071 `isLurking`).
     pub lurking_guilds: HashSet<Id>,
     /// Guilds in an outage that no GUILD_CREATE has filled in since: READY listed them as `{id, unavailable: true}`,
@@ -2942,8 +3323,11 @@ pub struct Stores {
     /// True when `READY` for the same account carried an empty `private_channels` list while cached/prior DMs
     /// remained loaded, so `READY_SUPPLEMENTAL` replaces them cleanly without a blank flash.
     cached_private_channels_pending: bool,
-    /// Per guild, the last `unread::guild_counts` answer; cleared by every event that can change one.
+    /// Per guild, the last `unread::guild_counts` answer, for guilds that are not drawn; cleared by every event that
+    /// can change one.
     counts_cache: std::sync::Mutex<HashMap<Id, unread::CountsEntry>>,
+    /// Where [`Stores::guild`] last found each guild.
+    guild_places: GuildPlaces,
     /// Monotonic access sequence for channel LRU eviction in [`Self::enforce_budget`].
     channel_access_seq: u64,
     /// Last access sequence recorded per channel id.
@@ -2956,6 +3340,16 @@ impl Stores {
     /// Whether `SilenceUsers` suppresses `@mention` pings and mention badge counts from `author`.
     pub fn is_silenced_author(&self, author: Id) -> bool {
         self.silenced_author.is_some_and(|check| check(author))
+    }
+
+    /// Takes a READY read ahead: the `dispatch` of that READY, which must follow, uses it instead of reading its data.
+    pub fn prepare(&mut self, ready: Box<ready::Ready>) {
+        self.prepared = Some(ready);
+    }
+
+    /// What the last READY replaced: thousands of channels and roles, for the caller to drop where nothing waits.
+    pub fn take_spent(&mut self) -> Option<Box<ready::Ready>> {
+        self.spent.take()
     }
 
     pub fn dispatch(&mut self, name: &str, data: &Value) {
@@ -2973,6 +3367,11 @@ impl Stores {
         if name == "READY" {
             // `CONNECTION_OPEN` (module 596344 `H`): every window is stale until it is loaded again.
             for window in self.windows.values_mut() {
+                // A jump whose page is not on its way (it failed, or it landed) is over: its target would keep the
+                // window from being loaded again.
+                if !window.loading_more {
+                    window.clear_jump();
+                }
                 window.ready = false;
                 window.loading_more = false;
             }
@@ -3000,7 +3399,9 @@ impl Stores {
         self.thread_members.dispatch(name, data, me);
         self.thread_previews.dispatch(name, data);
         self.thread_messages.dispatch(name, data);
-        self.pin_states.dispatch(name, data);
+        if name != "READY" {
+            self.pin_states.dispatch(name, data);
+        }
         match name {
             "STATE_UPDATE" => {
                 if data["apex_experiments"].is_object()
@@ -3013,7 +3414,13 @@ impl Stores {
             "READY" => {
                 // 963307 `CONNECTION_OPEN`: a new session starts with no member list.
                 self.member_lists.reset();
-                self.on_ready(data)
+                let mut ready = self
+                    .prepared
+                    .take()
+                    .filter(|ready| ready.is_of(data))
+                    .unwrap_or_else(|| Box::new(ready::Ready::read(data)));
+                self.on_ready(data, &mut ready);
+                self.spent = Some(ready);
             }
             "READY_SUPPLEMENTAL" => {
                 // Who is in voice comes here for a user account, not in READY: without it, people already in a
@@ -3287,20 +3694,16 @@ impl Stores {
                 if let (Some(guild), Some(role)) = (
                     id(&data["guild_id"])
                         .and_then(|guild| self.guilds.iter_mut().find(|known| known.id == guild)),
-                    id(&data["role"]["id"]),
+                    Role::from_value(&data["role"]),
                 ) {
-                    if let Some(name) = text(&data["role"]["name"]) {
-                        guild.roles.insert(role, name);
+                    if let Some(name) = role.name {
+                        guild.roles.insert(role.id, name.to_owned());
                     }
-                    guild
-                        .role_permissions
-                        .insert(role, permissions::bits(&data["role"]["permissions"]));
-                    guild
-                        .role_info
-                        .insert(role, RoleInfo::from_value(&data["role"]));
-                    match RoleIcon::from_value(&data["role"]) {
-                        Some(icon) => guild.role_icons.insert(role, icon),
-                        None => guild.role_icons.remove(&role),
+                    guild.role_permissions.insert(role.id, role.permissions);
+                    guild.role_info.insert(role.id, role.info);
+                    match role.icon {
+                        Some(icon) => guild.role_icons.insert(role.id, icon),
+                        None => guild.role_icons.remove(&role.id),
                     };
                 }
             }
@@ -3377,7 +3780,9 @@ impl Stores {
                     }
                     let list = self.typing.entry(channel).or_default();
                     list.retain(|(known, _)| *known != user);
-                    list.push((user, Instant::now() + TYPING_DURATION));
+                    let now = Instant::now();
+                    list.push((user, now + TYPING_DURATION));
+                    self.note_typing_style(user, &data["typing_indicator_style"], now);
                 }
             }
             "MESSAGE_ACK" => self.read_states.ack(data),
@@ -3605,6 +4010,10 @@ impl Stores {
                     ) {
                         guild.channels.retain(|known| known.id != channel.id);
                         guild.channels.push(channel);
+                    } else if let Some(channel) = Channel::guild_space(data)
+                        && let Some(guild) = self.guilds.iter_mut().find(|known| known.id == guild)
+                    {
+                        guild.guild_space_channel = Some(channel);
                     }
                 }
                 None => self.add_private_channel(data),
@@ -3614,6 +4023,9 @@ impl Stores {
                     self.private_channels.retain(|known| known.id != channel);
                     for guild in &mut self.guilds {
                         guild.channels.retain(|known| known.id != channel);
+                        guild
+                            .guild_space_channel
+                            .take_if(|known| known.id == channel);
                     }
                     // ThreadManager (444261 `handleChannelDelete`): each thread of the channel is deleted with it.
                     let threads: Vec<(Id, Id, u64)> = self
@@ -3785,6 +4197,12 @@ impl Stores {
         "ONLINE_GUILD_MEMBER_COUNT_UPDATE",
     ];
 
+    /// Whether the event `name` leaves every unread and mention count, and every request waiting for the account, as
+    /// it was.
+    pub fn keeps_counts(name: &str) -> bool {
+        Self::COUNT_NEUTRAL.contains(&name)
+    }
+
     fn after_dispatch(&mut self, name: &str, data: &Value) {
         self.message_requests_dispatch(name, data);
         self.entitlements_dispatch(name, data);
@@ -3802,7 +4220,6 @@ impl Stores {
         self.thread_member_list_dispatch(name, data);
         self.account_events_dispatch(name, data);
         match name {
-            "READY" => self.rebuild_channel_index(),
             "GUILD_CREATE" => {
                 if let Some(guild) = id(&data["id"]) {
                     self.index_guild(guild);
@@ -3829,7 +4246,7 @@ impl Stores {
         if thread_members::ThreadMembers::AFFECTS_THREADS.contains(&name) {
             self.sync_thread_members();
         }
-        if !Self::COUNT_NEUTRAL.contains(&name) {
+        if !Self::keeps_counts(name) {
             // A message of one server changes that server's counts and no other's.
             match id(&data["guild_id"]) {
                 Some(guild) if Self::GUILD_SCOPED.contains(&name) => {
@@ -3885,14 +4302,6 @@ impl Stores {
         }
     }
 
-    fn rebuild_channel_index(&mut self) {
-        self.channel_guilds.clear();
-        let all: Vec<Id> = self.guilds.iter().map(|guild| guild.id).collect();
-        for guild in all {
-            self.index_guild(guild);
-        }
-    }
-
     /// The guild holding this channel or thread, by the channel index (checked, with a scan as the fallback).
     pub fn guild_of_channel(&self, channel: Id) -> Option<&Guild> {
         let holds = |guild: &Guild| {
@@ -3914,7 +4323,16 @@ impl Stores {
         {
             return None;
         }
+        #[cfg(test)]
+        tests::CHANNEL_SCANS.set(tests::CHANNEL_SCANS.get() + 1);
         self.guilds.iter().find(|guild| holds(guild))
+    }
+
+    /// A guild's channel (not a thread) and the guild, found like [`Self::guild_of_channel`].
+    pub fn guild_channel(&self, channel: Id) -> Option<(&Guild, &Channel)> {
+        let guild = self.guild_of_channel(channel)?;
+        let known = guild.channels.iter().find(|known| known.id == channel)?;
+        Some((guild, known))
     }
 
     /// Seeds a thread's newest message so its unread state can be told.
@@ -4399,8 +4817,8 @@ impl Stores {
         }
     }
 
-    fn on_ready(&mut self, data: &Value) {
-        let incoming_user = User::from_value(&data["user"]);
+    fn on_ready(&mut self, data: &Value, ready: &mut ready::Ready) {
+        let incoming_user = ready.user.take();
         let same_account = self
             .current_user
             .as_ref()
@@ -4408,16 +4826,10 @@ impl Stores {
             .is_some_and(|(prev, next)| prev.id == next.id);
         self.current_user = incoming_user;
         // The overrides set by hand stay (they are the client's, kept in local storage by the official stores).
-        self.experiments = experiments::Assignments::from_ready(
-            &data["apex_experiments"],
-            data["user"]["id"].as_str().unwrap_or_default(),
-        )
-        .with_legacy(&data["experiments"])
-        .with_guild_experiments(&data["guilds"])
-        .keep_overrides(&self.experiments);
+        self.experiments =
+            std::mem::take(&mut ready.experiments).keep_overrides(&self.experiments);
         self.guild_experiments =
-            experiments::GuildExperiments::from_ready(&data["guild_experiments"])
-                .keep_overrides(&self.guild_experiments);
+            std::mem::take(&mut ready.guild_experiments).keep_overrides(&self.guild_experiments);
         self.mfa_enabled = data["user"]["mfa_enabled"].as_bool().unwrap_or(false);
         self.account = Account::from_value(&data["user"]);
         self.account.age_gated_features = data["regional_feature_config"]["age_gated_features"]
@@ -4456,10 +4868,8 @@ impl Stores {
             .and_then(|state| state.status)
             .filter(|status| !status.is_empty() && status != "unknown")
             .unwrap_or_else(|| "online".to_owned());
-        for user in data["users"].as_array().into_iter().flatten() {
-            if let Some(user) = User::from_value(user) {
-                self.users.insert(user.id, user);
-            }
+        for user in ready.users.drain(..) {
+            self.users.insert(user.id, user);
         }
         for entry in data["relationships"].as_array().into_iter().flatten() {
             if entry["user"].is_object() {
@@ -4471,66 +4881,16 @@ impl Stores {
                 self.merge_embedded_user(recipient);
             }
         }
-        self.relationships = data["relationships"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| Some((id(&entry["id"])?, entry["type"].as_u64()?)))
-            .collect();
-        self.relationship_nicknames = data["relationships"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| Some((id(&entry["id"])?, text(&entry["nickname"])?)))
-            .collect();
-        self.relationship_since = data["relationships"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| Some((id(&entry["id"])?, text(&entry["since"])?)))
-            .collect();
-        self.relationship_notes = data["relationships"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| Some((id(&entry["id"])?, text(&entry["note"])?)))
-            .collect();
-        self.relationship_origin_apps = data["relationships"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| Some((id(&entry["id"])?, id(&entry["origin_application_id"])?)))
-            .collect();
-        self.ignored = data["relationships"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|entry| entry["user_ignored"].as_bool() == Some(true))
-            .filter_map(|entry| id(&entry["id"]))
-            .collect();
-        self.spam_relationships = data["relationships"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|entry| entry["is_spam_request"] == true)
-            .filter_map(|entry| id(&entry["id"]))
-            .collect();
-        self.ignored_pending_relationships = data["relationships"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|entry| entry["user_ignored"] == true && entry["type"] == 3)
-            .filter_map(|entry| id(&entry["id"]))
-            .collect();
-        let incoming_private: Vec<PrivateChannel> = data["private_channels"]
-            .as_array()
-            .map(|channels| {
-                channels
-                    .iter()
-                    .filter_map(PrivateChannel::from_value)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let relationships = std::mem::take(&mut ready.relationships);
+        self.relationships = relationships.kinds;
+        self.relationship_nicknames = relationships.nicknames;
+        self.relationship_since = relationships.since;
+        self.relationship_notes = relationships.notes;
+        self.relationship_origin_apps = relationships.origin_apps;
+        self.ignored = relationships.ignored;
+        self.spam_relationships = relationships.spam;
+        self.ignored_pending_relationships = relationships.ignored_pending;
+        let incoming_private = std::mem::take(&mut ready.private_channels);
         if incoming_private.is_empty() && same_account && !self.private_channels.is_empty() {
             // Live READY omits `private_channels` for user accounts until `READY_SUPPLEMENTAL`:
             // retain prior/cached DMs in the meantime so the sidebar does not flicker empty.
@@ -4558,51 +4918,20 @@ impl Stores {
         } else {
             Vec::new()
         };
-        self.guilds = data["guilds"]
-            .as_array()
-            .map(|guilds| guilds.iter().filter_map(Guild::from_value).collect())
-            .unwrap_or_default();
+        std::mem::swap(&mut self.guilds, &mut ready.guilds);
+        std::mem::swap(&mut self.my_members_by_guild, &mut ready.my_members);
+        std::mem::swap(&mut self.channel_guilds, &mut ready.channel_guilds);
+        std::mem::swap(&mut self.pin_states, &mut ready.pins);
         for (id, roles, ts) in viewing {
             if let Some(guild) = self.guilds.iter_mut().find(|guild| guild.id == id) {
                 guild.viewing_roles = Some(roles);
                 guild.viewing_roles_timestamp = ts;
             }
         }
-        // `merged_members` lines up with `guilds`: the current user's member object in each.
-        let me = self.current_user.as_ref().map(|user| user.id);
-        let merged: Vec<Option<Value>> = data["guilds"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .enumerate()
-            .map(|(index, _)| {
-                data["merged_members"][index]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|member| me.is_none() || id(&member["user_id"]) == me)
-                    .cloned()
-            })
-            .collect();
-        let guild_ids: Vec<Option<Id>> = data["guilds"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|guild| id(&guild["id"]))
-            .collect();
         self.afk_channels.clear();
         self.afk_timeouts.clear();
         for guild in data["guilds"].as_array().into_iter().flatten() {
             self.note_afk_channel(guild);
-        }
-        self.my_members_by_guild.clear();
-        for (guild_id, member) in guild_ids.into_iter().zip(merged) {
-            if let (Some(guild_id), Some(member)) = (guild_id, member) {
-                if let Some(guild) = self.guilds.iter_mut().find(|guild| guild.id == guild_id) {
-                    guild.set_my_member(&member);
-                }
-                self.my_members_by_guild.insert(guild_id, member);
-            }
         }
         self.hydrate_guild_members(data);
         self.voice_states = data["guilds"]
@@ -4618,21 +4947,15 @@ impl Stores {
                 Some((id(&guild["id"])?, states))
             })
             .collect();
-        self.read_states.load(&data["read_state"]);
-        self.guild_settings.load(&data["user_guild_settings"]);
+        self.read_states.absorb(&mut ready.read_states);
+        let settings = std::mem::take(&mut ready.guild_settings.guilds);
+        self.guild_settings.guilds.extend(settings);
         self.notification_flags = data["notification_settings"]["flags"].as_u64().unwrap_or(0);
-        let latest: Vec<(Id, Id)> = self
-            .guilds
-            .iter()
-            .flat_map(|guild| &guild.channels)
-            .filter_map(|channel| Some((channel.id, channel.last_message_id?)))
-            .chain(
-                self.private_channels
-                    .iter()
-                    .map(|channel| (channel.id, channel.last_message_id)),
-            )
-            .collect();
-        self.read_states.latest.extend(latest);
+        self.read_states.latest.extend(
+            self.private_channels
+                .iter()
+                .map(|channel| (channel.id, channel.last_message_id)),
+        );
         let threads: Vec<Thread> = self
             .guilds
             .iter()
@@ -5239,11 +5562,7 @@ impl Stores {
     pub fn merge_user(&mut self, value: &Value) -> Option<&User> {
         let user_id = id(&value["id"])?;
         if let Some(existing) = self.users.get_mut(&user_id) {
-            let before = existing.clone();
-            existing.merge_value(value);
-            if *existing != before {
-                self.users_revision += 1;
-            }
+            self.users_revision += u64::from(existing.merge_value(value));
             return self.users.get(&user_id);
         }
         let user = User::from_value(value)?;
@@ -5260,11 +5579,7 @@ impl Stores {
             return;
         }
         if let Some(existing) = self.users.get_mut(&user_id) {
-            let before = existing.clone();
-            existing.enrich_from_value(value);
-            if *existing != before {
-                self.users_revision += 1;
-            }
+            self.users_revision += u64::from(existing.enrich_from_value(value));
         } else if let Some(user) = User::from_value(value) {
             self.users_revision += u64::from(self.users.arrival_shows(user_id));
             self.users.insert(user_id, user);
@@ -5659,7 +5974,7 @@ impl Stores {
             jump: spec.jump.clone(),
             has_more_before: more_before,
             has_more_after: more_after,
-            avoid_initial_scroll: false,
+            avoid_initial_scroll: spec.avoid_initial_scroll,
             request_start_ms: (spec.started_ms > 0).then_some(spec.started_ms),
         };
         self.touch_channel(channel);
@@ -5837,15 +6152,10 @@ impl Stores {
                 entry.insert(state.user_id);
             }
         }
-        for &guild in &pins.active_guilds {
-            if let Some(list) = self.member_lists.get(&guild) {
-                let entry = guild_member_pins.entry(guild).or_default();
-                for row in list.rows.populated_values() {
-                    if let member_list::Row::Member { user, .. } = row {
-                        entry.insert(user.id);
-                    }
-                }
-            }
+        // A member list keeps its rows while another channel or server is shown, and the gateway does not send them
+        // again: the members of every kept row stay, or the row and its popout lose their roles and nickname.
+        for (guild, user) in self.member_lists.populated_members() {
+            guild_member_pins.entry(guild).or_default().insert(user);
         }
         let mut user_pins = global_pins.clone();
         for preview in self.previews.values() {
@@ -5964,7 +6274,19 @@ impl Stores {
     }
 
     pub fn guild(&self, guild: Id) -> Option<&Guild> {
-        self.guilds.iter().find(|known| known.id == guild)
+        let place = self.guild_places.of(guild);
+        if let Some(known) = self
+            .guilds
+            .get(usize::from(place.load(Ordering::Relaxed)))
+            .filter(|known| known.id == guild)
+        {
+            return Some(known);
+        }
+        #[cfg(test)]
+        tests::GUILD_SCANS.set(tests::GUILD_SCANS.get() + 1);
+        let index = self.guilds.iter().position(|known| known.id == guild)?;
+        place.store(u16::try_from(index).unwrap_or(u16::MAX), Ordering::Relaxed);
+        self.guilds.get(index)
     }
 
     pub(crate) fn delete_messages(&mut self, channel: Id, ids: &[Id]) {
@@ -6147,6 +6469,38 @@ impl Stores {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_plain_channel_is_small_and_only_the_channels_that_use_extras_pay_for_them() {
+        let guild = Guild::from_value(&json!({
+            "id": "1",
+            "properties": {"name": "g"},
+            "channels": [
+                {"id": "2", "type": 0, "name": "general"},
+                {"id": "3", "type": 15, "available_tags": [{"id": "9", "name": "bug"}], "default_forum_layout": 2},
+                {"id": "4", "type": 2, "rtc_region": "rotterdam"},
+                {"id": "5", "type": 0, "permission_overwrites": [{"id": "1", "type": 0, "allow": "0", "deny": "1024"}]},
+                {"id": "6", "type": 0},
+            ],
+        }))
+        .unwrap();
+        let [plain, forum, voice, private, _] = guild.channels.as_slice() else {
+            panic!("{} channels", guild.channels.len());
+        };
+        assert!(plain.extras.0.is_none() && private.extras.0.is_none());
+        assert!(plain.available_tags.is_empty() && plain.rtc_region.is_none());
+        assert_eq!(forum.available_tags[0].name, "bug");
+        assert_eq!(forum.default_forum_layout, 2);
+        assert_eq!(voice.rtc_region.as_deref(), Some("rotterdam"));
+        assert_eq!(guild.channels.capacity(), guild.channels.len());
+        assert_eq!(private.overwrites.capacity(), 1);
+        assert!(size_of::<Channel>() <= 224, "{}", size_of::<Channel>());
+
+        let mut edited = plain.clone();
+        edited.member_list_id = Some("42".to_owned());
+        assert_eq!(edited.member_list_id.as_deref(), Some("42"));
+        assert_ne!(edited, *plain);
+    }
+
     /// A forward of a voice message: the copy keeps the original's flag, so it draws as a player.
     #[test]
     fn a_forwarded_voice_message_keeps_its_flag() {
@@ -6306,6 +6660,22 @@ mod tests {
         guild.apply_update(&serde_json::json!({"home_header":null,"rules_channel_id":null}));
         assert!(guild.home_header.is_none());
         assert!(guild.rules_channel_id.is_none());
+    }
+
+    #[test]
+    fn a_placeholder_is_kept_only_in_the_version_the_client_draws() {
+        let media = |version: Value| {
+            json!({
+                "id": "1", "filename": "a.png", "url": "u", "width": 4, "height": 3,
+                "placeholder": "n0gKFIKAlGtheYVyiJeUfyn6iA==", "placeholder_version": version,
+            })
+        };
+        for (version, kept) in [(json!(1), true), (json!(2), false), (Value::Null, false)] {
+            let value = media(version);
+            let attachment = Attachment::from_value(&value).unwrap();
+            assert_eq!(attachment.placeholder.is_some(), kept);
+            assert_eq!(EmbedMedia::from_value(&value).unwrap().placeholder.is_some(), kept);
+        }
     }
 
     #[test]
@@ -6865,6 +7235,8 @@ mod tests {
             threads: Vec::new(),
             tag: None,
             tag_badge: None,
+            guild_space_settings: None,
+            guild_space_channel: None,
         };
         assert_eq!(guild(&[]).badge(), Badge::None);
         assert_eq!(guild(&["COMMUNITY"]).badge(), Badge::Community);
@@ -6929,6 +7301,74 @@ mod tests {
                 {"id": "32", "type": 3, "recipient_ids": ["20", "21"], "last_message_id": null},
             ],
         })
+    }
+
+    thread_local! {
+        /// Walks over every guild that `Stores::guild` and `Stores::guild_of_channel` made.
+        pub(super) static GUILD_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(super) static CHANNEL_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn a_known_channel_is_found_without_a_walk_over_every_guild() {
+        let mut stores = Stores::default();
+        let guilds: Vec<Value> = (1..=40u64)
+            .map(|guild| {
+                json!({"id": guild.to_string(), "properties": {"name": "g"},
+                    "channels": [{"id": (guild * 100).to_string(), "type": 0, "name": "c"}],
+                    "threads": [{"id": (guild * 100 + 1).to_string(), "guild_id": guild.to_string(),
+                        "parent_id": (guild * 100).to_string(), "type": 11, "name": "t",
+                        "thread_metadata": {"archived": false}}]})
+            })
+            .collect();
+        stores.dispatch(
+            "READY",
+            &json!({"user": {"id": "5", "username": "me"}, "guilds": guilds}),
+        );
+        CHANNEL_SCANS.set(0);
+        for guild in 1..=40 {
+            let (known, channel) = stores.guild_channel(guild * 100).unwrap();
+            assert_eq!((known.id, channel.id), (guild, guild * 100));
+            // A thread has a guild but is not one of its channels.
+            assert_eq!(
+                stores.guild_of_channel(guild * 100 + 1).map(|known| known.id),
+                Some(guild)
+            );
+            assert!(stores.guild_channel(guild * 100 + 1).is_none());
+        }
+        assert_eq!(CHANNEL_SCANS.get(), 0);
+        // A channel added past the index is still found, and one that is gone is not.
+        let mut moved = stores.guilds[3].channels[0].clone();
+        moved.id = 9000;
+        stores.guilds[3].channels.push(moved);
+        assert_eq!(stores.guild_channel(9000).unwrap().0.id, 4);
+        stores.guilds[3].channels.clear();
+        assert!(stores.guild_channel(400).is_none());
+    }
+
+    #[test]
+    fn a_guild_is_found_at_its_last_place_and_follows_a_changed_list() {
+        let mut stores = Stores::default();
+        for id in 1..=5 {
+            stores.guilds.push(Guild {
+                id,
+                ..Guild::default()
+            });
+        }
+        let _ = stores.guild(4);
+        GUILD_SCANS.set(0);
+        for _ in 0..10 {
+            assert_eq!(stores.guild(4).unwrap().id, 4);
+        }
+        assert_eq!(GUILD_SCANS.get(), 0);
+        stores.guilds.reverse();
+        for id in 1..=5 {
+            assert_eq!(stores.guild(id).unwrap().id, id);
+        }
+        stores.guilds.retain(|guild| guild.id != 4);
+        assert!(stores.guild(4).is_none());
+        stores.guilds.clear();
+        assert!(stores.guild(1).is_none());
     }
 
     #[test]
@@ -7298,6 +7738,28 @@ mod tests {
         assert!(stores.guilds[0].channels.is_empty());
         stores.dispatch("CHANNEL_DELETE", &json!({"id": "40", "type": 1}));
         assert!(stores.private_channels.is_empty());
+    }
+
+    #[test]
+    fn the_server_hub_channel_is_never_listed() {
+        let mut stores = Stores::default();
+        let hub = json!({"id": "51", "guild_id": "1", "type": 20, "name": "server-hub", "position": 0});
+        stores.dispatch(
+            "GUILD_CREATE",
+            &json!({"id": "1", "name": "g", "channels": [
+                hub, {"id": "50", "type": 0, "name": "general", "position": 1},
+            ]}),
+        );
+        for event in ["CHANNEL_CREATE", "CHANNEL_UPDATE"] {
+            stores.dispatch(event, &hub);
+        }
+        let ids: Vec<Id> = stores.guilds[0].channels.iter().map(|channel| channel.id).collect();
+        assert_eq!(ids, [50]);
+        // Its permissions are still known.
+        let kept = |stores: &Stores| stores.guilds[0].guild_space_channel.as_ref().map(|hub| hub.id);
+        assert_eq!(kept(&stores), Some(51));
+        stores.dispatch("CHANNEL_DELETE", &hub);
+        assert_eq!(kept(&stores), None);
     }
 
     #[test]
@@ -9130,6 +9592,57 @@ mod tests {
         assert!(stores.users.contains_key(&500));
         assert!(stores.users.contains_key(&9000));
         assert!(stores.users.contains_key(&9001));
+    }
+
+    /// The rows of a member list stay when another server is shown, so the members they name stay too: the gateway does
+    /// not send a row a second time.
+    #[test]
+    fn the_members_of_a_kept_member_list_keep_their_roles_when_another_server_is_shown() {
+        let mut stores = Stores::default();
+        for guild in [100u64, 200] {
+            stores.dispatch(
+                "GUILD_CREATE",
+                &json!({"id": guild.to_string(), "name": "g", "channels": [
+                    {"id": (guild + 1).to_string(), "type": 0, "name": "c"}]}),
+            );
+            let items: Vec<Value> = (0..10)
+                .map(|at| {
+                    json!({"member": {
+                        "user": {"id": (guild * 10 + at).to_string(), "username": "u"},
+                        "nick": "Nick", "roles": ["7"]
+                    }})
+                })
+                .collect();
+            stores.dispatch(
+                "GUILD_MEMBER_LIST_UPDATE",
+                &json!({"guild_id": guild.to_string(), "id": "everyone", "member_count": 10, "online_count": 10,
+                        "groups": [{"id": "online", "count": 10}],
+                        "ops": [{"op": "SYNC", "range": [0, 99], "items": items}]}),
+            );
+        }
+        // Known, on no screen and in no list.
+        for user in 5000..5030u64 {
+            stores.members.apply_member(
+                200,
+                &json!({"roles": []}),
+                Some(&json!({"id": user.to_string(), "username": "u"})),
+            );
+        }
+        let budget = StoreBudget {
+            max_members: 5,
+            ..StoreBudget::NORMAL
+        };
+        let pins = StorePins {
+            active_guilds: HashSet::from([200]),
+            ..StorePins::default()
+        };
+        let report = stores.enforce_budget(&budget, &pins);
+        assert_eq!(report.members_evicted, 30);
+        for user in 1000..1010 {
+            let member = stores.members.get(100, user).expect("a listed member");
+            assert_eq!(member.nick.as_deref(), Some("Nick"));
+            assert_eq!(member.roles, [7]);
+        }
     }
 
     #[test]

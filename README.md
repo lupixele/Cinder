@@ -30,8 +30,8 @@ cinder builds on [gravecord](https://github.com/LoreanXavier/gravecord)'s native
 - **Cinder ember theme (`Settings > Appearance`):** Select **Cinder (Experimental)** under Icon Set to remap System24's violet/blurple palette onto Cinder's ember orange (`#FF611A`) and apply the cut-out ember stone window, taskbar, tray, and monochrome rail icons.
 - **Native, not a wrapper:** One program and a ~46 MB installer. No Chromium, no Node, no web page behind the interface.
 - **Low memory use, measured locally:** Inherits gravecord's untrimmed ~30–66 MiB memory footprint and zero-frame-rate occluded windows.
-- **Calls that work with everyone else:** Voice, camera and Go Live with end-to-end encryption (DAVE), zero-copy D3D11 NV12 hardware H.264 encode and decode, DeepFilterNet noise suppression and echo cancellation.
-- **Spotify Listen Along & 328 built-in plugins:** Native Vencord and Equicord plugin ports compiled directly into the client (all off by default except MessageClickActions).
+- **Calls that work with everyone else:** Voice, camera and Go Live with end-to-end encryption (DAVE), zero-copy D3D11 NV12 hardware H.264 encode and decode, noise suppression (DPDFNet and optional NVIDIA RTX Audio Effects) and echo cancellation.
+- **Spotify Listen Along & 329 built-in plugins:** Native Vencord and Equicord plugin ports compiled directly into the client (all off by default except MessageClickActions).
 - **Nothing phones home:** Talks only to Discord (and GitHub for update checks if configured).
 
 Web content that has to stay web content (Activities, the captcha, embedded video players) runs in a separate WebView2 host. Everything else is native.
@@ -120,7 +120,9 @@ analytics service, so there is nothing of yours that I receive, keep or could se
 - **What Discord receives:**
   - What it needs to work: your messages, actions and presence.
   - The same client-information header the official app sends: Windows version, system language, client version.
-  - gravecord does not send the official app's background analytics: tracking events, metrics, crash reports.
+  - gravecord does not send the official app's background analytics: tracking events, metrics, crash reports. The one
+    exception is a switch that is off by default, Report game time to Discord (Settings > Activity Privacy): while it
+    is on, Discord is told which detected game you play and for how long.
   - Two buttons send diagnostics to Discord, and only when you use them: the Game Overlay's Report a Problem form and
     Upload Logs.
   - What the official app's protocol also sends: the experiments request before login, gateway heartbeats that say
@@ -223,19 +225,20 @@ gravecord ships native ports of popular [Vencord](https://github.com/Vendicated/
 **Credit:** every port is a rewrite of a Vencord or Equicord plugin and follows its behaviour, so each one is a
 derivative of that plugin and keeps its licence: GPL-3.0-or-later, the same as gravecord. The authors column below
 names the people each original credits in its `authors` field, and [PLUGINS.md](PLUGINS.md) gives the source file
-each port follows. MuteChannelMentions is a user plugin by ShaggyLorean. Thanks to these authors and to everyone who
-contributed to the two projects:
+each port follows. MuteChannelMentions is a user plugin by ShaggyLorean, and LastOnline follows
+[LastOnlineTracker](https://github.com/k1ng0p/LastOnlineTracker), a user plugin by k1ng0p (GPL-3.0). Thanks to these
+authors and to everyone who contributed to the two projects:
 
 - [Vencord](https://github.com/Vendicated/Vencord): Copyright (c) Vendicated and contributors, GPL-3.0-or-later.
 - [Equicord](https://github.com/Equicord/Equicord): Copyright (c) Equicord contributors (a fork of Vencord),
   GPL-3.0-or-later.
 
-**Coverage:** 328 plugins are ported, and PasscodeLock is one of gravecord's own. 17 more are things gravecord already does without a plugin, and 1 is
+**Coverage:** 330 plugins are ported, and PasscodeLock is one of gravecord's own. 17 more are things gravecord already does without a plugin, and 1 is
 planned and not listed here. [PLUGINS.md](PLUGINS.md) has the full status table, with each plugin's source and settings.
 Plugin names are the ones the Plugins page shows. Plugins marked † can reach a site outside Discord once turned on; [PRIVACY.md](PRIVACY.md) says what each one sends.
 
 <details>
-<summary><b>The 328 ported plugins</b></summary>
+<summary><b>The 330 ported plugins</b></summary>
 
 | Plugin | From | Authors | What it does |
 | - | - | - | - |
@@ -389,6 +392,7 @@ Plugin names are the ones the Plugins page shows. Plugins marked † can reach a
 | KeyboardSounds † | Equicord | HypedDomi, Etorix | Plays OperaGX or osu! keypress sound effects while typing. |
 | KeywordNotify | Equicord | camila314, x3rt, benjas333 | Notifies you when a message matches your keywords or regexes. |
 | LastActive | Equicord | Crxa | Jumps to your own or another user's most recent message in a channel or server. |
+| LastOnline | User plugin | k1ng0p | Shows when someone offline was last seen online, in the member list and the DM list, for people you saw going offline since the app started. |
 | LimitlessScreenshare | Equicord | KawaiianPizza | Sliders for any screen share resolution and frame rate. |
 | LoadingQuotes | Vencord | V, KraXen72, UlyssesZhan | Replaces startup loading quotes with presets or your own custom quotes. |
 | LoginWithQR | Equicord | nexpid | Scans or pastes a Discord Remote Auth login QR image and approves logging in another device with hold-to-confirm verification. |
@@ -438,6 +442,7 @@ Plugin names are the ones the Plugins page shows. Plugins marked † can reach a
 | NoTypingAnimation | Vencord | AutumnVN | Draws still typing dots. |
 | OnePingPerDM | Vencord | ProffDea | Plays one sound per DM until you read it, not one per message. |
 | OpenInApp † | Vencord | V, Chloe | Opens Spotify, Steam, Epic, Tidal, Apple Music, VRChat and Telegram links in their apps. |
+| OrbolayBridge | Equicord | SpikeHD | Connects to the Orbolay overlay running on your computer: it shows who is in your call and who speaks, and its buttons mute, deafen and disconnect. |
 | OverrideForumDefaults | Vencord | Inbestigator | Applies configured default layout and sort order to forum channels without a saved override. |
 | PartyMode | Equicord | UwU | Displays combo counters and confetti/shake effects while typing in chat. |
 | PasscodeLock | gravecord | | Asks for a 6 digit PIN at the start, from a title bar button, with `/lock` or when idle. Hides the app from someone at your PC; it does not encrypt anything. |
@@ -578,8 +583,9 @@ Plugin names are the ones the Plugins page shows. Plugins marked † can reach a
 - **ForceOwnerCrown:** the owner crown shows at any server size.
 - **NoOnboardingDelay:** the server onboarding questionnaire enables Next immediately without a 3-second wait.
 - **NormalizeMessageLinks:** Copy Message Link writes plain `discord.com` links.
-- **NoTrack:** gravecord sends none of Discord's background analytics, metrics or crash reports. The one analytics
-  event it sends is the Game Overlay's Report a Problem form, when you submit it.
+- **NoTrack:** gravecord sends none of Discord's background analytics, metrics or crash reports. The only analytics
+  events it can send are the Game Overlay's Report a Problem form, when you submit it, and your game time, while you
+  have Report game time to Discord on (it is off by default).
 - **ShowResourceChannels:** the channel list and state never hide server resource channels.
 
 ## Status
@@ -596,7 +602,7 @@ is for Windows. [Linux](#linux) support is experimental (inherited from upstream
 - **Login:** phone verification and suspended accounts lead to Discord's own pages, which are not built. A notice says
   so instead.
 - **Voice and video:**
-  - Krisp noise suppression only loads in Discord's own signed app, so gravecord uses DeepFilterNet instead.
+  - Krisp noise suppression only loads in Discord's own signed app, so gravecord uses DPDFNet instead.
   - Several Go Live cases are open: games in exclusive fullscreen, lowering resolution on a weak connection, and native
     HDR display output (HDR capture and HDR10/HLG video decode are tone-mapped to SDR).
 - **Game Overlay:** some widgets and menus are not built.
@@ -632,12 +638,12 @@ is for Windows. [Linux](#linux) support is experimental (inherited from upstream
 
 - Voice calls in servers, DMs and group DMs, with ringing and the incoming call card.
 - **Encryption:** end-to-end (DAVE), interoperating with the official clients.
-- **Audio processing:** noise suppression with DeepFilterNet, echo cancellation and Reduce Room Echo.
+- **Audio processing:** noise suppression with DPDFNet, echo cancellation and Reduce Room Echo.
 - **Controls:** push to talk that works while another window has focus, per-user volume, and the soundboard.
 - **Video:** watching Go Live, sending Go Live, and camera, with hardware H.264 encode and decode through Media
   Foundation.
 - **Clips:** hardware H.264 High-profile VBR (BT.709) rolling buffer up to 1080p60 / 1440p60 with a built-in clip
-  editor and keybind.
+  editor and keybind, and an optional voice command ("gravecord, clip that") that is recognised on your PC.
 - **Diagnostics:** the voice connection popout shows live ping and packet loss.
 
 ### Settings
@@ -796,8 +802,8 @@ Run `target\release\gravecord.exe` from the repository root, so it finds `app\as
 
 The workspace builds on x86_64 Linux and the app has run there under X11; Wayland and Vulkan rendering, which gpui
 supports, are not tested on real desktops yet. The tray, system-wide keybinds, screen sharing and the camera are
-implemented. Sharing system audio,
-the overlay, game clips and web content (Activities, embedded players) are not
+implemented. A shared screen or window is encoded as H.264 (AV1 and H.265 are Windows only) and carries the sound
+of the applications you choose. The overlay, game clips and web content (Activities, embedded players) are not
 available there yet. On Ubuntu 24.04:
 
 ```bash
@@ -870,6 +876,7 @@ crates/
   dc-winaudio     Windows audio pieces of the voice stack
   dc-media        camera, screen and system-audio capture, H.264 encode and decode
   dc-clips        Clips: the rolling buffer of the Go Live stream
+  dc-keyword      hears "gravecord, clip that"
   dc-callsim      call simulator for tests
   dc-hotkey       system-wide push to talk
   dc-detect       game detection
@@ -939,7 +946,11 @@ If you share a fork, keep the credit, say that it's based on gravecord and give 
   names the file it follows.
 - **[ClearURLs](https://github.com/ClearURLs/Rules)** rules (LGPL-3.0), bundled in
   `app/assets/plugins/clearurls-rules.json`.
-- **[DeepFilterNet](https://github.com/Rikorose/DeepFilterNet)** (MIT OR Apache-2.0) for noise suppression.
+- **[DPDFNet](https://github.com/ceva-ip/DPDFNet)** by Ceva (Apache-2.0): the noise suppression model, run by
+  `crates/dc-denoise`.
+- **[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)** by the k2-fsa project (Apache-2.0): the keyword spotting
+  model `sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01`, run by `crates/dc-keyword`.
+- The voice tests talk with eight sentences of the CSTR VCTK corpus (University of Edinburgh, CC BY 4.0).
 - Fonts and some artwork load at run time from Discord's own servers, as they do in the official client. No extracted
   Discord assets are stored in this repository.
 
@@ -948,4 +959,4 @@ If you share a fork, keep the credit, say that it's based on gravecord and give 
 AI coding tools were used in developing and debugging this client. My focus has been on matching the official client:
 comparing builds with captures of it, identifying discrepancies, testing real calls and prioritizing fixes.
 
-Noise suppression uses the DeepFilterNet machine-learning model when enabled.
+Noise suppression uses the DPDFNet machine-learning model (or optional NVIDIA Audio Effects SDK) when enabled. The clips' voice command uses a small keyword spotting model when enabled. Both run on your PC.

@@ -2328,7 +2328,7 @@ impl Root {
             .p(px(4.))
             .gap(px(4.))
             .rounded(px(crate::ui::theme_radius(12.)))
-            .bg(color("--background-base-lowest"))
+            .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
             .flex()
             .child(tab(
                 Tab::Applications,
@@ -2536,7 +2536,7 @@ impl Root {
                 .p(px(4.))
                 .gap(px(4.))
                 .rounded(px(crate::ui::theme_radius(12.)))
-                .bg(color("--background-base-lowest"))
+                .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
                 .flex()
                 .child(div().id("golive-sd").child(pill_item("SD", true, false)))
                 .child(
@@ -3241,7 +3241,7 @@ impl Root {
                         .p(px(4.))
                         .gap(px(4.))
                         .rounded(px(crate::ui::theme_radius(12.)))
-                        .bg(color("--background-base-lowest"))
+                        .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
                         .flex()
                         .children(pills),
                 )

@@ -1323,7 +1323,6 @@ impl Root {
             let mut editor = Editor::new(style, cx);
             editor.set_placeholder(placeholder);
             editor.set_text(text);
-            editor.set_reports_all_edits(true);
             if multiline {
                 editor.set_enter_inserts_newline(true);
             } else {
@@ -3229,6 +3228,7 @@ impl Root {
                 Resized::Allow => "automod-allow-resize",
                 Resized::Regex => "automod-regex-resize",
             })
+            .touch_drag()
             .absolute()
             .right(px(0.))
             .bottom(px(0.))
@@ -5204,16 +5204,10 @@ mod tests {
             user_limit: 0,
             bitrate: 64_000,
             video_quality_mode: 1,
-            rtc_region: None,
+            extras: dc_state::Extras::default(),
             flags: 0,
             default_auto_archive_duration: None,
             nsfw: false,
-            available_tags: Vec::new(),
-            default_sort_order: None,
-            default_forum_layout: 0,
-            default_reaction_emoji: None,
-            linked_lobby_application_id: None,
-            member_list_id: None,
             application_id: None,
         }
     }

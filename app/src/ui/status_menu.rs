@@ -751,7 +751,16 @@ impl Root {
             .text_color(if open { strong } else { default })
             .when(open, |this| this.bg(hover_bg))
             .hover(move |style| style.bg(hover_bg).text_color(strong))
-            .child(div().size(px(16.)).flex_none().child(leading))
+            // `.menuItemIcon_nitlyF`: a 16px slot with the icon in its middle.
+            .child(
+                div()
+                    .size(px(16.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(leading),
+            )
             .child(div().flex_1().min_w(px(0.)).truncate().child(label.into()))
             .children(trailing)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -1662,8 +1671,7 @@ impl Root {
                 .px(px(10.))
                 .rounded(px(crate::ui::theme_radius(4.)))
                 .flex()
-                .when(has_detail, |this| this.items_start())
-                .when(!has_detail, |this| this.items_center())
+                .items_center()
                 .gap(px(10.))
                 .cursor_pointer()
                 .when(lit, |this| this.bg(color("--interactive-background-hover")))
@@ -1671,7 +1679,6 @@ impl Root {
                 .child(
                     div()
                         .flex_none()
-                        .when(has_detail, |this| this.mt(px(4.)))
                         .child(if focus {
                             icon("pm_dnd_bell", 12., "--interactive-icon-default")
                         } else {
@@ -1724,7 +1731,6 @@ impl Root {
                     this.child(
                         div()
                             .flex_none()
-                            .when(has_detail, |this| this.mt(px(1.)))
                             .child(icon("pm_chevron", 16., "--interactive-icon-default")),
                     )
                 })
@@ -2355,12 +2361,14 @@ impl Root {
     }
 }
 
+/// The status icons of the profile's status row and the picker (module 993382) are module 935154's, in its raw colours,
+/// which a colour theme does not mix.
 fn status_tint(status: &str) -> &'static str {
     match status {
-        "dnd" => "--icon-status-dnd",
-        "idle" => "--icon-status-idle",
-        "invisible" | "offline" => "--icon-status-offline",
-        _ => "--icon-status-online",
+        "dnd" => "--red-new-46",
+        "idle" => "--yellow-new-30",
+        "invisible" | "offline" => "--neutral-34",
+        _ => "--green-new-38",
     }
 }
 

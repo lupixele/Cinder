@@ -1944,7 +1944,7 @@ impl Root {
                 .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
-                .bg(color("--background-base-lower"))
+                .bg(crate::ui::settings::client_theme::solid("--background-base-lower"))
                 .flex()
                 .items_center()
                 .justify_between()
@@ -2063,6 +2063,7 @@ impl Root {
         };
         let picture = div()
             .id("image-crop-picture")
+            .touch_drag()
             .flex_none()
             .relative()
             .left(px(editor.offset.x as f32))

@@ -19,11 +19,16 @@
 //! package anyway and stamps it dirty, as does `GRAVECORD_PACKAGE_SKIP_BUILD` (which needs `--allow-dirty`). `--check`
 //! runs the source checks alone. The signed update manifest is unchanged: the stamp is inside the app, not in it.
 //!
+//! `--update-from <folder>` also writes `gravecord-update-<version>.exe` for every `gravecord-<version>.exe` in the
+//! folder: a signed setup that carries the exe as a patch against that version's (`dc_setup::payload`), a third of the
+//! size. The updater of an installed copy of exactly that build takes it instead of the whole setup.
+//!
 //! The release build uses the static C runtime, so neither exe imports VCRUNTIME140. It goes to its own target folder
 //! so the flag change never invalidates the normal release cache.
 
 use anyhow::{Context, Result, bail};
 use dc_setup::payload::{self, Archive};
+use sha2::{Digest as _, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -177,13 +182,15 @@ pub fn check(repo: &Path) -> Result<()> {
     }
 }
 
-/// `cargo xtask package [--channel nightly] [--allow-dirty] [--portable-zip] [--unsigned]`, or `cargo xtask package
+/// `cargo xtask package [--channel nightly] [--allow-dirty] [--portable-zip] [--unsigned]
+/// [--update-from <folder>]`, or `cargo xtask package
 /// --check-update <setup>`.
 pub fn run_args(repo: &Path, args: &[&str]) -> Result<()> {
     let mut nightly = false;
     let mut allow_dirty = false;
     let mut zip = false;
     let mut unsigned = false;
+    let mut update_from = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match *arg {
@@ -194,17 +201,28 @@ pub fn run_args(repo: &Path, args: &[&str]) -> Result<()> {
             "--allow-dirty" => allow_dirty = true,
             "--portable-zip" => zip = true,
             "--unsigned" => unsigned = true,
+            "--update-from" => match rest.next() {
+                Some(folder) => update_from = Some(PathBuf::from(folder)),
+                None => bail!("--update-from takes a folder of gravecord-<version>.exe files"),
+            },
             "--check-update" => match (rest.next(), rest.next()) {
                 (Some(setup), None) => return check_update(repo, Path::new(setup)),
                 _ => bail!("cargo xtask package --check-update <setup>"),
             },
             other => bail!(
                 "unknown argument {other}: cargo xtask package [--check | --channel nightly | --allow-dirty | \
-                 --portable-zip | --unsigned | --check-update <setup>]"
+                 --portable-zip | --unsigned | --update-from <folder> | --check-update <setup>]"
             ),
         }
     }
-    run(repo, nightly, allow_dirty, zip, unsigned)
+    run(
+        repo,
+        nightly,
+        allow_dirty,
+        zip,
+        unsigned,
+        update_from.as_deref(),
+    )
 }
 
 /// The public key the app is built with, read from `app/src/release_key.rs`.
@@ -430,8 +448,9 @@ pub(crate) fn release_key(
 /// The update manifest for a setup body, as the app reads it (`updater::verify_signed`). Its SHA-256 reads the two
 /// header fields an Authenticode signature rewrites as zeros (`dc_release::authenticode::digest`); the stub has
 /// them zeroed (`run`), so it is also the plain SHA-256 that installed 0.3.0 copies check.
-fn update_manifest(version: &str, channel: &str, body: &[u8]) -> Vec<u8> {
-    let manifest = serde_json::json!({
+/// `from` is the build a small update patches.
+fn update_manifest(version: &str, channel: &str, body: &[u8], from: Option<&Base>) -> Vec<u8> {
+    let mut manifest = serde_json::json!({
         "format": 1,
         "version": version,
         "channel": channel,
@@ -441,7 +460,80 @@ fn update_manifest(version: &str, channel: &str, body: &[u8]) -> Vec<u8> {
             "sha256": hex(&dc_release::authenticode::digest(body)),
         },
     });
+    if let Some(from) = from {
+        manifest["package"]["name"] = from.update_name().into();
+        manifest["from"] = serde_json::json!({
+            "version": from.version,
+            "sha256": hex(&Sha256::digest(&from.exe)),
+        });
+    }
     serde_json::to_vec(&manifest).expect("a manifest is valid JSON")
+}
+
+/// An earlier build a small update is made for.
+struct Base {
+    version: String,
+    exe: Vec<u8>,
+}
+
+impl Base {
+    /// The asset's name, which the updater reads the version from (`app/src/updater.rs`).
+    fn update_name(&self) -> String {
+        format!("gravecord-update-{}.exe", self.version)
+    }
+}
+
+/// The builds in `folder`, but not `version` itself.
+fn bases(folder: &Path, version: &str) -> Result<Vec<Base>> {
+    let mut bases = Vec::new();
+    let files = std::fs::read_dir(folder)
+        .with_context(|| format!("could not read {}", folder.display()))?;
+    for file in files {
+        let path = file?.path();
+        let named = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix("gravecord-")?.strip_suffix(".exe"));
+        if let Some(named) = named.filter(|named| *named != version) {
+            bases.push(Base {
+                version: named.to_owned(),
+                exe: std::fs::read(&path)?,
+            });
+        }
+    }
+    bases.sort_by(|a, b| a.version.cmp(&b.version));
+    Ok(bases)
+}
+
+/// Writes the small update for each of `bases` into `dist`, and removes those of earlier packages.
+fn write_updates(
+    dist: &Path,
+    stub: &[u8],
+    archive: &Archive,
+    channel: &str,
+    key: &ed25519_dalek::SigningKey,
+    bases: &[Base],
+) -> Result<()> {
+    for old in std::fs::read_dir(dist)?.flatten() {
+        let name = old.file_name().to_string_lossy().into_owned();
+        if name.starts_with("gravecord-update-") && name.ends_with(".exe") {
+            std::fs::remove_file(old.path())?;
+        }
+    }
+    for base in bases {
+        let image = payload::append(stub, &archive.as_patch(&base.exe)?)?;
+        let image = sign(&image, &archive.version, channel, key, Some(base))?;
+        let path = dist.join(base.update_name());
+        write_replacing(&path, &image)
+            .with_context(|| format!("could not write {}", path.display()))?;
+        println!(
+            "update from {}: {} ({:.1} MiB)",
+            base.version,
+            path.display(),
+            image.len() as f64 / 1048576.0
+        );
+    }
+    Ok(())
 }
 
 /// `body` with its update manifest and the manifest's signature after it. The manifest ends in as many spaces as
@@ -452,9 +544,10 @@ fn sign(
     version: &str,
     channel: &str,
     key: &ed25519_dalek::SigningKey,
+    from: Option<&Base>,
 ) -> Result<Vec<u8>> {
     use ed25519_dalek::Signer;
-    let mut manifest = update_manifest(version, channel, body);
+    let mut manifest = update_manifest(version, channel, body, from);
     let fixed = body.len() + dc_release::SIGNATURE_LEN + dc_release::FOOTER_LEN;
     while !((fixed + manifest.len()) as u64).is_multiple_of(dc_release::authenticode::ALIGN) {
         manifest.push(b' ');
@@ -573,7 +666,14 @@ fn nightly_stamp(since_epoch: u64) -> String {
 /// `cargo xtask package` (stable) or `cargo xtask package --channel nightly` (a tester build: version
 /// `<app version>-nightly.<UTC stamp>`, written to `cinder-dist/nightly`). Publishing the nightly is copying its
 /// `cinder-setup.exe` and `update.json` to the `nightly` release of the update repository.
-pub fn run(repo: &Path, nightly: bool, allow_dirty: bool, zip: bool, unsigned: bool) -> Result<()> {
+pub fn run(
+    repo: &Path,
+    nightly: bool,
+    allow_dirty: bool,
+    zip: bool,
+    unsigned: bool,
+    update_from: Option<&Path>,
+) -> Result<()> {
     // Before anything writes into the tree (the key source below): the tree must be the commit it says it is.
     let source = read_source(repo)?;
     let skip_build = std::env::var_os("GRAVECORD_PACKAGE_SKIP_BUILD").is_some();
@@ -617,6 +717,7 @@ pub fn run(repo: &Path, nightly: bool, allow_dirty: bool, zip: bool, unsigned: b
     let archive = Archive {
         version: version.clone(),
         entries: payload::collect(&app_exe, &assets)?,
+        patch: None,
     };
     // The stub names no signature (checksum and security directory zero), so the manifest's hash is the plain one.
     let mut stub = std::fs::read(&stub_path)?;
@@ -624,7 +725,7 @@ pub fn run(repo: &Path, nightly: bool, allow_dirty: bool, zip: bool, unsigned: b
     let image = payload::append(&stub, &archive)?;
     let channel = if nightly { "nightly" } else { "stable" };
     let image = match &key {
-        Some(key) => sign(&image, &version, channel, key)?,
+        Some(key) => sign(&image, &version, channel, key, None)?,
         None => image,
     };
     let setup = dist.join("cinder-setup.exe");
@@ -647,6 +748,11 @@ pub fn run(repo: &Path, nightly: bool, allow_dirty: bool, zip: bool, unsigned: b
         std::fs::metadata(&app_exe)?.len() as f64 / 1048576.0,
         std::fs::metadata(&stub_path)?.len() as f64 / 1048576.0,
     );
+
+    if let (Some(key), Some(folder)) = (&key, update_from) {
+        let bases = bases(folder, &version)?;
+        write_updates(&dist, &stub, &archive, channel, key, &bases)?;
+    }
 
     if key.is_none() {
         println!("{UNSIGNED}");
@@ -798,10 +904,11 @@ mod tests {
         let archive = Archive {
             version: "0.3.1".into(),
             entries: payload::collect(&exe, &assets).unwrap(),
+            patch: None,
         };
         let stub = dc_release::authenticode::test_image(4096 + 3);
         let image = payload::append(&stub, &archive).unwrap();
-        let signed = sign(&image, "0.3.1", "stable", &key).unwrap();
+        let signed = sign(&image, "0.3.1", "stable", &key, None).unwrap();
         let setup = base.join("cinder-setup.exe");
         std::fs::write(&setup, &signed).unwrap();
         let public = key.verifying_key().to_bytes();
@@ -828,13 +935,48 @@ mod tests {
         std::fs::write(&setup, &damaged).unwrap();
         assert!(crate::legacy_v0_3_0::check(&setup, "0.3.1", &public).is_err());
         let other = signing_key(&base.join("other-keys")).unwrap();
-        std::fs::write(&setup, sign(&image, "0.3.1", "stable", &other).unwrap()).unwrap();
+        std::fs::write(&setup, sign(&image, "0.3.1", "stable", &other, None).unwrap()).unwrap();
         assert!(crate::legacy_v0_3_0::check(&setup, "0.3.1", &public).is_err());
         // Unsigned: 0.3.0 refuses it and it carries no update manifest, but the installer still reads its payload.
         std::fs::write(&setup, &image).unwrap();
         assert!(crate::legacy_v0_3_0::check(&setup, "0.3.1", &public).is_err());
         assert!(signed_version(&image).is_err());
         assert_eq!(payload::load(&setup).unwrap().archive.unwrap(), archive);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_small_update_is_written_for_each_earlier_build() {
+        let base = scratch("small-update");
+        let key = signing_key(&base.join("keys")).unwrap();
+        let (exe, assets) = source(&base, "0.3.1");
+        let archive = Archive {
+            version: "0.3.1".into(),
+            entries: payload::collect(&exe, &assets).unwrap(),
+            patch: None,
+        };
+        let history = base.join("history");
+        let dist = base.join("small-dist");
+        std::fs::create_dir_all(&history).unwrap();
+        std::fs::create_dir_all(&dist).unwrap();
+        std::fs::write(history.join("gravecord-0.3.0.exe"), b"old exe").unwrap();
+        std::fs::write(history.join("gravecord-0.3.1.exe"), b"this one").unwrap();
+        std::fs::write(dist.join("gravecord-update-0.2.0.exe"), b"last time's").unwrap();
+        let bases = bases(&history, "0.3.1").unwrap();
+        let stub = dc_release::authenticode::test_image(4096);
+        write_updates(&dist, &stub, &archive, "stable", &key, &bases).unwrap();
+        let written: Vec<_> = std::fs::read_dir(&dist)
+            .unwrap()
+            .map(|file| file.unwrap().file_name())
+            .collect();
+        assert_eq!(written, ["gravecord-update-0.3.0.exe"]);
+        let update = std::fs::read(dist.join("gravecord-update-0.3.0.exe")).unwrap();
+        verify_through_signature(&update, "0.3.1", &key.verifying_key().to_bytes()).unwrap();
+        let install = base.join("install");
+        std::fs::create_dir_all(&install).unwrap();
+        std::fs::write(install.join("cinder.exe"), b"old exe").unwrap();
+        let carried = payload::read(&update).unwrap().unwrap();
+        assert_eq!(carried.resolve(&install).unwrap(), archive);
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -917,7 +1059,7 @@ mod tests {
         let again = signing_key(&base.join("keys")).unwrap();
         assert_eq!(key.to_bytes(), again.to_bytes());
         let body = b"stub and payload".to_vec();
-        let signed = sign(&body, "0.0.0-nightly.202611171830", "nightly", &key).unwrap();
+        let signed = sign(&body, "0.0.0-nightly.202611171830", "nightly", &key, None).unwrap();
         let (b, manifest, signature) = dc_release::split(&signed).unwrap();
         assert_eq!(b, body.as_slice());
         key.verifying_key()

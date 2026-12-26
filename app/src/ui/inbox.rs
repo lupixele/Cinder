@@ -1038,7 +1038,7 @@ impl Root {
             Some(super::Reference::Loaded(target)) => {
                 let mention = message.mention_user_ids.contains(&target.author.id);
                 Some(
-                    self.reply_preview(message.id, &target, mention, false, None)
+                    self.reply_preview(message.id, &target, mention, false, None, None)
                         .into_any_element(),
                 )
             }
@@ -1354,7 +1354,7 @@ impl Root {
                         div()
                             .size(px(80.))
                             .rounded(px(crate::ui::theme_radius(9999.)))
-                            .bg(color("--background-base-low"))
+                            .bg(crate::ui::settings::client_theme::solid("--background-base-low"))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1528,7 +1528,7 @@ impl Root {
                     .rounded(px(crate::ui::theme_radius(12.)))
                     .border_1()
                     .border_color(color("--border-subtle"))
-                    .bg(color("--background-base-lowest"))
+                    .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
                     .child(
                         div()
                             .relative()
@@ -1847,7 +1847,7 @@ impl Root {
                     .size(px(40.))
                     .flex_none()
                     .rounded(px(crate::ui::theme_radius(9999.)))
-                    .bg(color("--background-base-low"))
+                    .bg(crate::ui::settings::client_theme::solid("--background-base-low"))
                     .flex()
                     .items_center()
                     .justify_center()

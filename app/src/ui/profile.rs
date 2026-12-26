@@ -4,7 +4,6 @@
 
 use super::motion::{PopKind, PopSide, Popout as _};
 use super::{Root, avatar_source, color, icon};
-use crate::net::Request;
 use dc_state::{Id, User};
 use gpui::{
     AnyElement, BoxShadow, Context, Focusable, FontWeight, Hsla, IntoElement, Pixels, Point, Rgba,
@@ -127,6 +126,10 @@ impl Root {
                 .left_0()
                 .size_full(),
             )
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, _, _, _| this.press_profile(user)),
+            )
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 let anchor = this.tip_anchors.borrow().get(&lookup).copied();
@@ -164,16 +167,7 @@ impl Root {
         self.cover_profile_spoilers(user);
         self.clear_profile_popout();
         self.close_competing_popouts(super::keyboard::Layer::Profile);
-        let mut route = format!(
-            "/users/{user}/profile?type=popout&with_mutual_guilds={other}&with_mutual_friends={other}&with_mutual_friends_count=false"
-        );
-        if let Some(guild) = self.guild {
-            route.push_str(&format!("&guild_id={guild}"));
-        }
-        let _ = self.requests.send(Request::Fetch {
-            key: profile_key(user),
-            route,
-        });
+        self.fetch_popout_profile(user);
         let message = other.then(|| self.popout_message(user, cx));
         self.profile = Some(Popout {
             user,
@@ -194,6 +188,33 @@ impl Root {
         self.request_profile_images(user);
         self.prefetch_known_wishlist(user);
         cx.notify();
+    }
+
+    /// What the popout of `user` reads (module 342296 `U`), unless it is on its way or was read within the minute
+    /// (`fetch_user_profile`).
+    fn fetch_popout_profile(&mut self, user: Id) {
+        let other = self
+            .stores
+            .current_user
+            .as_ref()
+            .is_none_or(|current| current.id != user);
+        let mut route = format!(
+            "/users/{user}/profile?type=popout&with_mutual_guilds={other}&with_mutual_friends={other}&with_mutual_friends_count=false"
+        );
+        if let Some(guild) = self.guild {
+            route.push_str(&format!("&guild_id={guild}"));
+        }
+        self.fetch_user_profile(user, route);
+    }
+
+    /// `user`'s name or avatar was pressed: the popout's reads start before the click lands. The official popout does
+    /// the same on mouse down (`handlePreload` of module 453903 with the `preload` of module 342296).
+    pub(super) fn press_profile(&mut self, user: Id) {
+        if self.stores.current_user.is_none() || crate::plugin_on!("AlwaysExpandProfiles") {
+            return;
+        }
+        self.fetch_popout_profile(user);
+        self.request_profile_images(user);
     }
 
     fn profile_user(&self, user: Id) -> User {
@@ -1140,9 +1161,10 @@ pub(super) fn status_text(prompt: &str, muted: Rgba) -> impl IntoElement {
         gpui::ImageFormat::Svg,
         svg.into_bytes(),
     ));
-    let mut italic = gpui::font(super::SANS);
+    let mut italic = gpui::font(super::ui_font());
     italic.style = gpui::FontStyle::Italic;
     italic.features = super::kerning();
+    italic.letter_spacing = super::ui_letter_spacing();
     let piece =
         |text: &str, image: Option<(std::sync::Arc<gpui::Image>, Pixels)>| crate::inline::Piece {
             text: text.to_owned(),
@@ -1169,6 +1191,56 @@ pub(super) fn status_text(prompt: &str, muted: Rgba) -> impl IntoElement {
         )
         .direction(crate::inline::Direction::AutoStart),
     )
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod press_tests {
+    use super::super::Root;
+    use crate::net::{Request, RequestQueue, Update, request_channel};
+    use serde_json::json;
+
+    fn reads(queue: &mut RequestQueue) -> usize {
+        std::iter::from_fn(|| queue.try_recv())
+            .filter(|request| matches!(request, Request::Fetch { key, .. } if key == "profile:4"))
+            .count()
+    }
+
+    #[test]
+    fn a_press_reads_the_profile_and_the_click_does_not_read_it_again() {
+        std::thread::Builder::new()
+            .stack_size(128 << 20)
+            .spawn(|| {
+                let mut app = gpui::TestAppContext::single();
+                let (requests, mut queue) = request_channel();
+                let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+                let (root, cx) = app.add_window_view(|_, cx| Root::new(requests, updates, cx));
+                root.update(cx, |root, cx| {
+                    root.stores.dispatch(
+                        "READY",
+                        &json!({"user": {"id": "1", "username": "me"}, "guilds": []}),
+                    );
+                    root.ready = true;
+                    reads(&mut queue);
+                    root.press_profile(4);
+                    assert_eq!(reads(&mut queue), 1);
+                    root.open_profile(4, gpui::Bounds::default(), false, cx);
+                    assert_eq!(reads(&mut queue), 0, "it is on its way");
+                    root.update(
+                        Update::Fetched {
+                            key: "profile:4".into(),
+                            body: json!({"user": {"id": "4", "username": "a"}}),
+                        },
+                        cx,
+                    );
+                    root.press_profile(4);
+                    root.open_profile(4, gpui::Bounds::default(), false, cx);
+                    assert_eq!(reads(&mut queue), 0, "it was read just now");
+                });
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 }
 
 #[cfg(test)]

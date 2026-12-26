@@ -239,6 +239,7 @@ impl Root {
         let pick_up = pick.clone();
         let saturation_box = div()
             .id("colour-box")
+            .touch_drag()
             .relative()
             .w(px(220.))
             .h(px(150.))

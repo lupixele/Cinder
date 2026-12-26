@@ -1119,7 +1119,7 @@ impl Root {
                         super::modal::Tone::Critical,
                         move |this, _, _| {
                             let _ = this.requests.send(Request::Rest {
-                                key: None,
+                                key: Some(super::saved::TELL_REFUSAL.to_owned()),
                                 method: reqwest::Method::DELETE,
                                 route: format!("/webhooks/{hook}"),
                                 body: None,
@@ -1149,6 +1149,7 @@ impl Root {
             .cursor_pointer()
             .flex()
             .items_center()
+            .letter_spacing(px(0.))
             .text_size(px(16.))
             .line_height(px(20.))
             .font_weight(FontWeight(500.))
@@ -1584,7 +1585,7 @@ impl Root {
                     content,
                     move |this, _, _, cx| {
                         let _ = this.requests.send(Request::Rest {
-                            key: None,
+                            key: Some(super::saved::TELL_REFUSAL.to_owned()),
                             method: reqwest::Method::DELETE,
                             route: format!("/invites/{revoke}"),
                             body: None,
@@ -1981,7 +1982,7 @@ impl Root {
                         super::modal::Tone::CriticalSecondary,
                         move |this, _, _| {
                             let _ = this.requests.send(Request::Rest {
-                                key: None,
+                                key: Some(super::saved::TELL_REFUSAL.to_owned()),
                                 method: reqwest::Method::DELETE,
                                 route: format!("/guilds/{guild}/bans/{user}"),
                                 body: None,

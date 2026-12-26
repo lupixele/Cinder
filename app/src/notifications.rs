@@ -124,18 +124,6 @@ pub fn restore_window(window: &gpui::Window) {
     window.activate_window();
 }
 
-/// Hides the main window without destroying it (used when a background launch update check discovers an
-/// available update and hands off to the update splash window).
-pub fn hide_window(window: &gpui::Window) {
-    if storage::is_capture_run() {
-        return;
-    }
-    #[cfg(windows)]
-    window_hook::hide(window);
-    #[cfg(not(windows))]
-    window.minimize_window();
-}
-
 pub struct Notice {
     pub channel: Id,
     pub message: Id,
@@ -169,7 +157,8 @@ pub struct Runtime {
 }
 impl Runtime {
     pub fn new(updates: UnboundedSender<Update>) -> Self {
-        let capture = storage::is_capture_run();
+        // Tests make many roots: none may start the worker, which clears the user's own notifications.
+        let capture = storage::is_capture_run() || cfg!(test);
         #[cfg(windows)]
         let taskbar_generation = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         #[cfg(windows)]

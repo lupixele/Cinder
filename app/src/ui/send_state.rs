@@ -586,11 +586,8 @@ impl Root {
             });
         let guild_latest = self
             .stores
-            .guilds
-            .iter()
-            .flat_map(|guild| guild.channels.iter())
-            .find(|known| known.id == channel)
-            .and_then(|known| known.last_message_id)
+            .guild_channel(channel)
+            .and_then(|(_, known)| known.last_message_id)
             .unwrap_or(0);
         let dm_latest = self
             .stores
@@ -977,12 +974,7 @@ impl Root {
             .private_channels
             .iter()
             .find(|known| known.id == channel);
-        let guild_channel = self
-            .stores
-            .guilds
-            .iter()
-            .flat_map(|guild| guild.channels.iter())
-            .find(|known| known.id == channel);
+        let guild_channel = self.stores.guild_channel(channel).map(|(_, known)| known);
         ChannelFacts {
             slowmode_seconds: guild_channel.map_or(0, |known| known.rate_limit_per_user),
             is_dm: private.is_some_and(|known| known.kind == 1),
@@ -1270,13 +1262,12 @@ impl Root {
                 // The bar reaches above its row, so it has to keep the row's hover alive; leaving it for somewhere
                 // outside its message ends it.
                 if *inside {
-                    this.hovered = Some(id);
+                    this.hover_row(Some(id), cx);
                 } else if this.hovered == Some(id)
                     && !super::hover_bar::row_contains(id, window.mouse_position())
                 {
-                    this.hovered = None;
+                    this.hover_row(None, cx);
                 }
-                cx.notify();
             }))
             .absolute()
             .top(px(top))

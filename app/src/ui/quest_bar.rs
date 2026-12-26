@@ -1711,7 +1711,7 @@ pub(super) fn progress_badge_with_media(
         .flex_none()
         .size(px(size))
         .rounded(px(outer_radius))
-        .bg(color("--background-base-lowest"))
+        .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
         .flex()
         .items_center()
         .justify_center()

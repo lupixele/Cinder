@@ -6,6 +6,7 @@
 use super::motion::{PopKind, PopSide, Popout as _};
 use super::{
     Root, SANS, Theme, color, font, hsla, kerning, selection_highlight, shadow_border, theme,
+    ui_font,
 };
 use crate::inline::{BoxStyle, COMMAND_POPOUT_BLOCK_OFFSET, Piece, inline};
 use crate::net::{Request, is_fetch_failure};
@@ -389,7 +390,7 @@ pub(super) fn fetch_route(channel: Id, message: Id) -> String {
     format!("/channels/{channel}/messages/{message}/interaction-data")
 }
 
-fn shadow_high() -> gpui::BoxShadow {
+pub(super) fn shadow_high() -> gpui::BoxShadow {
     let light = theme() == Theme::Light;
     gpui::BoxShadow {
         color: gpui::hsla(0., 0., 0., if light { 0.12 } else { 0.24 }),
@@ -668,8 +669,9 @@ impl Root {
         let mut pieces = Vec::with_capacity(parts.len());
         let mut click_users = Vec::with_capacity(parts.len());
         for part in parts {
-            let mut run_font: Font = font(SANS);
+            let mut run_font: Font = font(ui_font());
             run_font.features = kerning();
+            run_font.letter_spacing = super::ui_letter_spacing();
             run_font.fallbacks = Some(crate::intl::font_fallbacks());
             let (piece_color, boxed, hover, user_click) = match part.style {
                 PartStyle::Default => (hsla("--text-default"), None, None, None),
@@ -1261,6 +1263,7 @@ mod window_tests {
                             }
                         }
                     }),
+                    Vec::new(),
                     cx,
                 );
             });

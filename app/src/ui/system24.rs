@@ -74,6 +74,7 @@ pub(super) fn radii() -> dc_themes::ThemeRadii {
         avatar: Some(0.),
         rail_icon: Some(0.),
         square_status: true,
+        uncut_party_avatars: true,
         universal: Some(0.),
     }
 }

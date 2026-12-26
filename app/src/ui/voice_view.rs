@@ -282,6 +282,14 @@ pub(super) fn fullscreen_panel_metrics(
     (stage_w, stage_h, chat_room, chat_width, docked)
 }
 
+/// The call's panel under a floating-panel theme (`.callContainer_hbKzX7`, `.callContainer_DwQMm_`).
+pub(super) fn call_panel(layout: dc_themes::ThemeLayout, body: AnyElement) -> gpui::Div {
+    super::theme_panel("panel-frame-call", layout, body)
+        .size_full()
+        .when(!super::has_theme_panel_labels(), |panel| {
+            panel.overflow_hidden()
+        })
+}
 /// The four checkboxes of the More Options menu; all on until the person changes them.
 pub(super) fn call_setting(key: &str) -> bool {
     storage::get(key)
@@ -534,6 +542,11 @@ pub(super) struct State {
     pub popout_on_top: bool,
     /// The call the view was last built for (guild, channel), for what a tile looks up by its stream's key.
     pub shown_call: (Id, Id),
+    /// The grid of the call this account is in, and that of one it looks at from outside (both can be on screen while
+    /// the call is popped out).
+    pub(super) grids: [Grid; 2],
+    /// The people whose camera's tile the grid has scrolled out of view.
+    pub(super) offscreen_cameras: HashSet<Id>,
     /// The red button of the tray shows Stop Watching, not Disconnect (`D` of `eT` in module 105225: it changes
     /// once the button has shrunk).
     pub end_shows_stream: std::cell::Cell<bool>,
@@ -566,6 +579,13 @@ pub(super) struct State {
     pub(super) background: super::call_background::State,
 }
 
+/// The call whose grid was drawn last (guild, channel), and how far it is scrolled.
+#[derive(Default)]
+pub(super) struct Grid {
+    pub(super) call: Option<(Id, Id)>,
+    pub(super) scroll: gpui::ScrollHandle,
+}
+
 impl Default for State {
     fn default() -> Self {
         Self {
@@ -595,6 +615,8 @@ impl Default for State {
             end_shows_stream: std::cell::Cell::new(false),
             controls_bottom: std::cell::Cell::new(0.),
             shown_call: (0, 0),
+            grids: Default::default(),
+            offscreen_cameras: HashSet::new(),
             opener: std::cell::Cell::new(None),
             bar_press: std::cell::Cell::new(None),
             tile_menu: None,
@@ -850,11 +872,22 @@ pub(super) fn grid_layout(count: usize, width: f32, height: f32) -> GridLayout {
     }
 }
 
-/// The rows of `layout` that reach into a grid `height` high, and one more in case the view is a few pixels taller.
-fn grid_rows_in_view(layout: GridLayout, height: f32) -> usize {
-    let pitch = layout.tile_height + TILE_GAP;
-    let reaching = ((height - layout.pad_top) / pitch).ceil().max(0.) as usize;
-    (reaching + 1).min(layout.rows)
+/// From the top of one row of the grid's list to the next (`rowHeight` of module 511205).
+fn grid_row_pitch(layout: GridLayout) -> f32 {
+    layout.tile_height.floor() + TILE_GAP
+}
+
+/// The height the grid scrolls over: its rows and the list's paddings.
+fn grid_content_height(layout: GridLayout) -> f32 {
+    layout.pad_top + layout.rows as f32 * grid_row_pitch(layout) + layout.pad_bottom
+}
+
+/// The rows of `layout` that reach into a grid `height` high, scrolled down by `scrolled` (module 962125 builds these
+/// and no others).
+fn grid_rows_in_view(layout: GridLayout, height: f32, scrolled: f32) -> std::ops::Range<usize> {
+    let row_at = |y: f32| (y - layout.pad_top).max(0.) / grid_row_pitch(layout);
+    let end = (row_at(scrolled + height).ceil() as usize).min(layout.rows);
+    (row_at(scrolled).floor() as usize).min(end)..end
 }
 
 /// What a tile shows behind its name.
@@ -1417,6 +1450,7 @@ impl Root {
         !self.vv.idle.idle(now)
     }
 
+    /// The user with this id; one the stores do not know yet has only its id.
     pub(super) fn user_of(&self, id: Id) -> User {
         self.stores
             .users
@@ -1428,7 +1462,10 @@ impl Root {
                     .clone()
                     .filter(|user| user.id == id)
             })
-            .unwrap_or_default()
+            .unwrap_or_else(|| User {
+                id,
+                ..Default::default()
+            })
     }
 
     /// `useAvatarColor` (module 654107): the avatar's dominant colour, computed off the UI thread once the avatar has
@@ -1449,8 +1486,8 @@ impl Root {
                         let rgb = cx
                             .background_executor()
                             .spawn(async move {
-                                let decoded = image::load_from_memory(&bytes).ok()?;
-                                crate::palette::avatar_palette(decoded.to_rgba8().as_raw())
+                                let decoded = crate::pictures::load(&bytes)?;
+                                crate::palette::avatar_palette(decoded.into_rgba8().as_raw())
                                     .first()
                                     .copied()
                             })
@@ -2045,8 +2082,11 @@ impl Root {
             )
         } else {
             (
-                self.combined_sidebar_width(),
-                32. + super::rail_inset(false),
+                // Past a floating-panel theme's gaps, all but the one after the page.
+                self.combined_sidebar_width() + self.theme_layout_inset()
+                    - super::theme_layout().map_or(0., |layout| layout.gap),
+                self.chat_title_gap().unwrap_or_else(super::top_bar_height)
+                    + super::rail_inset(false),
             )
         }
     }
@@ -2336,8 +2376,10 @@ impl Root {
             .min_w(px(0.))
             .min_h(px(0.))
             .h_full()
-            .overflow_hidden()
-            .bg(mid("--background-base-lowest"))
+            .when(layout.is_none(), |view| {
+                view.overflow_hidden()
+                    .bg(mid("--background-base-lowest"))
+            })
             // Module 156652: a press wakes the controls as a move does; the pointer leaving the area makes it idle at once.
             .capture_any_mouse_down(cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
                 this.voice_view_moved(cx);
@@ -2411,7 +2453,9 @@ impl Root {
         for person in &everyone {
             let key = super::stream_previews::key_of(guild, channel, person.tile.user);
             match person.tile.kind {
-                TileKind::Stream if !person.tile.connected => self.stream_preview_want(key),
+                TileKind::Stream if !person.tile.connected && !person.ended => {
+                    self.stream_preview_want(key);
+                }
                 TileKind::User if !person.tile.going_live => {
                     self.stream_previews.forget(&key.to_string());
                 }
@@ -2499,6 +2543,9 @@ impl Root {
         if !outside && (focused.is_none() || activity_stage) {
             self.call_cameras.cancel();
         }
+        let grid_before = self.vv.grids[usize::from(outside)].call.take();
+        // The people whose camera is on in a tile of the grid that is scrolled out of view.
+        let mut offscreen = HashSet::new();
         let grid = if activity_stage {
             // Module 12830 (`VoiceChannelAppSurface`): 16:9 embedded app stage over `--black`.
             self.render_voice_channel_app_surface(
@@ -2530,34 +2577,47 @@ impl Root {
             if card {
                 self.request_image(ART_URL.to_owned(), ART_URL.to_owned());
             }
-            // The grid does not scroll: the rows that start below the view are clipped whole, so their tiles are not
-            // built (nor their pictures asked for).
-            let shown = layout.columns * grid_rows_in_view(layout, height);
+            // A list mounted anew, after a focused tile or another channel, starts at its top.
+            let grid = &mut self.vv.grids[usize::from(outside)];
+            grid.call = Some((guild, channel));
+            if grid_before != grid.call {
+                grid.scroll.set_offset(Point::default());
+            }
+            let grid_scroll = grid.scroll.clone();
+            // The rows out of view are not built, nor their pictures asked for.
+            let content_height = grid_content_height(layout);
+            let scrolled = (-f32::from(grid_scroll.offset().y))
+                .min(content_height - height)
+                .max(0.);
+            let in_view = grid_rows_in_view(layout, height, scrolled);
+            let first_row_top = layout.pad_top + in_view.start as f32 * grid_row_pitch(layout);
+            let shown = in_view.start * layout.columns..in_view.end * layout.columns;
             let mut tiles: Vec<AnyElement> = people
                 .iter()
-                .take(shown)
+                .take(shown.end)
+                .skip(shown.start)
                 .map(|person| self.tile(person, layout, false, false, cx))
                 .collect();
             // As in a list that unmounts them, the camera tiles not drawn stop waiting for a picture. A camera that went
             // off also drops an error it reached, drawn or not (module 803301 on RTC_CONNECTION_VIDEO).
             let now = std::time::Instant::now();
-            for person in people.iter().skip(shown) {
-                if person.tile.kind == TileKind::User {
+            for (index, person) in people.iter().enumerate() {
+                if !shown.contains(&index) && person.tile.kind == TileKind::User {
                     let mut ready = self.video_ready.borrow_mut();
                     if video_tiles::shows_video(&person.tile) {
                         ready.unseen(person.user.id);
+                        offscreen.insert(person.tile.user);
                     } else {
                         ready.observe(person.user.id, false, now);
                     }
                 }
             }
-            for inst in channel_activities
-                .iter()
-                .take(shown.saturating_sub(tiles.len()))
-            {
-                tiles.push(self.activity_grid_tile(inst, guild, channel, layout, cx));
+            for (index, inst) in channel_activities.iter().enumerate() {
+                if shown.contains(&(people.len() + index)) {
+                    tiles.push(self.activity_grid_tile(inst, guild, channel, layout, cx));
+                }
             }
-            if card && tiles.len() < shown {
+            if card && shown.contains(&(people.len() + channel_activities.len())) {
                 tiles.push(self.voice_invite_card(layout, cx));
             }
             let mut rows = Vec::new();
@@ -2578,19 +2638,38 @@ impl Root {
                         .into_any_element(),
                 );
             }
+            // Module 511205 draws the rows in a list with the thin scrollbar that fades (`thin_tqapBM fade_tqapBM`).
             div()
                 .absolute()
                 .inset_0()
-                .px(px(8.))
-                .pt(px(layout.pad_top))
-                .pb(px(layout.pad_bottom.max(0.)))
-                .flex()
-                .flex_col()
-                .gap(px(TILE_GAP))
-                .overflow_hidden()
-                .children(rows)
+                .child(
+                    div()
+                        .id("call-grid")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&grid_scroll)
+                        .child(
+                            div().relative().w_full().h(px(content_height)).child(
+                                div()
+                                    .absolute()
+                                    .top(px(first_row_top))
+                                    .left_0()
+                                    .right_0()
+                                    .px(px(8.))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(TILE_GAP))
+                                    .children(rows),
+                            ),
+                        ),
+                )
+                .child(super::scrollbar::thin_vertical_fade(grid_scroll))
                 .into_any_element()
         };
+        if !outside {
+            self.vv.offscreen_cameras = offscreen;
+            self.apply_offscreen_cameras();
+        }
         if outside {
             // `disableGradients: !inCall`, and the bottom centre is the join buttons of the caller; tile context menus
             // still mount inside the observing call view (module 175203).
@@ -3044,7 +3123,13 @@ impl Root {
             }
             failed
         };
-        let (background, theme_gradient) = if stream_tile || video_tiles::shows_video(&person.tile)
+        let selected = self.vv.focus.tile == Some((user_id, kind));
+        // The strip's copy of the focused tile plays no video (`!selected` in modules 555148 and 83982): a stream is
+        // an empty tile under its icon, a camera the avatar.
+        let copy = selected && preview;
+        let camera_failed = camera_failed && !copy;
+        let (background, theme_gradient) = if stream_tile
+            || (video_tiles::shows_video(&person.tile) && !copy)
         {
             (mid("--primary-700"), None)
         } else {
@@ -3071,14 +3156,13 @@ impl Root {
                     .object_fit(gpui::ObjectFit::Cover)
             });
         // The focused stream's quality and LIVE sit in the header instead.
-        let selected = self.vv.focus.tile == Some((user_id, kind));
         let is_focus = selected && !preview;
         let zoom_controls = stream_tile && is_focus && video;
         // Module 555148's stream tile (not focused) and 83982's tile of our own camera carry the AV warning of
         // module 275731 / 289552 (`av_errors`).
         let own_camera_tile =
             !stream_tile && self.stores.current_user.as_ref().map(|me| me.id) == Some(user_id);
-        let warning = if stream_tile && !is_focus {
+        let warning = if stream_tile && !selected {
             self.av_warning_icon(user_id, "tile", cx)
         } else if own_camera_tile {
             self.av_warning_icon(0, "tile", cx)
@@ -3227,6 +3311,7 @@ impl Root {
                     this.stream_zoom_wheel(event.position.x, event.position.y, delta_y, cx);
                     cx.stop_propagation();
                 }))
+                .touch_drag()
                 .on_mouse_down(
                     gpui::MouseButton::Left,
                     cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
@@ -3305,6 +3390,11 @@ impl Root {
                 ))
             })
             .when(!person.hidden && !person.ended, |this| {
+                let media = match person.tile.kind {
+                    TileKind::Stream if copy => TileMedia::None,
+                    TileKind::User if copy => TileMedia::Avatar,
+                    _ => media,
+                };
                 this.child(self.tile_media(media, person, layout, preview, cx))
             })
             .when(person.hidden, |this| {
@@ -3322,7 +3412,7 @@ impl Root {
             .when(camera_failed, |this| {
                 this.child(self.camera_failed_content(user_id, layout.tile_width, is_focus, cx))
             })
-            .when(loading && !person.hidden && !camera_failed, |this| {
+            .when(loading && !copy && !person.hidden && !camera_failed, |this| {
                 this.child(if stream_tile {
                     stream_loading(layout.tile_width, layout.tile_height)
                 } else {
@@ -3350,6 +3440,7 @@ impl Root {
             .when(
                 stream_tile
                     && !waiting
+                    && !copy
                     && !self.vv.popout_render
                     && self.stores.current_user.as_ref().map(|me| me.id) == Some(user_id)
                     && super::voice_video::pause_own_preview_unfocused()
@@ -3358,7 +3449,7 @@ impl Root {
             )
             // Module 175203, selectedScreen_7NOr2f. Keep the label
             // and options above this scrim, and the tile itself clickable.
-            .when(preview && selected, |this| {
+            .when(copy, |this| {
                 let glyph = if stream_tile {
                     "voice_view_stream"
                 } else if video_tiles::shows_video(&person.tile) {
@@ -4268,7 +4359,14 @@ impl Root {
             .left_0()
             .right_0()
             .h(px(49.))
-            .px(px(16.))
+            .pl(px(16.))
+            // `.video_hbKzX7.sidebarOpen_hbKzX7 .toolbar_ybUK7Z`: with the chat docked beside the call the title bar's
+            // buttons are over the chat.
+            .pr(px(if self.voice_chat_docked() {
+                16.
+            } else {
+                self.title_clearance(16., 0.)
+            }))
             .flex()
             .items_center()
             // `renderHeader` of module 540462 wraps the header in module 447404: the pointer over it holds the idle
@@ -6113,11 +6211,16 @@ impl Root {
             .map(|c| c.name.clone())
             .or_else(|| self.current_channel().map(|channel| channel.name.clone()))
             .unwrap_or_default();
+        let clearance = if overflow && docked_layout.is_none() {
+            self.title_clearance(9., 0.)
+        } else {
+            9.
+        };
         let header = div()
             .flex_none()
             .h(px(49.))
             .pl(px(15.))
-            .pr(px(9.))
+            .pr(px(clearance))
             .flex()
             .items_center()
             .gap(px(9.))
@@ -6267,8 +6370,6 @@ impl Root {
             self.call_column_width(0.)
         }
     }
-
-    /// The first row of a voice channel's chat: "Welcome to General!".
     /// Width of the docked voice/stage chat panel for the current layout (fullscreen or windowed).
     pub(super) fn active_voice_chat_width(&self) -> f32 {
         voice_chat_layout(self.active_voice_chat_container_width(), true).1
@@ -6301,6 +6402,7 @@ impl Root {
             && voice_chat_layout(self.active_voice_chat_container_width(), true).0 > 0.
     }
 
+    /// The first row of a voice channel's chat: "Welcome to General!".
     pub(super) fn voice_welcome(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let channel = self.current_channel()?;
         let target = channel.id;
@@ -6852,19 +6954,37 @@ mod tests {
     fn the_grid_builds_the_rows_that_reach_into_the_view() {
         let (width, height) = (1225., 868.);
         let layout = grid_layout(300, width, height);
-        let built = grid_rows_in_view(layout, height);
-        let top = |row: usize| layout.pad_top + row as f32 * (layout.tile_height + TILE_GAP);
-        for row in 0..layout.rows {
-            assert!(top(row) >= height || row < built, "row {row} is in view");
+        let content = grid_content_height(layout);
+        let top = |row: usize| layout.pad_top + row as f32 * grid_row_pitch(layout);
+        for scrolled in [0., 63., 64., 500., 1234.5, content - height] {
+            let built = grid_rows_in_view(layout, height, scrolled);
+            for row in 0..layout.rows {
+                let in_view = top(row + 1) > scrolled && top(row) < scrolled + height;
+                assert_eq!(built.contains(&row), in_view, "row {row} at {scrolled}");
+            }
+            assert!(built.len() * layout.columns < 60, "{built:?} of {layout:?}");
         }
-        assert!(
-            built * layout.columns < 60,
-            "{built} rows of {}",
-            layout.columns
+        assert_eq!(
+            grid_rows_in_view(layout, height, content - height).end,
+            layout.rows,
+            "the last row is reached"
         );
-        // A grid that fits builds every row.
-        let fits = grid_layout(9, width, height);
-        assert_eq!(grid_rows_in_view(fits, height), fits.rows);
+    }
+
+    /// Up to 25 tiles are made small enough to fit; more keep their size and the grid scrolls.
+    #[test]
+    fn the_grid_scrolls_from_26_tiles_on() {
+        for (width, height) in [(1225., 868.), (905., 688.), (640., 400.)] {
+            for count in 1..=25 {
+                let layout = grid_layout(count, width, height);
+                assert!(
+                    grid_content_height(layout) <= height + 0.01,
+                    "{count} tiles"
+                );
+                assert_eq!(grid_rows_in_view(layout, height, 0.), 0..layout.rows);
+            }
+            assert!(grid_content_height(grid_layout(60, width, height)) > height);
+        }
     }
 
     #[test]

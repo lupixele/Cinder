@@ -235,7 +235,7 @@ impl Shell {
         let account = crate::ui::start_cache::token_account(token.expose());
         let cached = preloaded
             .filter(|cached| cached.account() == account)
-            .or_else(|| crate::ui::start_cache::load(account));
+            .or_else(|| crate::ui::start_cache::load(account, |_| {}));
         self.session = Some(task);
         self.token = Some(token);
         let mut cached = cached;
@@ -286,6 +286,13 @@ impl Shell {
                 RootEvent::LogOut => {
                     if !crate::inert::skip("log out") {
                         crate::ui::start_cache::forget();
+                        if let Some(account) = this
+                            .token
+                            .as_ref()
+                            .and_then(|token| crate::ui::start_cache::token_account(token.expose()))
+                        {
+                            crate::ui::forget_search_history(account);
+                        }
                         this.end_session(true, window, cx);
                     }
                 }
@@ -482,6 +489,7 @@ impl Shell {
     }
 
     fn forget_account_token(&self, id: u64) {
+        crate::ui::forget_search_history(id);
         if !self.persist {
             return;
         }

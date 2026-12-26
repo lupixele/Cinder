@@ -3,7 +3,7 @@
 //! Measured in `design/dom/popouts/voice-panel-ping-darker-cozy.json` and `voice-panel-krisp-darker-cozy.json`.
 //!
 //! The official noise popout names Krisp. gravecord does not run Krisp: the same popout names what runs,
-//! DeepFilterNet.
+//! DPDFNet.
 
 mod ping_graph;
 pub(crate) mod rtc_debug;
@@ -25,8 +25,8 @@ const CONNECTION_ERRORS: &str = "https://support.discord.com/hc/en-us/articles/1
 const STATUS_PAGE: &str = "https://discordstatus.com";
 const NOISE_ARTICLE: &str = "https://support.discord.com/hc/en-us/articles/360040843952";
 const ENCRYPTION_ARTICLE: &str = "https://support.discord.com/hc/en-us/articles/25968222946071";
-const DEEP_FILTER_NET: &str = "https://github.com/Rikorose/DeepFilterNet";
-const DEEP_FILTER_NET_NAME: &str = "DeepFilterNet";
+const DPDFNET: &str = "https://github.com/ceva-ip/DPDFNet";
+const DPDFNET_NAME: &str = "DPDFNet";
 const NVIDIA_AFX_URL: &str = "https://www.nvidia.com/en-us/geforce/broadcast-app/resources/";
 const NVIDIA_AFX_NAME: &str = "NVIDIA (RTX)";
 const PRIVACY_CODE_FONT: &str = "Consolas";
@@ -438,6 +438,7 @@ fn secondary_button(id: &'static str) -> gpui::Stateful<gpui::Div> {
         .items_center()
         .justify_center()
         .gap(px(4.))
+        .letter_spacing(px(0.))
         .text_size(px(14.))
         .line_height(px(18.))
         .font_weight(FontWeight(500.))
@@ -953,7 +954,7 @@ impl Root {
                         div()
                             .min_h(px(104.))
                             .rounded(px(crate::ui::theme_radius(8.)))
-                            .bg(color("--background-base-lower"))
+                            .bg(crate::ui::settings::client_theme::solid("--background-base-lower"))
                             .when(code_known, |this| {
                                 let first = &chunks[..chunks.len().min(3)];
                                 let rest = chunks.get(3..).unwrap_or_default();
@@ -1304,7 +1305,7 @@ impl Root {
         let (engine_name, engine_url) = if using_nvidia {
             (NVIDIA_AFX_NAME, NVIDIA_AFX_URL)
         } else {
-            (DEEP_FILTER_NET_NAME, DEEP_FILTER_NET)
+            (DPDFNET_NAME, DPDFNET)
         };
         let description = if using_nvidia && !dc_voice::nvidia_afx_available() {
             "NVIDIA Audio Effects SDK not detected — falling back to Standard. Install the Broadcast Audio Effects Redistributable to enable RTX denoising.".to_owned()
@@ -1582,8 +1583,12 @@ pub(super) fn sidebar_channel_scroll_target(
     if row_top >= scroll_y + TOP_PAD && row_bottom <= scroll_y + view_h - BOTTOM_PAD {
         return None;
     }
-    let row_h = (row_bottom - row_top).max(0.);
-    Some((row_top - (view_h - row_h) * 0.5).max(0.))
+    // As little as it takes (module 616740 `scrollToChannel`: `scrollIntoViewRect` with 8px of padding).
+    Some(if row_top < scroll_y + TOP_PAD {
+        (row_top - TOP_PAD).max(0.)
+    } else {
+        row_bottom + BOTTOM_PAD - view_h
+    })
 }
 
 /// Module 773262 (`StreamPrivacyCodeModal`): displays a Go Live stream's 30-digit DAVE MLS epoch
@@ -1656,7 +1661,7 @@ impl Root {
                 .border_1()
                 .border_t_0()
                 .border_color(color("--border-muted"))
-                .bg(color("--background-base-lower"))
+                .bg(crate::ui::settings::client_theme::solid("--background-base-lower"))
                 .flex()
                 .flex_col()
                 .justify_center()
@@ -1675,7 +1680,7 @@ impl Root {
                 .border_1()
                 .border_t_0()
                 .border_color(color("--border-muted"))
-                .bg(color("--background-base-lower"))
+                .bg(crate::ui::settings::client_theme::solid("--background-base-lower"))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -2070,26 +2075,26 @@ mod tests {
     }
 
     #[test]
-    fn sidebar_scroll_target_centers_offscreen_voice_channel_and_skips_visible_one() {
-        // Off-screen below: scrolled to top, channel at y=1200..1234 in a 600px viewport -> centers around 917.
+    fn the_channel_list_moves_just_enough_to_show_a_channel_and_not_at_all_for_a_visible_one() {
+        // Off-screen below: scrolled to top, channel at y=1200..1234 in a 600px viewport: its bottom clears the user panel.
         assert_eq!(
             sidebar_channel_scroll_target(1200., 1234., 0., 600.),
-            Some(917.)
+            Some(650.)
         );
-        // Off-screen above: scrolled to 1000, channel near top at y=100..134 -> clamps to 0.
+        // Off-screen above: scrolled to 1000, channel near top at y=100..134: 8px above it.
         assert_eq!(
             sidebar_channel_scroll_target(100., 134., 1000., 600.),
-            Some(0.)
+            Some(92.)
         );
         // Already comfortably visible inside [scroll_y + 8, scroll_y + view_h - 16]: no scroll jump.
         assert_eq!(
             sidebar_channel_scroll_target(700., 734., 500., 600.),
             None
         );
-        // Partially covered by the bottom floating user panel (last 16px): scrolls to center it.
+        // Partially covered by the bottom floating user panel (last 16px): scrolls just past it.
         assert_eq!(
             sidebar_channel_scroll_target(1060., 1094., 500., 600.),
-            Some(777.)
+            Some(510.)
         );
     }
 }

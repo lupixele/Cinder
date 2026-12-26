@@ -191,6 +191,7 @@ fn small_button(
     };
     let mut btn = div()
         .id(id)
+        .letter_spacing(px(0.))
         .h(px(38.))
         .px(px(16.))
         .rounded(px(crate::ui::theme_radius(8.)))
@@ -239,7 +240,6 @@ impl Root {
                 let mut editor = Editor::new(editor_style(), cx);
                 editor.set_scrolling_single_line();
                 editor.set_placeholder(dc_intl::t("R0vK0N").to_owned());
-                editor.set_reports_all_edits(true);
                 editor
             });
             let filter_sub = cx.subscribe(&filter_editor, |this, _, event: &EditorEvent, cx| {
@@ -257,7 +257,6 @@ impl Root {
                 let mut editor = Editor::new(style, cx);
                 editor.set_max_height(px(92.));
                 editor.set_max_utf16(GIFT_MESSAGE_LIMIT);
-                editor.set_reports_all_edits(true);
                 editor.set_text(dc_intl::t("ZkOo1U"));
                 editor
             });
@@ -1471,7 +1470,7 @@ impl Root {
                     } else {
                         "--border-subtle"
                     }))
-                    .bg(color("--background-base-lowest"))
+                    .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
                     .flex()
                     .items_center()
                     .justify_between()
@@ -1698,7 +1697,7 @@ impl Root {
                     } else {
                         "--border-subtle"
                     }))
-                    .bg(color("--background-base-lowest"))
+                    .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
                     .overflow_hidden()
                     .cursor_text()
                     .when_some(msg_editor, |box_div, editor| {
@@ -1956,7 +1955,7 @@ impl Root {
                     .rounded_b(px(crate::ui::theme_radius(12.)))
                     .border_t_1()
                     .border_color(color("--border-subtle"))
-                    .bg(color("--background-base-low"))
+                    .bg(crate::ui::settings::client_theme::solid("--background-base-low"))
                     .flex()
                     .items_center()
                     .justify_end()
@@ -2123,7 +2122,7 @@ impl Root {
                             .rounded(px(crate::ui::theme_radius(10.)))
                             .border_1()
                             .border_color(color("--border-subtle"))
-                            .bg(color("--background-base-lower"))
+                            .bg(crate::ui::settings::client_theme::solid("--background-base-lower"))
                             .flex()
                             .flex_col()
                             .gap(px(10.))
@@ -2141,7 +2140,7 @@ impl Root {
                                             .size(px(68.))
                                             .rounded(px(crate::ui::theme_radius(8.)))
                                             .overflow_hidden()
-                                            .bg(color("--background-base-lowest"))
+                                            .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
                                             .flex()
                                             .items_center()
                                             .justify_center()
@@ -2425,7 +2424,7 @@ impl Root {
                                     .rounded(px(crate::ui::theme_radius(8.)))
                                     .border_1()
                                     .border_color(color("--border-subtle"))
-                                    .bg(color("--background-base-lower"))
+                                    .bg(crate::ui::settings::client_theme::solid("--background-base-lower"))
                                     .flex()
                                     .items_center()
                                     .justify_between()
@@ -2608,7 +2607,7 @@ impl Root {
                 div()
                     .p(px(12.))
                     .rounded(px(crate::ui::theme_radius(8.)))
-                    .bg(color("--background-base-lower"))
+                    .bg(crate::ui::settings::client_theme::solid("--background-base-lower"))
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .child(
@@ -2872,7 +2871,7 @@ impl Root {
                     .size(px(200.))
                     .rounded(px(crate::ui::theme_radius(10.)))
                     .overflow_hidden()
-                    .bg(color("--background-base-lowest"))
+                    .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -2903,7 +2902,7 @@ impl Root {
                         .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
                         .border_color(color("--border-subtle"))
-                        .bg(color("--background-base-lower"))
+                        .bg(crate::ui::settings::client_theme::solid("--background-base-lower"))
                         .flex()
                         .items_center()
                         .justify_between()

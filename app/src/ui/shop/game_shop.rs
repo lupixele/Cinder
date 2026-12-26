@@ -1122,7 +1122,7 @@ impl Root {
                 .rounded(px(crate::ui::theme_radius(8.)))
                 .border(px(BORDER))
                 .border_color(color("--border-subtle"))
-                .bg(color("--background-base-low"))
+                .bg(crate::ui::settings::client_theme::solid("--background-base-low"))
                 .into_any_element(),
         }
     }

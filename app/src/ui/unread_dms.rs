@@ -288,7 +288,7 @@ fn rail_upper_badge(
         )
 }
 
-fn can_in_guild_channel(
+pub(super) fn can_in_guild_channel(
     stores: &Stores,
     guild: &Guild,
     channel: &dc_state::Channel,
@@ -623,6 +623,8 @@ thread_local! {
     /// The rail's items as last drawn, so that one that goes away can be drawn while it leaves.
     static RAIL_CACHE: std::cell::RefCell<HashMap<u64, (PrivateChannel, u64)>> =
         std::cell::RefCell::new(HashMap::new());
+    /// The conversations the rail held when it was last built for a change, in order.
+    static RAIL_IDS: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
     /// Decoded BGRA `RenderImage` cache for optimistic `data:image/...;base64,...` group icons.
     static DATA_RENDER_CACHE: std::cell::RefCell<HashMap<String, Option<Arc<RenderImage>>>> =
         std::cell::RefCell::new(HashMap::new());
@@ -927,7 +929,7 @@ impl Root {
                         .ml(px(8.))
                         .px(px(8.))
                         .rounded(px(crate::ui::theme_radius(12.)))
-                        .bg(color("--background-base-lowest"))
+                        .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
                         .flex()
                         .items_center()
                         .gap(px(4.))
@@ -1063,7 +1065,7 @@ impl Root {
                     .min_w(px(24.))
                     .px(px(8.))
                     .rounded(px(crate::ui::theme_radius(12.)))
-                    .bg(color("--background-base-lowest"))
+                    .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1086,14 +1088,21 @@ impl Root {
         let facepile = uses_diagonal_facepile(channel);
         if facepile {
             let scale = if highlighted { 1.1 } else { 1. };
-            let size = 32. * scale;
-            let part = size / 1.5;
-            let offset = part / 2.;
-            let gap = 3. * scale;
             let background = if highlighted {
                 "--background-brand"
             } else {
                 "--background-base-lowest"
+            };
+            let size = 32. * scale;
+            let part = size / 1.5;
+            let offset = part / 2.;
+            let gap = 3. * scale;
+            let front = super::typing_avatar::Rect {
+                x: offset - gap,
+                y: offset - gap,
+                w: part + 2. * gap,
+                h: part + 2. * gap,
+                radius: part / 2. + gap,
             };
             let images: Vec<_> = channel
                 .recipients
@@ -1124,21 +1133,29 @@ impl Root {
                                 .first()
                                 .and_then(Clone::clone)
                                 .map(|image| {
-                                    img(image)
-                                        .size(px(part))
-                                        .rounded(px(crate::ui::theme_radii().avatar_or(part / 2.)))
+                                    if crate::ui::theme_radii().avatar.is_some_and(|r| r <= 0.5) {
+                                        img(image)
+                                            .size(px(part))
+                                            .rounded(px(crate::ui::theme_radii().avatar_or(part / 2.)))
+                                            .into_any_element()
+                                    } else {
+                                        super::avatar_cut::round_cut(image, part, vec![front])
+                                            .into_any_element()
+                                    }
                                 }),
                         ),
                 )
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(offset - gap))
-                        .top(px(offset - gap))
-                        .size(px(part + 2. * gap))
-                        .rounded(px(crate::ui::theme_radii().avatar_or((part + 2. * gap) / 2.)))
-                        .bg(color(background)),
-                )
+                .when(crate::ui::theme_radii().avatar.is_some_and(|r| r <= 0.5), |this| {
+                    this.child(
+                        div()
+                            .absolute()
+                            .left(px(offset - gap))
+                            .top(px(offset - gap))
+                            .size(px(part + 2. * gap))
+                            .rounded(px(crate::ui::theme_radii().avatar_or((part + 2. * gap) / 2.)))
+                            .bg(color(background)),
+                    )
+                })
                 .child(
                     div()
                         .absolute()
@@ -1207,16 +1224,22 @@ impl Root {
     }
 
     pub(super) fn unread_dm_rail(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let entries = self.rail_dm_entries();
-        let ids: Vec<u64> = entries.iter().map(|(channel, _)| channel.id).collect();
-        RAIL_CACHE.with(|cache| {
-            let mut cache = cache.borrow_mut();
-            for (channel, count) in &entries {
-                cache.insert(channel.id, (channel.clone(), *count));
-            }
-        });
+        // While the rail only moves it holds what it held in its last frame.
+        if !super::regions::only_moves() {
+            let entries = self.rail_dm_entries();
+            RAIL_IDS.with(|ids| {
+                *ids.borrow_mut() = entries.iter().map(|(channel, _)| channel.id).collect();
+            });
+            RAIL_CACHE.with(|cache| {
+                let mut cache = cache.borrow_mut();
+                for (channel, count) in entries {
+                    cache.insert(channel.id, (channel, count));
+                }
+            });
+        }
         let mut first_seen = false;
-        super::motion::dm_rail::step(&ids)
+        RAIL_IDS
+            .with(|ids| super::motion::dm_rail::step(&ids.borrow()))
             .into_iter()
             .filter_map(|(id, leaving, pose)| {
                 let (channel, count) = RAIL_CACHE.with(|cache| cache.borrow().get(&id).cloned())?;

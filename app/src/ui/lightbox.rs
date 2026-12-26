@@ -234,7 +234,7 @@ pub(super) fn items_of(message: &Message) -> Vec<Item> {
             });
         }
     }
-    for component in &message.extra.components {
+    for component in super::components::drawn(message) {
         collect_component_items(message.id, component, &mut items);
     }
     items
@@ -1309,6 +1309,7 @@ impl Root {
                         }))
                         // Not in the pinned client: ImageZoom bounds probe (`plugin_hooks/image_zoom.rs`).
                         .children(self.image_zoom_probe())
+                        .touch_drag()
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {

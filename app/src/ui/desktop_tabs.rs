@@ -676,7 +676,13 @@ impl Root {
                 {
                     tab_voice_glyph(in_voice, has_stream)
                 } else {
-                    "header_hash"
+                    match found.map(|c| c.kind) {
+                        Some(dc_state::ChannelKind::Other(5)) => "announcement_channel",
+                        Some(dc_state::ChannelKind::Other(13)) => "stage_channel",
+                        Some(dc_state::ChannelKind::Other(15)) => "forum_channel",
+                        Some(dc_state::ChannelKind::Other(16)) => "media_channel",
+                        _ => "header_hash",
+                    }
                 };
                 let glyph = icon(
                     type_icon,

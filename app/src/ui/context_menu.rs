@@ -5095,11 +5095,7 @@ impl Root {
 
     /// The guild a channel belongs to.
     pub(super) fn guild_of_channel(&self, channel: Id) -> Option<Id> {
-        self.stores.guilds.iter().find_map(|guild| {
-            (guild.channels.iter().any(|known| known.id == channel)
-                || guild.threads.iter().any(|known| known.id == channel))
-            .then_some(guild.id)
-        })
+        self.stores.guild_of_channel(channel).map(|guild| guild.id)
     }
 
     /// The level a channel's row shows: its own, else what it inherits from the server.
@@ -7160,7 +7156,7 @@ impl Root {
         super::plugin_hooks::unread_count_badge::on_local_ack(channel, latest);
         self.data_revision += 1;
         if self.channel == Some(channel) {
-            self.rebuild_rows();
+            self.rebuild_rows_in_place();
         }
         let _ = self.requests.send(Request::Ack {
             channel,
@@ -7513,13 +7509,13 @@ impl Root {
             }
             (Act::PluginSilenceUser, Target::User { user, .. }) => {
                 super::plugin_hooks::silence_users::toggle_silenced(user);
-                self.rebuild_rows();
+                self.rebuild_rows_in_place();
                 cx.notify();
             }
             (Act::PluginSilenceUser, Target::Dm(channel)) => {
                 if let Some(user) = self.dm_user(channel) {
                     super::plugin_hooks::silence_users::toggle_silenced(user);
-                    self.rebuild_rows();
+                    self.rebuild_rows_in_place();
                     cx.notify();
                 }
             }
@@ -8157,8 +8153,7 @@ impl Root {
                 Target::OverlayVoiceChannel(channel) | Target::OverlayChannel(channel),
             ) => {
                 if let Some(guild) = self.guild_of_channel(channel) {
-                    self.select(guild, Some(channel));
-                    self.open_invite(cx);
+                    self.open_invite_in(guild, Some(channel), cx);
                 }
             }
             (Act::OpenModView, Target::MemberApplication { user, .. }) => {
@@ -8194,8 +8189,8 @@ impl Root {
                 }
             }
             (Act::Invite, Target::Guild(guild)) => {
-                self.select(guild, None);
-                self.open_invite(cx);
+                let open = self.channel.filter(|_| self.guild == Some(guild));
+                self.open_invite_in(guild, open, cx);
             }
             (
                 act @ (Act::Invite
@@ -8208,8 +8203,7 @@ impl Root {
             ) => self.run_rtc_channel(act, channel, window, cx),
             (Act::Invite, Target::Channel(channel)) => {
                 if let Some(guild) = self.guild_of_channel(channel) {
-                    self.select(guild, Some(channel));
-                    self.open_invite(cx);
+                    self.open_invite_in(guild, Some(channel), cx);
                 }
             }
             (Act::HideMuted, Target::Guild(guild)) => {
@@ -9279,10 +9273,13 @@ impl Root {
             (Act::Paste, Target::Composer | Target::TextArea) => {
                 // The browser's paste reaches the composer's own paste handler whichever way it was asked for, so a
                 // picture or files on the clipboard attach from the menu as they do from Ctrl+V.
-                let attached = target == Target::Composer
-                    && cx
-                        .read_from_clipboard()
-                        .is_some_and(|item| self.paste_clipboard_item(&item, cx));
+                let attached = cx.read_from_clipboard().is_some_and(|item| {
+                    if target == Target::Composer {
+                        return self.paste_clipboard_item(&item, cx);
+                    }
+                    self.context_field(target)
+                        .is_some_and(|field| self.paste_into_post(&field, &item, cx))
+                });
                 if !attached && let Some(field) = self.context_field(target) {
                     field.update(cx, |field, cx| field.paste_clipboard(cx));
                 }
@@ -11793,18 +11790,12 @@ mod tests {
             user_limit: 0,
             bitrate: 64_000,
             video_quality_mode: 1,
-            rtc_region: None,
+            extras: dc_state::Extras::default(),
             topic: None,
             rate_limit_per_user: 0,
             flags: 0,
             nsfw: false,
             default_auto_archive_duration: None,
-            available_tags: Vec::new(),
-            default_sort_order: None,
-            default_forum_layout: 0,
-            default_reaction_emoji: None,
-            linked_lobby_application_id: None,
-            member_list_id: None,
             application_id: None,
         }
     }

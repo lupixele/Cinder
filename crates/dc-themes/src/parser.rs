@@ -2,11 +2,12 @@
 //! Extracts `@import` links, `@font-face` rules, custom properties (`--*`) across `:root` / `body` /
 //! `.theme-*` / `@media` / `@container style(...)`, fonts, backgrounds, gradients, and diagnostics.
 
-use crate::MAX_NESTING;
+use crate::{MAX_EXPANDED, MAX_NESTING};
 use crate::aliases::expand_aliases;
 use crate::color::{eval_numeric, parse_color, split_top_level, split_ws_top_level};
+use crate::loader::{ThemeLoader, derive_loader, parse_keyframes};
 use crate::layout::{
-    ChatCard, IconBox, IconPart, IconTints, LABEL_PROPS, MessageCard, PANEL_PROPS, Panel,
+    ChatCard, IconBox, IconPart, IconTints, LABEL_PROPS, LOADER_PROPS, MessageCard, PANEL_PROPS, Panel,
     PanelLabel, PanelLabelSlot, PanelLabels, ThemeFrame, ThemeLayout, ThemeRadii, ThemeSurfaces,
     UserDock, derive_chat_card, derive_frame, derive_icon_tints, derive_layout, derive_message_card,
     derive_radii, derive_surfaces, derive_user_dock, discord_length_default, eval_length,
@@ -132,6 +133,8 @@ pub struct ResolvedTheme {
     pub ui_font: Option<String>,
     /// Optional base UI font weight (`body { font-weight }`, e.g. `300`).
     pub ui_font_weight: Option<u16>,
+    /// The space the theme adds after each character (`body { letter-spacing }`).
+    pub ui_letter_spacing: Option<LetterSpacing>,
     /// Optional monospace font family (`--font-code` / `--code-font`).
     pub code_font: Option<String>,
     /// Parsed `@font-face` declarations discovered in the stylesheet(s).
@@ -169,10 +172,37 @@ pub struct ResolvedTheme {
     pub horizontal_guilds: bool,
     /// Icon colours from `svg` and `path` rules inside the boxes of [`IconBox`].
     pub icons: IconTints,
+    /// What the theme makes of the loading screen.
+    pub loader: Option<ThemeLoader>,
     /// A theme can style the direct messages tile independently of the window.
     pub home_fill: Option<HomeFill>,
     /// Diagnostic counts & warnings for the user.
     pub diagnostics: ThemeDiagnostics,
+}
+
+/// A `letter-spacing`: a length, or a share of the advance of the `0` of the font it is declared in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LetterSpacing {
+    Px(f32),
+    Ch(f32),
+}
+
+/// `body { letter-spacing }`. `em` and `rem` are the body's 16px: no official rule gives the body a size.
+fn parse_letter_spacing(raw: &str) -> Option<LetterSpacing> {
+    let value = raw.trim().to_ascii_lowercase();
+    let number = |unit: &str| {
+        value
+            .strip_suffix(unit)
+            .and_then(|number| number.trim().parse::<f32>().ok())
+            .filter(|number| number.is_finite())
+    };
+    let spacing = if let Some(ch) = number("ch") {
+        LetterSpacing::Ch(ch.clamp(-1., 4.))
+    } else {
+        let px = number("rem").or_else(|| number("em")).map(|em| em * 16.).or_else(|| eval_length(&value))?;
+        LetterSpacing::Px(px.clamp(-16., 64.))
+    };
+    (!matches!(spacing, LetterSpacing::Px(0.) | LetterSpacing::Ch(0.))).then_some(spacing)
 }
 
 /// A property declared on the body or the app overrides an inherited
@@ -292,6 +322,8 @@ struct CollectState {
     unsupported_rules: usize,
     unsupported_samples: Vec<String>,
     containers: Vec<ContainerBlock>,
+    /// The `background-position` steps of each `@keyframes`, as shares of the way through and of the free space.
+    keyframes: HashMap<String, Vec<(f32, f32)>>,
     order_seq: usize,
     /// How many `@media`, `@supports`, `@layer` and `@container` blocks enclose the rules being read.
     depth: usize,
@@ -379,6 +411,16 @@ pub fn compile_stylesheets(sources: &[&str], base_theme: Theme) -> ResolvedTheme
         );
         parse_font_weight(&expanded)
     });
+    let ui_letter_spacing = font_props.get("letter-spacing").and_then(|v| {
+        let expanded = expand_var_expr(
+            v,
+            &resolved_vars,
+            &mut HashMap::new(),
+            &mut HashSet::new(),
+            base_theme,
+        );
+        parse_letter_spacing(&expanded)
+    });
     let code_font = extract_code_font(&resolved_vars);
 
     // Resolve background image / gradient / blur / shading.
@@ -423,6 +465,7 @@ pub fn compile_stylesheets(sources: &[&str], base_theme: Theme) -> ResolvedTheme
     let user_dock = derive_user_dock(&resolved_panel_props);
     let horizontal_guilds = guilds_rotated_horizontal(&resolved_panel_props);
     let icons = derive_icon_tints(&resolved_panel_props);
+    let loader = derive_loader(&resolved_panel_props, &state.keyframes);
     let held: Vec<PanelDecl> = extra_panel
         .iter()
         .filter(|d| crate::layout::holds_under_colour_theme(d.panel, &d.decl.name, d.decl.important))
@@ -464,6 +507,7 @@ pub fn compile_stylesheets(sources: &[&str], base_theme: Theme) -> ResolvedTheme
         vars: resolved_vars,
         ui_font,
         ui_font_weight,
+        ui_letter_spacing,
         code_font,
         font_faces,
         background,
@@ -482,6 +526,7 @@ pub fn compile_stylesheets(sources: &[&str], base_theme: Theme) -> ResolvedTheme
         user_dock,
         horizontal_guilds,
         icons,
+        loader,
         diagnostics: ThemeDiagnostics {
             total_rules: state.total_rules,
             matched_rules: state.matched_rules,
@@ -681,7 +726,7 @@ fn parse_rule_list(
                                     }
                                 }
                             } else if scope.allow_font
-                                && matches!(name.as_str(), "font-family" | "font-weight")
+                                && matches!(name.as_str(), "font-family" | "font-weight" | "letter-spacing")
                             {
                                 let d = RawDecl {
                                     scope: VariableScope::Root,
@@ -874,6 +919,15 @@ fn parse_at_rule(
                             order: 0,
                         });
                     }
+                }
+                Ok::<_, cssparser::ParseError<'_, ()>>(())
+            });
+        }
+        "keyframes" | "-webkit-keyframes" if has_block && !imports_only => {
+            let _ = parser.parse_nested_block(|nested| {
+                let steps = parse_keyframes(nested, parse_declaration_block);
+                if !steps.is_empty() {
+                    state.keyframes.insert(prelude.trim_matches(['"', '\'']).to_owned(), steps);
                 }
                 Ok::<_, cssparser::ParseError<'_, ()>>(())
             });
@@ -1172,7 +1226,8 @@ fn push_panel_decls(
             }
             continue;
         }
-        if !PANEL_PROPS.contains(&name.as_str()) {
+        let loader = LOADER_PROPS.contains(&name.as_str()) && panels.iter().any(|(panel, _)| panel.is_loader());
+        if !loader && !PANEL_PROPS.contains(&name.as_str()) {
             continue;
         }
         let hides = matches!(name.as_str(), "display" | "opacity");
@@ -1196,7 +1251,9 @@ fn push_panel_decls(
                 // same cascade as background-color, leaving panel images and gradients to
                 // the regular background code. On the frame boxes, the header bar and the
                 // chat only a value without an image is a fill.
-                let name = if longhand == "background" {
+                let name = if longhand == "background" && panel == Panel::LoaderArt {
+                    "background-image".to_owned()
+                } else if longhand == "background" {
                     let frame_fill = matches!(
                         panel,
                         Panel::Guilds
@@ -1512,6 +1569,10 @@ fn interaction_selector(parts: &[&str]) -> Option<(Panel, usize)> {
         ] => (Panel::PluginThumbOn, 3),
         [.., ".svg_hqZPsU", "mask"] => (Panel::GuildIconMask, 2),
         [.., ".wrapper_XpIUHy", "svg", "foreignObject"] => (Panel::Avatar, 3),
+        [.., ".svg_SZ8p4i", "foreignObject"] => (Panel::MaskedArt, 2),
+        [.., ".container_FrbQJp", ".container_ybUK7Z"] => (Panel::SideChatHeader, 2),
+        [.., ".content_oDjP9R", ".spinner_oDjP9R"] => (Panel::LoaderSpinner, 2),
+        [.., ".content_oDjP9R", ".text_oDjP9R"] => (Panel::LoaderText, 2),
         [.., ".svg_XpIUHy", "foreignObject"] => (Panel::Avatar, 2),
         [.., ".svg_XpIUHy", "rect" | "circle" | "g"] => (Panel::AvatarStatusHide, 2),
         [.., ".chat_z_gUBg", ".subtitleContainer_z_gUBg"] => (Panel::ChatHeader, 2),
@@ -1573,6 +1634,9 @@ fn match_panel_label_selectors(
         let (panel, scopes, mut specificity) = match (class_token, rest) {
             (".container_ybUK7Z", [prefix @ .., ".container_zrUwGA"]) => {
                 (Panel::FriendsHeader, prefix, 20u16)
+            }
+            (".container_ybUK7Z", [prefix @ .., ".container_FrbQJp"]) => {
+                (Panel::SideChatHeader, prefix, 20u16)
             }
             _ => {
                 let Some(panel) = class_token.strip_prefix('.').and_then(panel_of_class) else {
@@ -2762,6 +2826,8 @@ fn derive_panel_labels(
         PanelLabelSlot::FriendsHeader,
         PanelLabelSlot::FriendsList,
         PanelLabelSlot::FriendsActivity,
+        PanelLabelSlot::Call,
+        PanelLabelSlot::SideChatHeader,
     ] {
         let get = |hover: bool, prop: &str| {
             expanded
@@ -3098,7 +3164,7 @@ pub fn expand_var_expr(
 }
 
 /// [`expand_var_expr`] inside `depth` other `var()`s and fallbacks. Past [`MAX_NESTING`] of them the value is empty,
-/// as a missing variable's is, so a long chain can't run the stack out.
+/// as a missing variable's is, so a long chain can't run the stack out. A value over [`MAX_EXPANDED`] is empty too.
 fn expand_vars_at(
     expr: &str,
     raw: &HashMap<String, String>,
@@ -3140,6 +3206,9 @@ fn expand_vars_at(
             } else {
                 String::new()
             };
+            if out.len() + replacement.len() > MAX_EXPANDED {
+                return String::new();
+            }
             out.push_str(&replacement);
             i += 3 + close_rel + 1;
             continue;
@@ -5161,7 +5230,8 @@ body {
     .svg_hqZPsU > mask { display: none; }
 }
 @container body style(--round-pfp: off) and style(--unrounding: on) {
-    .wrapper_XpIUHy > svg > foreignObject { mask: none !important; }
+    .wrapper_XpIUHy > svg > foreignObject,
+    .svg_SZ8p4i > foreignObject { mask: none !important; }
     .avatar_2i8Bfm { border-radius: 0 !important; }
     .svg_XpIUHy > rect { display: none; }
 }
@@ -5175,6 +5245,7 @@ body {
         assert_eq!(square.radii.avatar, Some(0.));
         assert_eq!(square.radii.rail_icon, Some(0.));
         assert!(square.radii.square_status);
+        assert!(square.radii.uncut_party_avatars);
         // The important rule reaches the corners no `--radius-*` token sizes too.
         assert_eq!(square.radii.universal, Some(0.));
         assert_eq!(
@@ -5195,6 +5266,7 @@ body {
         assert_eq!(round_pfp.radii.rail_icon, Some(0.));
         assert_eq!(round_pfp.radii.avatar, None);
         assert!(!round_pfp.radii.square_status);
+        assert!(!round_pfp.radii.uncut_party_avatars);
     }
 
     #[test]
@@ -5408,7 +5480,9 @@ body {
 @container body style(--panel-labels: on) {
     .container_zrUwGA > .container_ybUK7Z,
     .peopleColumn_zrUwGA,
-    .nowPlayingColumn_zrUwGA {
+    .nowPlayingColumn_zrUwGA,
+    .container_FrbQJp > .container_ybUK7Z,
+    .callContainer_hbKzX7 {
         &::after {
             display: block;
             color: var(--label-color);
@@ -5426,6 +5500,8 @@ body {
     .container_zrUwGA > .container_ybUK7Z:after { content: 'friends'; }
     .peopleColumn_zrUwGA::after { content: 'friends list'; }
     .nowPlayingColumn_zrUwGA::after { content: 'activity'; }
+    .container_FrbQJp > .container_ybUK7Z::after { content: 'thread'; }
+    .callContainer_hbKzX7::after { content: 'vc'; }
 }
 "#;
         let res = compile_stylesheets(&[css], Theme::Darker);
@@ -5450,6 +5526,10 @@ body {
             res.panel_labels.friends_activity.as_ref().map(|l| l.text.as_str()),
             Some("activity")
         );
+        for (label, text) in [(&res.panel_labels.call, "vc"), (&res.panel_labels.side_chat_header, "thread")] {
+            let label = label.as_ref().expect(text);
+            assert_eq!((label.text.as_str(), label.color), (text, Some(0x8080_80ff)));
+        }
     }
 
     /// Runs `test` on a thread with a 1 MiB stack, so recursing once per nesting level overflows it.
@@ -5572,6 +5652,28 @@ body {
             assert_eq!(expand(&fallbacks), "");
             assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
         });
+    }
+
+    /// Variables that each name the next one twice stop at [`MAX_EXPANDED`] instead of doubling until memory runs out.
+    #[test]
+    fn doubling_variables_stop_at_the_length_limit() {
+        let mut css = String::from(":root { --v0: 0123456789;");
+        for i in 1..=40 {
+            css.push_str(&format!(" --v{i}: var(--v{0}) var(--v{0});", i - 1));
+        }
+        css.push_str(" --kept: var(--near); --near: #123456; }");
+        let resolved = compile_stylesheets(&[&css], Theme::Darker);
+        assert!(resolved.vars.values().all(|value| value.len() <= super::MAX_EXPANDED + 1));
+        assert_eq!(resolved.tokens.get("--kept"), Some(&0x1234_56ff));
+        let raw = HashMap::from([
+            ("--a".to_owned(), "x".repeat(super::MAX_EXPANDED / 2)),
+            ("--b".to_owned(), "x".repeat(super::MAX_EXPANDED / 2 + 1)),
+        ]);
+        let length = |expr: &str| {
+            expand_var_expr(expr, &raw, &mut HashMap::new(), &mut HashSet::new(), Theme::Darker).len()
+        };
+        assert_eq!(length("var(--a)var(--a)"), super::MAX_EXPANDED);
+        assert_eq!(length("var(--b)var(--b)"), 0);
     }
 
     /// Absurd selectors saturate the specificity counters instead of overflowing them.
@@ -5868,6 +5970,28 @@ body {
             }
         "#;
         assert_eq!(compile_stylesheets(&[label_css], Theme::Darker).chat_card, None);
+    }
+
+    #[test]
+    fn a_theme_hides_avatar_decorations_where_its_switch_is_on() {
+        let css = r#"
+            @property --remove-pfp-decor { syntax: 'off | on'; inherits: false; initial-value: off; }
+            @container body style(--remove-pfp-decor: on) {
+                .avatarDecoration_2i8Bfm,
+                .avatarDecoration_XpIUHy { display: none !important; }
+            }
+        "#;
+        let hidden = |css: &[&str]| {
+            let theme = compile_stylesheets(css, Theme::Darker);
+            assert_eq!(
+                theme.colour_theme.surfaces.avatar_decorations_hidden,
+                theme.surfaces.avatar_decorations_hidden
+            );
+            (theme.surfaces.avatar_decorations_hidden, theme.surfaces.message_decorations_hidden)
+        };
+        assert_eq!(hidden(&[css]), (false, false));
+        assert_eq!(hidden(&[css, "body { --remove-pfp-decor: on; }"]), (true, true));
+        assert_eq!(hidden(&[".avatarDecoration_2i8Bfm { display: none; }"]), (false, true));
     }
 
     #[test]

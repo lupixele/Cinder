@@ -150,6 +150,10 @@ pub(crate) enum Panel {
     ComposerGift,
     /// `.app-launcher-entrypoint`: the composer's apps button.
     ComposerApps,
+    /// `.avatarDecoration_XpIUHy`: the decoration round an avatar (479464).
+    AvatarDecorationHide,
+    /// `.avatarDecoration_2i8Bfm`: the decoration round a message's avatar.
+    MessageDecorationHide,
     /// `.name_yOdhm_`: a category's name in the channel list.
     CategoryLabel,
     /// `.membersGroup_86es0b`: a group's heading in the member list.
@@ -161,8 +165,28 @@ pub(crate) enum Panel {
     MentionFill,
     MentionFillHover,
     MentionMark,
+    /// `.svg_SZ8p4i > foreignObject` (867873): the box module 573435 cuts a mask into: a party's overlapping avatars.
+    MaskedArt,
+    /// `.callContainer_hbKzX7`: a voice channel's call (880162).
+    CallContainer,
+    /// `.container_FrbQJp > .container_ybUK7Z`: the header of the chat beside a page: a thread, a call's chat.
+    SideChatHeader,
+    /// `.content_oDjP9R`: the loading screen's content (module 805955).
+    LoaderContent,
+    /// `.content_oDjP9R::before`.
+    LoaderArt,
+    /// `.spinner_oDjP9R`: the loading screen's clip.
+    LoaderSpinner,
+    /// `.text_oDjP9R`: the tip under the clip.
+    LoaderText,
     /// The `svg` or the `path` of an icon inside one of the boxes of [`IconBox`].
     Icon(IconBox, IconPart),
+}
+
+impl Panel {
+    pub(crate) fn is_loader(self) -> bool {
+        matches!(self, Self::LoaderContent | Self::LoaderArt | Self::LoaderSpinner | Self::LoaderText)
+    }
 }
 
 /// A box whose icons a theme colours with `<box> svg { color }` or `<box> path { color | fill }`. Official icons draw
@@ -292,6 +316,11 @@ pub(crate) fn derive_icon_tints(props: &HashMap<(Panel, String), String>) -> Ico
 pub(crate) fn panel_of_class(class: &str) -> Option<Panel> {
     Some(match class {
         "sidebar_pog62O" => Panel::Sidebar,
+        "callContainer_hbKzX7" => Panel::CallContainer,
+        "content_oDjP9R" => Panel::LoaderContent,
+        "content_oDjP9R::before" | "content_oDjP9R:before" => Panel::LoaderArt,
+        "spinner_oDjP9R" => Panel::LoaderSpinner,
+        "text_oDjP9R" => Panel::LoaderText,
         "container_J1Adu_:hover" => Panel::MemberHover,
         "channel_zln_tS:hover" => Panel::DirectHover,
         "unread_TNyK-N" => Panel::UnreadDot,
@@ -321,6 +350,8 @@ pub(crate) fn panel_of_class(class: &str) -> Option<Panel> {
         "membersGroup_86es0b" => Panel::MemberGroupLabel,
         "container_ejC3ZL" => Panel::ComposerGift,
         "app-launcher-entrypoint" => Panel::ComposerApps,
+        "avatarDecoration_XpIUHy" => Panel::AvatarDecorationHide,
+        "avatarDecoration_2i8Bfm" => Panel::MessageDecorationHide,
         "messagesWrapper_8AE1Qq" => Panel::Messages,
         "container_86es0b" | "membersWrap_86es0b" => Panel::Members,
         "channelTextArea_z_gUBg"
@@ -402,6 +433,21 @@ pub(crate) const PANEL_PROPS: &[&str] = &[
     "opacity",
 ];
 
+/// What the loading screen's boxes are read for besides [`PANEL_PROPS`].
+pub(crate) const LOADER_PROPS: &[&str] = &[
+    "gap",
+    "font-family",
+    "line-height",
+    "white-space",
+    "background-image",
+    "background-clip",
+    "-webkit-background-clip",
+    "-webkit-text-fill-color",
+    "background-size",
+    "background-position",
+    "animation",
+];
+
 /// Overridden corner radii from CSS `--radius-*` tokens, universal `border-radius`,
 /// and avatar/server-icon mask rules. `None` keeps Discord's default corner radius.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -421,6 +467,8 @@ pub struct ThemeRadii {
     pub square_status: bool,
     /// The corner an `!important` rule on `*` gives every box but the ones it excludes.
     pub universal: Option<f32>,
+    /// Whether a party's overlapping avatars are drawn whole (`.svg_SZ8p4i > foreignObject { mask: none }`).
+    pub uncut_party_avatars: bool,
 }
 
 impl ThemeRadii {
@@ -436,6 +484,7 @@ impl ThemeRadii {
             || self.rail_icon.is_some()
             || self.square_status
             || self.universal.is_some()
+            || self.uncut_party_avatars
     }
 
     /// The corner of a box whose official radius is `stock`: an important universal rule's, else the theme's value of
@@ -496,6 +545,8 @@ pub enum PanelLabelSlot {
     FriendsHeader,
     FriendsList,
     FriendsActivity,
+    Call,
+    SideChatHeader,
 }
 
 impl PanelLabelSlot {
@@ -511,6 +562,8 @@ impl PanelLabelSlot {
             Panel::FriendsHeader => Self::FriendsHeader,
             Panel::FriendsList => Self::FriendsList,
             Panel::FriendsActivity => Self::FriendsActivity,
+            Panel::CallContainer => Self::Call,
+            Panel::SideChatHeader => Self::SideChatHeader,
             _ => return None,
         })
     }
@@ -544,6 +597,8 @@ pub struct PanelLabels {
     pub friends_header: Option<PanelLabel>,
     pub friends_list: Option<PanelLabel>,
     pub friends_activity: Option<PanelLabel>,
+    pub call: Option<PanelLabel>,
+    pub side_chat_header: Option<PanelLabel>,
 }
 
 impl PanelLabels {
@@ -558,6 +613,8 @@ impl PanelLabels {
             && self.friends_header.is_none()
             && self.friends_list.is_none()
             && self.friends_activity.is_none()
+            && self.call.is_none()
+            && self.side_chat_header.is_none()
     }
 
     pub fn get(&self, slot: PanelLabelSlot) -> Option<&PanelLabel> {
@@ -572,6 +629,8 @@ impl PanelLabels {
             PanelLabelSlot::FriendsHeader => self.friends_header.as_ref(),
             PanelLabelSlot::FriendsList => self.friends_list.as_ref(),
             PanelLabelSlot::FriendsActivity => self.friends_activity.as_ref(),
+            PanelLabelSlot::Call => self.call.as_ref(),
+            PanelLabelSlot::SideChatHeader => self.side_chat_header.as_ref(),
         }
     }
 
@@ -587,6 +646,8 @@ impl PanelLabels {
             PanelLabelSlot::FriendsHeader => self.friends_header = Some(label),
             PanelLabelSlot::FriendsList => self.friends_list = Some(label),
             PanelLabelSlot::FriendsActivity => self.friends_activity = Some(label),
+            PanelLabelSlot::Call => self.call = Some(label),
+            PanelLabelSlot::SideChatHeader => self.side_chat_header = Some(label),
         }
     }
 }
@@ -648,6 +709,9 @@ pub struct ThemeSurfaces {
     /// Whether the composer's gift and apps buttons are hidden (`display: none`).
     pub composer_gift_hidden: bool,
     pub composer_apps_hidden: bool,
+    /// Whether the decorations round avatars, and round the avatars of messages, are hidden (`display: none`).
+    pub avatar_decorations_hidden: bool,
+    pub message_decorations_hidden: bool,
     /// The lettering of a category's name and of a member group's heading.
     pub category_label: LabelStyle,
     pub member_group_label: LabelStyle,
@@ -849,6 +913,8 @@ pub(crate) fn derive_surfaces(props: &HashMap<(Panel, String), String>) -> Theme
         composer_bubbles,
         composer_gift_hidden: hidden(Panel::ComposerGift),
         composer_apps_hidden: hidden(Panel::ComposerApps),
+        avatar_decorations_hidden: hidden(Panel::AvatarDecorationHide),
+        message_decorations_hidden: hidden(Panel::MessageDecorationHide),
         category_label: label(Panel::CategoryLabel),
         member_group_label: label(Panel::MemberGroupLabel),
         members_title: label(Panel::MembersTitle),
@@ -1593,6 +1659,9 @@ pub(crate) fn derive_radii(
 
     let status_hidden = prop_val(Panel::AvatarStatusHide, "display")
         .is_some_and(|v| v.eq_ignore_ascii_case("none"));
+    let uncut_party_avatars = prop_val(Panel::MaskedArt, "mask")
+        .or_else(|| prop_val(Panel::MaskedArt, "-webkit-mask"))
+        .is_some_and(|v| v.eq_ignore_ascii_case("none"));
     let square_status = status_hidden || avatar.is_some_and(|r| r <= 0.5);
 
     ThemeRadii {
@@ -1607,6 +1676,7 @@ pub(crate) fn derive_radii(
         rail_icon,
         square_status,
         universal: univ_important.then_some(univ_val).flatten(),
+        uncut_party_avatars,
     }
 }
 
@@ -1620,23 +1690,41 @@ pub(crate) fn parse_css_content(raw: &str) -> Option<String> {
     {
         return None;
     }
-    let quote = trimmed.chars().next()?;
-    if quote != '\'' && quote != '"' {
-        return None;
-    }
+    let text = parse_css_string(trimmed)?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// The text of the CSS string `raw` starts with, its escapes read: `\` and up to six hex digits is that character (a
+/// space after them belongs to the escape), `\` and a line end is nothing, `\` and anything else is that character.
+pub(crate) fn parse_css_string(raw: &str) -> Option<String> {
+    let mut chars = raw.chars().peekable();
+    let quote = chars.next().filter(|ch| matches!(ch, '\'' | '"'))?;
     let mut out = String::new();
-    let mut chars = trimmed[1..].chars();
     while let Some(ch) = chars.next() {
         if ch == quote {
-            let trimmed_out = out.trim();
-            return (!trimmed_out.is_empty()).then(|| trimmed_out.to_owned());
+            return Some(out);
         }
-        if ch == '\\' {
-            if let Some(esc) = chars.next() {
-                out.push(esc);
-            }
-        } else {
+        if ch != '\\' {
             out.push(ch);
+            continue;
+        }
+        let mut code = 0u32;
+        let mut digits = 0;
+        while digits < 6
+            && let Some(digit) = chars.peek().and_then(|ch| ch.to_digit(16))
+        {
+            chars.next();
+            code = code * 16 + digit;
+            digits += 1;
+        }
+        if digits > 0 {
+            chars.next_if(char::is_ascii_whitespace);
+            out.push(char::from_u32(code).filter(|ch| *ch != '\0').unwrap_or('\u{fffd}'));
+        } else if let Some(escaped) = chars.next()
+            && escaped != '\n'
+        {
+            out.push(escaped);
         }
     }
     None
