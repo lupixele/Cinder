@@ -1640,49 +1640,9 @@ const APPEARANCE: &[Node] = &[
         gap: 8.0,
         description: &[],
         children: &[
-            Node::Category {
-                key: "appearance_theme_fieldset",
-                title: None,
-                group: None,
-                legend: None,
-                split: false,
-                gap: 16.0,
-                description: &[],
-                children: &[
-                    Node::Switch {
-                        key: "appearance_same_as_device_theme",
-                        label: "Same as Device Theme",
-                        badge: false,
-                        description: &[("Match your device's light or dark mode.", false)],
-                        on: false,
-                    },
-                    Node::Custom {
-                        key: "appearance_default_themes",
-                        height: 108.0,
-                    },
-                    Node::Custom {
-                        key: "appearance_custom_themes_upsell",
-                        height: 120.0,
-                    },
-                    Node::Custom {
-                        key: "appearance_client_themes",
-                        height: 290.0,
-                    },
-                ],
-            },
-            Node::Switch {
-                key: "appearance_sync_theme",
-                label: "Sync theme across my devices",
-                badge: false,
-                description: &[],
-                on: true,
-            },
-            Node::Switch {
-                key: "sync_profile_themes",
-                label: "Apply theme to other users' profiles",
-                badge: false,
-                description: &[],
-                on: false,
+            Node::Custom {
+                key: "appearance_cinder_theme",
+                height: 84.0,
             },
             Node::Category {
                 key: "appearance_theme_related_settings",

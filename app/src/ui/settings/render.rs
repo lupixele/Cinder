@@ -1914,6 +1914,7 @@ impl Root {
                     .into_any_element()
             }
             Node::Custom { key, height } => match *key {
+                "appearance_cinder_theme" => self.cinder_theme_picker(cx),
                 "appearance_default_themes" => self.default_themes(cx),
                 "appearance_custom_themes_upsell" => self.custom_theme_card(window, cx),
                 "appearance_client_themes" => self.color_themes(cx),

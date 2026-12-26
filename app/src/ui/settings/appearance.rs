@@ -252,6 +252,84 @@ impl Root {
             .into_any_element()
     }
 
+    /// Theme selector limited to Cinder (ember orange) and the original System24 (violet) palette.
+    pub(super) fn cinder_theme_picker(&self, cx: &mut Context<Self>) -> AnyElement {
+        use crate::branding::{self, IconSet};
+        let selected = branding::selected();
+        let options = [
+            (IconSet::Cinder, "Cinder", "Ember orange accent", 0xff61_1aff_u32),
+            (IconSet::Original, "System24", "Original violet accent", 0xb589_d6ff_u32),
+        ]
+        .into_iter()
+        .map(|(set, label, subtitle, swatch)| {
+            let active = set == selected;
+            div()
+                .id(SharedString::from(format!("cinder-theme-{}", set.name())))
+                .flex_1()
+                .h(px(64.))
+                .px(px(16.))
+                .rounded(px(crate::ui::theme_radius(8.)))
+                .border_1()
+                .border_color(color(if active {
+                    "--background-brand"
+                } else {
+                    "--border-subtle"
+                }))
+                .bg(solid("--background-surface-high"))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .cursor_pointer()
+                .on_click(cx.listener(move |_, _, window, cx| {
+                    branding::select(set);
+                    crate::notifications::refresh_window_icons(window);
+                    crate::ui::regions::notify_all(cx);
+                    cx.refresh_windows();
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(32.))
+                        .rounded(px(crate::ui::theme_radius(6.)))
+                        .bg(gpui::rgba(swatch))
+                        .border_1()
+                        .border_color(color("--border-subtle")),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .text_size(px(15.))
+                                .line_height(px(18.))
+                                .font_weight(FontWeight(600.))
+                                .text_color(color("--text-strong"))
+                                .child(label),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .line_height(px(16.))
+                                .text_color(color("--text-muted"))
+                                .child(subtitle),
+                        ),
+                )
+                .child(super::radio_dot(active))
+        });
+        div()
+            .id("appearance-cinder-theme")
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(div().flex().gap(px(12.)).children(options))
+            .into_any_element()
+    }
+
     pub(super) fn icon_set_picker(&self, cx: &mut Context<Self>) -> AnyElement {
         use crate::branding::{self, IconSet};
         let selected = branding::selected();
