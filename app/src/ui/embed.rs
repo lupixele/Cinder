@@ -998,6 +998,7 @@ impl Root {
     }
 
     /// The card of a YouTube video (`youtube_card.rs`), under its spoiler or sensitive content cover when it has one.
+    #[allow(dead_code)]
     fn youtube_embed(
         &self,
         message: &Message,
@@ -1702,7 +1703,7 @@ impl Root {
                 .relative()
                 .w(width)
                 .h(height)
-                .rounded(px(if proxied { 3. } else { 4. }))
+                .rounded(px(crate::ui::theme_radius(if proxied { 3. } else { 4. })))
                 .overflow_hidden()
                 .bg(crate::ui::settings::client_theme::solid("--background-base-lower"))
                 .on_mouse_up(
@@ -2057,9 +2058,6 @@ impl Root {
             return self.component_embed(message, index, embed, parts, suppress, cx);
         }
         let hide_media = self.embed_media_hidden();
-        if let Some(video) = super::youtube_card::Video::of_embed(embed, hide_media) {
-            return Some(self.youtube_embed(message, index, embed, &video, suppress, cx));
-        }
         let reason = self.embed_obscure_reason(message, index, embed, cx);
         if embed_layout::is_inline(embed, hide_media) {
             return self

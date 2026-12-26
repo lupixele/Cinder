@@ -2376,10 +2376,8 @@ impl Root {
             .min_w(px(0.))
             .min_h(px(0.))
             .h_full()
-            .when(layout.is_none(), |view| {
-                view.overflow_hidden()
-                    .bg(mid("--background-base-lowest"))
-            })
+            .overflow_hidden()
+            .bg(mid("--background-base-lowest"))
             // Module 156652: a press wakes the controls as a move does; the pointer leaving the area makes it idle at once.
             .capture_any_mouse_down(cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
                 this.voice_view_moved(cx);
