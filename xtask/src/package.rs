@@ -51,7 +51,7 @@ pub(crate) fn app_version(repo: &Path) -> Result<String> {
 }
 
 /// The branches a release may be packaged from: HEAD must be one of their commits.
-const RELEASE_BRANCHES: &[&str] = &["integration", "main"];
+const RELEASE_BRANCHES: &[&str] = &["integration", "main", "feature/native-system24"];
 
 /// The source a package is made from, as git reports it.
 #[derive(Debug)]
@@ -146,7 +146,7 @@ pub(crate) fn verdict(source: &Source, allow_dirty: bool) -> Result<bool> {
         return Ok(false);
     }
     bail!(
-        "refusing to package:\n- {}\nCommit the changes on integration or main, or pass --allow-dirty for a local test \
+        "refusing to package:\n- {}\nCommit the changes on integration, main, or feature/native-system24, or pass --allow-dirty for a local test \
          package (it is stamped dirty).",
         problems.join("\n- ")
     )

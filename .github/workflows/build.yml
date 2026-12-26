@@ -54,9 +54,9 @@ jobs:
         run: &source |
           # The attestation names GITHUB_SHA, so that is what must be built.
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          # A run started from a tag has no local main for xtask to look at.
-          git show-ref --verify --quiet refs/heads/main || git branch main origin/main
-          git merge-base --is-ancestor HEAD main || { echo "::error::$GITHUB_SHA is not on main"; exit 1; }
+          # A run started from a tag has no local release branch for xtask to look at.
+          git show-ref --verify --quiet refs/heads/feature/native-system24 || git branch feature/native-system24 origin/feature/native-system24
+          git merge-base --is-ancestor HEAD feature/native-system24 || { echo "::error::$GITHUB_SHA is not on feature/native-system24"; exit 1; }
           zed=$(sed -n 's/^_zedcommit=//p' packaging/arch/PKGBUILD)
           rust=$(sed -n 's/^channel = "\([0-9.]*\)-.*/\1/p' rust-toolchain.toml)
           [[ $zed =~ ^[0-9a-f]{40}$ && $rust =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -127,9 +127,9 @@ jobs:
           dist=$GRAVECORD_DIST_DIR
           if [ "$CHANNEL" = nightly ]; then dist=$dist/nightly; fi
           mkdir packages
-          cp "$dist/gravecord-setup.exe" "$dist/gravecord-portable.zip" packages/
+          cp "$dist/cinder-setup.exe" "$dist/cinder-portable.zip" packages/
           cd packages
-          sha256sum gravecord-setup.exe gravecord-portable.zip | tee SHA256SUMS
+          sha256sum cinder-setup.exe cinder-portable.zip | tee SHA256SUMS
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
