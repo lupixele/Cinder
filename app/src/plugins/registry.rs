@@ -9458,6 +9458,43 @@ pub(crate) const DEFS: &[Def] = &[
         ],
     },
     Def {
+        id: "PreMiDBridge",
+        name: "PreMiDBridge",
+        description: "Built-in localhost bridge for the open-source Web Presence extension (and custom bridges) — full per-site options, cover art, and Activity Library with no extra app or login.",
+        origin: Origin::Gravecord,
+        source: "",
+        authors: &["lupixele"],
+        default_on: false,
+        settings: &[
+            Setting {
+                key: "port",
+                label: "Bridge Port",
+                description: "Localhost port (127.0.0.1) — default 3000 matches the Web Presence browser extension.",
+                kind: Kind::Number {
+                    default: 3000.,
+                    min: 1024.,
+                    max: 65535.,
+                    step: 1.,
+                },
+            },
+            Setting {
+                key: "authToken",
+                label: "Auth Token",
+                description: "Optional shared secret token (X-Lencord-Token); leave empty for the stock Web Presence extension.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 256,
+                },
+            },
+            Setting {
+                key: "showButtons",
+                label: "Show Buttons",
+                description: "Show Rich Presence buttons sent by the browser extension.",
+                kind: Kind::Switch { default: true },
+            },
+        ],
+    },
+    Def {
         id: "PreviewMessage",
         name: "PreviewMessage",
         description: "Lets you preview your message before sending it.",

@@ -120,6 +120,7 @@ mod ping_notifications;
 pub(in crate::ui) mod plain_folder_icon;
 mod polish_wording;
 pub(crate) use polish_wording::polish_wording_send;
+pub(in crate::ui) mod premid_bridge;
 pub(in crate::ui) mod profile_sets;
 pub(in crate::ui) mod questify;
 pub(in crate::ui) mod quick_theme_switcher;

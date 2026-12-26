@@ -5371,6 +5371,10 @@ impl Root {
                     cx.notify();
                     return;
                 }
+                if self.premid_bridge_fetched(&key, &body) {
+                    cx.notify();
+                    return;
+                }
                 // Not in the pinned client: UserPFP's list (`plugin_hooks/userpfp.rs`).
                 if self.userpfp_fetched(&key, &body, cx) {
                     return;
@@ -22129,6 +22133,7 @@ impl Render for Root {
         self.better_folders_frame(cx);
         self.measure_better_folders();
         self.music_rich_presence_frame(cx);
+        self.premid_bridge_frame(cx);
         self.channel_drag_frame(cx);
         self.voice_drag_frame(cx);
         self.accounts_frame(cx);

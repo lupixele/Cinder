@@ -120,6 +120,7 @@ pub(crate) mod passcode_lock;
 pub(crate) mod petpet;
 pub(crate) mod picture_in_picture;
 pub(crate) mod polish_wording;
+pub(crate) mod premid_bridge;
 pub(crate) mod profile_sets;
 pub(crate) mod quick_theme_switcher;
 pub(crate) mod random_voice;
