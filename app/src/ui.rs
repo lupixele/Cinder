@@ -6929,6 +6929,7 @@ impl Root {
                 self.put_app_toast("Unable to save message.".to_owned(), false, cx);
             }
             Update::ReactFailed {
+                reason,
                 channel,
                 message,
                 emoji,
@@ -6952,11 +6953,7 @@ impl Root {
                         self.who_reacted_own_change(message, &emoji, false, !add);
                     }
                     self.note_own_reactor(message, &emoji, burst, !add);
-                    self.put_app_toast(
-                        if add { "Could not add reaction." } else { "Could not remove reaction." }.to_owned(),
-                        false,
-                        cx,
-                    );
+                    self.put_app_toast(reason, false, cx);
                 }
             }
         }
@@ -16694,9 +16691,7 @@ impl Root {
                 if *animated && self.pref_on("animate_emojis", true) {
                     Some((
                         format!("custom-animated:{id}"),
-                        format!(
-                            "https://cdn.discordapp.com/emojis/{id}.webp?size=96&animated=true"
-                        ),
+                        media_image::custom_reaction_emoji_url(*id, true, true),
                     ))
                 } else {
                     Some((
@@ -17819,9 +17814,6 @@ impl Root {
                             // drawn here), and does nothing more.
                             if burst && !premium {
                                 return;
-                            }
-                            if add {
-                                this.track_reaction(&emoji);
                             }
                             let location = if scope.is_empty() {
                                 "Message"
@@ -19967,7 +19959,6 @@ impl Root {
                 Button::Quick => bar
                     .children(quick.iter().enumerate().map(|(index, emoji)| {
                         let route = emoji.route();
-                        let track_key = emoji.track_key();
                         let short_name = emoji.short_name().to_owned();
                         let picture = self.images.get(&emoji.image_key()).cloned();
                         let channel = message.channel_id;
@@ -19988,7 +19979,9 @@ impl Root {
                             .hover(|style| style.bg(color("--interactive-background-hover")))
                             .active(|style| style.bg(color("--interactive-background-active")))
                             .children(picture.map(|picture| {
-                                motion::messages::icon_box(&key, img(picture).size(px(20.)))
+                                use gpui::StyledImage as _;
+                                let pixels = media_image::emoji_pixels(20., self.ui_scale.get());
+                                img(picture).size(px(20.)).max_decode_side(pixels)
                             }))
                             .child(motion::hover_probe(motion::messages::hover_key(&key)))
                             .child(motion::messages::press_probe(&key));
@@ -20014,9 +20007,6 @@ impl Root {
                                 return;
                             }
                             // `nC`: a reaction of your own is taken back.
-                            if !reacted {
-                                this.track_reaction(&track_key);
-                            }
                             this.send_and_apply_reaction(
                                 channel,
                                 id,

@@ -12,13 +12,26 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-/// Lossless high-resolution CDN URL for custom reaction emojis (`486020.js` DPR-scaled 96px).
+/// Keep the original detail for both the still poster and animated hover frames.
 pub(super) fn custom_reaction_emoji_url(id: Id, animated: bool, animate_emoji: bool) -> String {
-    if animated && animate_emoji {
-        format!("https://cdn.discordapp.com/emojis/{id}.webp?size=96&animated=true")
-    } else {
-        format!("https://cdn.discordapp.com/emojis/{id}.webp?size=96&quality=lossless")
-    }
+    let motion = if animated && animate_emoji { "&animated=true" } else { "" };
+    format!("https://cdn.discordapp.com/emojis/{id}.webp?size=128&quality=lossless{motion}")
+}
+
+/// Prefilter large emoji for the actual display size instead of point-sampling a large
+/// texture in a small rectangle. The hover preview gets its own decode, never the pill's.
+pub(super) fn emoji_pixels(side: f32, scale: f32) -> u32 {
+    (side * scale.max(1.)).ceil().clamp(1., 128.) as u32
+}
+
+#[test]
+fn emoji_sources_and_preview_sizes_keep_hover_detail() {
+    let still = custom_reaction_emoji_url(123, true, false);
+    assert!(still.ends_with("size=128&quality=lossless"));
+    assert_eq!(custom_reaction_emoji_url(123, true, true), format!("{still}&animated=true"));
+    assert_eq!(emoji_pixels(20., 1.25), 25);
+    assert_eq!(emoji_pixels(32., 1.25), 40);
+    assert_eq!(emoji_pixels(40., 1.5), 60);
 }
 
 /// Assets used by the same message renderer in the timeline, pins and forwarded copies.
@@ -109,7 +122,7 @@ pub(super) fn wanted(
                 }
                 Kind::Emoji { id, animated, .. } if *animated && animate_emoji => media.push((
                     format!("custom-animated:{id}"),
-                    format!("https://cdn.discordapp.com/emojis/{id}.webp?size=96&animated=true"),
+                    custom_reaction_emoji_url(*id, true, true),
                 )),
                 Kind::Emoji { id, .. } => media.push((
                     format!("custom:{id}"),

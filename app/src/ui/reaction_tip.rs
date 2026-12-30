@@ -404,7 +404,6 @@ impl super::Root {
             return;
         }
         let emoji = route.to_owned();
-        self.track_reaction(&emoji);
         self.send_and_apply_reaction(
             channel,
             message,
@@ -425,7 +424,7 @@ impl super::Root {
         reaction: &dc_state::Reaction,
         image: Option<std::sync::Arc<gpui::Image>>,
     ) -> gpui::AnyElement {
-        use gpui::{IntoElement, ParentElement, Styled, div, img, px};
+        use gpui::{IntoElement, ParentElement, Styled, StyledImage, div, img, px};
         let key = match reaction.emoji_id {
             Some(id) => format!("emoji-id:{id}"),
             None => format!("emoji:{}", reaction.name),
@@ -444,7 +443,7 @@ impl super::Root {
             .flatten();
         let animate = self.pref_on("animate_emojis", true) && !super::motion::reduced();
         let scale = self.ui_scale.get().max(1.);
-        let pixels = reaction_pixels(scale);
+        let pixels = super::media_image::emoji_pixels(20., scale);
         div()
             .relative()
             .size(px(20.))
@@ -464,7 +463,7 @@ impl super::Root {
                         },
                     )
                 } else {
-                    img(image).size(px(20.)).into_any_element()
+                    img(image).max_decode_side(pixels).size(px(20.)).into_any_element()
                 }
             }))
             .children(fallback.map(|text| {
@@ -863,17 +862,4 @@ mod pointer_tests {
         wait(1000, cx);
         assert!(!probe.read_with(cx, |p, _| p.popout.shown(PILL)));
     }
-}
-
-/// Keep the animation at the same resolution in the pill and its hover preview.
-/// Allow for the spring scale and fractional desktop zoom without decoding oversized frames.
-pub(super) fn reaction_pixels(scale: f32) -> u32 {
-    (32. * scale.max(1.) * 2.).ceil().clamp(64., 128.) as u32
-}
-
-#[test]
-fn reaction_preview_keeps_detail_at_fractional_zoom() {
-    assert_eq!(reaction_pixels(1.), 64);
-    assert_eq!(reaction_pixels(1.25), 80);
-    assert_eq!(reaction_pixels(3.), 128);
 }

@@ -1504,7 +1504,8 @@ impl Root {
                     .or_else(|| custom.and_then(|id| self.images.get(&format!("custom:{id}"))))
                     .cloned();
                 let scale = self.ui_scale.get().max(1.);
-                let pixels = super::reaction_tip::reaction_pixels(scale);
+                use gpui::StyledImage as _;
+                let pixels = super::media_image::emoji_pixels(32., scale);
                 // `reactionTooltipInner_5l5ajC` (or `burstReactionTooltipMessage_5l5ajC` in
                 // `burstReactionTooltipInner_5l5ajC`): the emoji and the sentence, which open the Reactions modal.
                 let root = self.weak.clone();
@@ -1566,7 +1567,7 @@ impl Root {
                                         },
                                     )
                                 } else {
-                                    gpui::img(image).size(px(32.)).into_any_element()
+                                    gpui::img(image).max_decode_side(pixels).size(px(32.)).into_any_element()
                                 }
                             })),
                     )
