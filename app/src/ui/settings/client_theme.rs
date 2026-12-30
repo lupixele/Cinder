@@ -792,7 +792,8 @@ pub(in crate::ui) fn code_fill() -> Rgba {
     if active().is_none() {
         return own;
     }
-    let white = color("--white");
+    // The material mixes literal white. System24 remaps the white text token to dark ink.
+    let white = gpui::rgba(0xffffffff);
     if let Some([code, with, mixed]) = MIX.get()
         && code == own
         && with == white
