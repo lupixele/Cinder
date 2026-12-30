@@ -6948,9 +6948,15 @@ impl Root {
                         let (name, emoji_id) = menu::parse_reaction_route(&emoji);
                         self.stores
                             .apply_own_reaction(channel, message, name, emoji_id, !add);
+                        self.apply_forum_starter_own_reaction(channel, message, name, emoji_id, !add);
                         self.who_reacted_own_change(message, &emoji, false, !add);
                     }
                     self.note_own_reactor(message, &emoji, burst, !add);
+                    self.put_app_toast(
+                        if add { "Could not add reaction." } else { "Could not remove reaction." }.to_owned(),
+                        false,
+                        cx,
+                    );
                 }
             }
         }
@@ -17606,7 +17612,11 @@ impl Root {
                 let animate_emoji = self.pref_on("animate_emojis", true);
                 let image = match reaction.emoji_id {
                     Some(id) => {
-                        let key = format!("emoji-id:{id}");
+                        let key = if reaction.animated && animate_emoji {
+                            format!("custom-animated:{id}")
+                        } else {
+                            format!("emoji-id:{id}")
+                        };
                         let img = self.images.get(&key).cloned();
                         if img.is_none() {
                             self.images.want(
@@ -17618,7 +17628,7 @@ impl Root {
                                 ),
                             );
                         }
-                        img
+                        img.or_else(|| self.images.get(&format!("emoji-id:{id}")).cloned())
                     }
                     None => {
                         let key = format!("emoji:{}", reaction.name);

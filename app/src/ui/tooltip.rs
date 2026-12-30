@@ -1497,20 +1497,14 @@ impl Root {
                 }
                 let text = gpui::StyledText::new(text).with_highlights(highlights);
                 let animate = self.pref_on("animate_emojis", true) && !super::motion::reduced();
-                let image = self
-                    .images
-                    .get(emoji)
-                    .or_else(|| {
-                        emoji.strip_prefix("emoji-id:").and_then(|id| {
-                            animate
-                                .then(|| self.images.get(&format!("custom-animated:{id}")))
-                                .flatten()
-                                .or_else(|| self.images.get(&format!("custom:{id}")))
-                        })
-                    })
+                let custom = emoji.strip_prefix("emoji-id:");
+                let image = custom.filter(|_| animate)
+                    .and_then(|id| self.images.get(&format!("custom-animated:{id}")))
+                    .or_else(|| self.images.get(emoji))
+                    .or_else(|| custom.and_then(|id| self.images.get(&format!("custom:{id}"))))
                     .cloned();
                 let scale = self.ui_scale.get().max(1.);
-                let pixels = (32. * scale).round().max(1.) as u32;
+                let pixels = super::reaction_tip::reaction_pixels(scale);
                 // `reactionTooltipInner_5l5ajC` (or `burstReactionTooltipMessage_5l5ajC` in
                 // `burstReactionTooltipInner_5l5ajC`): the emoji and the sentence, which open the Reactions modal.
                 let root = self.weak.clone();

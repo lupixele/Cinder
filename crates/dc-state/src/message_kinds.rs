@@ -373,6 +373,8 @@ impl PartialEq for MessageExtra {
 /// The parts of a message that only some types carry.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MessageFields {
+    /// Last live reaction change, for ordering against history requests still in flight.
+    pub(crate) reaction_changed_ms: u64,
     /// `mentions`: the users named in the message (the target of a group add or remove).
     pub mention_users: Vec<User>,
     /// The member who added an app, resolved from the merged user store.
@@ -880,6 +882,7 @@ impl MessageExtra {
                 .map(|time| time.with_timezone(&Utc))
         };
         let fields = MessageFields {
+            reaction_changed_ms: 0,
             actor_id: id(&value["actor"]["id"]),
             mention_users: value["mentions"]
                 .as_array()

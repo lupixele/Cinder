@@ -262,6 +262,7 @@ pub(crate) fn tags_for(id: &str) -> &'static [PluginTag] {
         "MoreStickers" => &[Chat, Emotes, Media],
         "MoreUserTags" => &[Appearance, Chat],
         "Moyai" => &[Fun],
+        "PreMiDBridge" => &[Activity, Utility],
         "MultiServerVC" => &[Voice, Servers, Utility],
         "MusicControls" => &[Media, Activity],
         "MusicRichPresence" => &[Activity, Media],
