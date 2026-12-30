@@ -4,7 +4,7 @@
 //!
 //! - width: 962px plus the panel's 240 inner width, at most the window less 48px each side, from 1169px; the whole
 //!   window from 929px to 1168px; below 929px the whole window with the panel over the profile's right edge.
-//! - height: the whole window below 785px (the modal sits under the app's 32px title bar, which it pads around);
+//! - height: the whole window below 785px (the modal sits under the app's title bar, which it pads around);
 //!   from 785px `min(800px, 100vh - 96px)`, centred. Never under 550px.
 //! - the profile card: `min(max(300px, 45.5vw - (panel + 96px) * .455), 400px)` from 1169px, `45.5vw - panel * .455`
 //!   from 929px; compact (`compact-sm`/`compact-xs`) at 380/350px and less.
@@ -205,7 +205,7 @@ mod tests {
     use super::*;
 
     /// The native System24 layout: 1184 wide from x 48, 720 high, the panel 242,
-    /// the content 941 with 48px padding and a 12px title bar, the card 400x660, the widgets column 461.
+    /// the content 941 with 48px padding and a 42px title bar, the card 400x630, the widgets column 461.
     #[test]
     fn the_captured_window_gives_the_captured_boxes() {
         let geometry = Geometry::of(1280., 720.);
@@ -216,13 +216,14 @@ mod tests {
         assert_eq!(geometry.panel_width, 242.);
         assert_eq!(geometry.content_width(), 941.);
         assert_eq!(geometry.columns_width(), 861.);
-        assert_eq!(geometry.content_top(), 60.);
+        assert_eq!(geometry.system_bar, 42.);
+        assert_eq!(geometry.content_top(), 90.);
         assert_eq!(geometry.profile_width, 400.);
-        assert_eq!(geometry.card_height(), 660.);
+        assert_eq!(geometry.card_height(), 630.);
         assert_eq!(geometry.widgets_width(), 461.);
         assert_eq!(geometry.board_width(), 413.);
         assert_eq!(geometry.tile_width(), 198.5);
-        assert_eq!(geometry.close_top(), 20.);
+        assert_eq!(geometry.close_top(), 50.);
         assert_eq!(geometry.radius, 0.);
     }
 

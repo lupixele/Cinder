@@ -2739,7 +2739,11 @@ mod blink_tests {
             }
         }
         let _restore = RestoreTheme(crate::ui::theme());
-        let system_selection: Hsla = gpui::rgba(0xa679_c6ff).into();
+        let expected_accent = match crate::branding::selected() {
+            crate::branding::IconSet::Original => 0xa679_c6ff,
+            crate::branding::IconSet::Cinder => 0xe856_14ff,
+        };
+        let system_selection: Hsla = gpui::rgba(expected_accent).into();
         let code_family = SharedString::from("Consolas");
 
         crate::ui::set_theme(dc_tokens::Theme::Darker);

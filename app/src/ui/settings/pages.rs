@@ -1644,6 +1644,27 @@ const APPEARANCE: &[Node] = &[
                 key: "appearance_cinder_theme",
                 height: 84.0,
             },
+            Node::Switch {
+                key: "appearance_same_as_device_theme",
+                label: "Same as Device Theme",
+                badge: false,
+                description: &[],
+                on: false,
+            },
+            Node::Switch {
+                key: "appearance_sync_theme",
+                label: "Sync across clients",
+                badge: false,
+                description: &[],
+                on: true,
+            },
+            Node::Switch {
+                key: "sync_profile_themes",
+                label: "Sync profile themes with my client theme",
+                badge: false,
+                description: &[],
+                on: false,
+            },
             Node::Category {
                 key: "appearance_theme_related_settings",
                 title: None,

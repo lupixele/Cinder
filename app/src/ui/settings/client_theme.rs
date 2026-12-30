@@ -1982,6 +1982,15 @@ mod tests {
         let _guard = HIGH_CONTRAST_TEST_LOCK.lock().unwrap();
         // The suspension and the client-theme preset are process-wide: no stylesheet test may read colours meanwhile.
         let _themes = crate::themes::test_theme_lock();
+        struct RestoreLoginTheme(Theme);
+        impl Drop for RestoreLoginTheme {
+            fn drop(&mut self) {
+                crate::ui::leave_login_theme();
+                reset_for_login();
+                set_theme(self.0);
+            }
+        }
+        let _restore = RestoreLoginTheme(theme());
         let token = "--background-base-lower";
         let native_default = rgba(dc_tokens::system24_color(token).expect("System24 token"));
 
@@ -1990,7 +1999,9 @@ mod tests {
         set_theme(Theme::Light);
         show_preset(Some(0));
         assert!(active().is_some());
-        assert_eq!(color(token), native_default);
+        let preset_color = overlay(token).expect("Mint Apple supplies this surface");
+        assert_ne!(preset_color, native_default);
+        assert_eq!(color(token), preset_color);
 
         // Entering login clears the active client theme and restores native System24 tokens.
         crate::ui::enter_login_theme();
@@ -2002,11 +2013,9 @@ mod tests {
         show_preset(Some(0));
         assert_eq!(color(token), native_default);
 
-        // Leaving login re-enables overlays cleanly, then restore default state for other tests.
+        // The selected preset applies again only after authentication.
         crate::ui::leave_login_theme();
-        assert_eq!(color(token), native_default);
-        reset_for_login();
-        set_theme(Theme::Darker);
+        assert_eq!(color(token), preset_color);
     }
 
     static HIGH_CONTRAST_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

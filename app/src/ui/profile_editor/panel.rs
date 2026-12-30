@@ -485,6 +485,7 @@ impl Root {
             .clone()
             .or_else(|| self.profile_editor_saved_banner());
 
+        let live_banner = self.profile_editor_live_banner(banner_image.as_ref(), 100., 100., cx);
         let nameplate =
             tile("profile-editor-tile-nameplate", 208., 42.)
                 .child(self.nameplate_preview(user, 208., true))
@@ -780,14 +781,15 @@ impl Root {
             .flex()
             .items_center()
             .justify_center()
-            .children(banner_image.clone().map(|image| {
+            .children(banner_image.clone().filter(|_| live_banner.is_none()).map(|image| {
                 img(image)
                     .w(px(100.))
                     .h(px(100.))
                     .rounded(px(crate::ui::theme_radius(7.)))
                     .object_fit(gpui::ObjectFit::Cover)
             }))
-            .children(banner_image.is_none().then(plus_badge))
+            .children((banner_image.is_none() && live_banner.is_none()).then(plus_badge))
+            .children(live_banner)
             .child(
                 div()
                     .absolute()

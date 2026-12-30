@@ -1223,6 +1223,7 @@ impl Root {
             .collect();
         div()
             .parity("sidebar")
+            .min_h(px(0.))
             .relative()
             .w_full()
             .h_full()
@@ -1289,9 +1290,11 @@ impl Root {
                     .relative()
                     .flex_1()
                     .min_h(px(0.))
+                    .overflow_hidden()
                     .child(
                         div()
                             .id("home-sidebar-scroll")
+                            .absolute().top_0().left_0()
                             .size_full()
                             .flex()
                             .flex_col()
@@ -1759,12 +1762,14 @@ impl Root {
             .parity("people-column")
             .flex_1()
             .min_w(px(0.))
-            .when(layout.is_none(), |this| this.overflow_hidden())
+            .min_h(px(0.))
+            .overflow_hidden()
             .flex()
             .flex_col()
             .child(people);
         let list_panel = match layout {
             Some(layout) => super::theme_panel("panel-frame-list", layout, people_column)
+                .min_h(px(0.))
                 .flex_1()
                 .min_w(px(0.))
                 .h_full()

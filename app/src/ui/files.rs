@@ -463,6 +463,7 @@ impl Root {
     ) -> AnyElement {
         let name = attachment.display_name();
         let group = SharedString::from(format!("generic-file-{}-{}", message.id, attachment.id));
+        let pdf = super::pdf_preview::is_pdf(attachment);
         let name_click = attachment.clone();
         let hit_url = attachment.url.clone();
         let hit_label = name.clone();
@@ -522,7 +523,11 @@ impl Root {
                             .hover(|style| style.underline())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
-                                this.download_attachment(&name_click, cx);
+                                if pdf {
+                                    this.open_pdf_preview(name_click.clone(), cx);
+                                } else {
+                                    this.download_attachment(&name_click, cx);
+                                }
                             }))
                             .on_mouse_up(
                                 MouseButton::Right,
@@ -548,6 +553,20 @@ impl Root {
                             .child(super::components::humanize_filesize(attachment.size)),
                     ),
             );
+        let card = card.when(pdf, |card| {
+            let file = attachment.clone();
+            card.child(div().id(("preview-pdf", attachment.id))
+                .flex_none().ml(px(8.)).px(px(10.)).py(px(6.))
+                .rounded(px(super::theme_radii().sm_or(6.)))
+                .bg(color("--background-mod-strong"))
+                .text_color(color("--text-strong")).text_size(px(13.))
+                .cursor_pointer().hover(|d| d.bg(color("--background-mod-subtle")))
+                .child("Preview")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.open_pdf_preview(file.clone(), cx);
+                })))
+        });
         // Not in the pinned client: ZipPreview's row under a `.zip` file (`flex-wrap`, a full-width row after the name;
         // `plugin_hooks/zip_preview.rs`).
         let card = match self.zip_preview_inline(message.id, attachment, cx) {

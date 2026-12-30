@@ -729,6 +729,10 @@ pub enum Request {
     },
     /// Saves a file (a CDN URL, no authorization) at the path chosen in Save As, replacing a file there (the dialog
     /// asked first). The outcome comes back as `Update::Fetched { key: done, body: {"ok": bool} }`.
+    PreviewPdf {
+        url: String,
+        result: tokio::sync::oneshot::Sender<Result<Vec<u8>, String>>,
+    },
     SaveTo {
         url: String,
         path: std::path::PathBuf,
@@ -961,6 +965,7 @@ impl Drop for InFlightFetchGuard {
 
 pub(crate) fn is_high_priority_image(key: &str) -> bool {
     key.starts_with("attachment:")
+        || key.starts_with("quest-reward:")
         || key.starts_with("text:")
         || key.starts_with("embed:")
         || key.starts_with("gifv:")
@@ -1876,6 +1881,7 @@ impl Request {
             Request::RestWithContext { .. } => "RestWithContext",
             Request::SoundboardSounds { .. } => "SoundboardSounds",
             Request::GuildMembers { .. } => "GuildMembers",
+            Request::PreviewPdf { .. } => "PreviewPdf",
             Request::SaveTo { .. } => "SaveTo",
             Request::DownloadAll { .. } => "DownloadAll",
             Request::BearerGet { .. } => "BearerGet",
@@ -2002,6 +2008,7 @@ impl Request {
             | Request::Save { .. }
             | Request::GuildSettings { .. }
             | Request::DmSettings { .. }
+            | Request::PreviewPdf { .. }
             | Request::SaveTo { .. }
             | Request::DownloadAll { .. }
             | Request::Interaction { .. }
@@ -5215,6 +5222,24 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                         }
                     };
                     let _ = updates.send(Update::Fetched { key, body: report });
+                });
+            }
+            Request::PreviewPdf { url, result } => {
+                tokio::spawn(async move {
+                    let fetch = dc_http::download::Fetch {
+                        max_bytes: PDF_LIMIT,
+                        timeout: Some(std::time::Duration::from_secs(40)),
+                        redirects: 0,
+                        https_redirects: true,
+                    };
+                    let bytes = if pdf_cdn_url(&url) {
+                        dc_http::download::get(&url, fetch).await
+                            .map(|file| file.bytes)
+                            .map_err(|_| "Could not load this PDF. The attachment may have expired.".to_owned())
+                    } else {
+                        Err("Unsupported PDF source.".to_owned())
+                    };
+                    let _ = result.send(bytes);
                 });
             }
             Request::SaveTo { url, path, done } => {
@@ -9414,6 +9439,7 @@ Connection: close
         assert!(super::is_high_priority_image("gifv:123"));
         assert!(super::is_high_priority_image("sticker:123"));
         assert!(super::is_high_priority_image("avatar:123"));
+        assert!(super::is_high_priority_image("quest-reward:https://cdn.discordapp.com/quests/1/icon.png"));
         assert!(!super::is_high_priority_image("guild:123"));
         assert!(!super::is_high_priority_image("shop:img:123"));
         assert!(!super::is_high_priority_image("gif:fav:123"));
@@ -11958,5 +11984,30 @@ pub(crate) mod warm_page_replay_tests {
         assert_eq!(shavian_dict_404["provider"], "dictionary");
         assert_eq!(shavian_dict_404["status"], 404);
         assert_eq!(shavian_dict_404["reason"], "http");
+    }
+}
+
+pub(crate) const PDF_LIMIT: usize = 64 * 1024 * 1024;
+
+fn pdf_cdn_url(raw: &str) -> bool {
+    url::Url::parse(raw).is_ok_and(|url| {
+        url.scheme() == "https" && url.port().is_none()
+            && matches!(url.host_str(), Some("cdn.discordapp.com" | "media.discordapp.net"))
+            && url.username().is_empty() && url.password().is_none()
+            && (url.path().starts_with("/attachments/") || url.path().starts_with("/ephemeral-attachments/"))
+    })
+}
+
+#[test]
+fn pdf_fetch_accepts_discord_attachments_only() {
+    assert!(pdf_cdn_url("https://cdn.discordapp.com/attachments/12/34/slides.pdf?ex=abc"));
+    assert!(pdf_cdn_url("https://media.discordapp.net/ephemeral-attachments/12/34/book.pdf"));
+    for invalid in [
+        "https://example.org/attachments/fake.pdf",
+        "http://cdn.discordapp.com/attachments/book.pdf",
+        "https://cdn.discordapp.com/avatars/123.png",
+        "file:///tmp/2",
+    ] {
+        assert!(!pdf_cdn_url(invalid));
     }
 }

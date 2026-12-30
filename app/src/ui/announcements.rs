@@ -212,8 +212,9 @@ fn linked_role_icon_color(background: Rgba) -> Rgba {
         let (hi, lo) = if a > b { (a, b) } else { (b, a) };
         (hi + 0.05) / (lo + 0.05)
     }
-    let white = color("--white");
-    let dark = color("--primary-630");
+    // Both theme tokens can resolve to near-black under System24.
+    let white = rgba(0xffffffff);
+    let dark = rgba(0x111214ff);
     let bg = luminance(background);
     if contrast(bg, luminance(white)) > contrast(bg, luminance(dark)) {
         white

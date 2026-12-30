@@ -25,14 +25,11 @@ impl IconSet {
 }
 
 pub fn selected() -> IconSet {
-    IconSet::from_name(
-        storage::get("appearance.icon_set")
-            .as_ref()
-            .and_then(|v| v.as_str()),
-    )
+    storage::read("appearance.icon_set", |value| IconSet::from_name(value.as_str()))
 }
 pub fn select(set: IconSet) {
     storage::set("appearance.icon_set", serde_json::json!(set.name()));
+    crate::ui::color_memo::invalidate();
 }
 pub fn home_path() -> &'static str {
     match selected() {

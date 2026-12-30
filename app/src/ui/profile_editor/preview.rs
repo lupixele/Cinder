@@ -276,6 +276,43 @@ impl Root {
         open.preview_theme_colors()
     }
 
+    pub(super) fn profile_editor_live_banner(
+        &self,
+        image: Option<&std::sync::Arc<gpui::Image>>,
+        width: f32,
+        height: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let open = self.profile_editor.as_ref()?;
+        let me = self.stores.current_user.as_ref()?.id;
+        if open.banner_image.is_some() || open.mode == Mode::Nitro {
+            let image = image?;
+            if !super::super::gif_tiles::animated(image.bytes())
+                || !self.pref_on("animate_gifs", true)
+                || super::super::motion::reduced()
+                || !super::super::motion::window_active()
+                || !super::super::motion::window_visible()
+            {
+                return None;
+            }
+            let scale = self.ui_scale.get();
+            let pixels = ((width * scale).round() as u32, (height * scale).round() as u32);
+            let key = format!("profile-banner-preview:{}:{}", image.id, pixels.0);
+            return Some(self.gif_art_pixels(&key, image.clone(), pixels, 0., None, cx));
+        }
+        let removed = matches!(open.pending.banner, Some(None));
+        if removed && open.guild.is_none() {
+            return None;
+        }
+        let guild = open.guild.filter(|_| !removed && open.saved.banner.is_some());
+        let body = if guild.is_some() {
+            self.fetched.get(&format!("{}profile", super::FETCH_PREFIX))?
+        } else {
+            self.editor_main_profile()?
+        };
+        self.live_banner_from(me, guild, body, width, height, cx)
+    }
+
     fn profile_editor_card(
         &mut self,
         user: &User,
@@ -380,6 +417,7 @@ impl Root {
             Some(theme) => blend(theme.primary, theme.overlay),
             None => rgba((banner << 8) | 0xff),
         };
+        let live_banner = self.profile_editor_live_banner(banner_image.as_ref(), width, 140., cx);
         let banner_fill = div()
             .id("profile-editor-preview-banner")
             .group("profile-editor-preview-banner-group")
@@ -390,13 +428,14 @@ impl Root {
             .overflow_hidden()
             .bg(banner_bg)
             .cursor_pointer()
-            .children(banner_image.map(|image| {
+            .children(banner_image.filter(|_| live_banner.is_none()).map(|image| {
                 img(image)
                     .w_full()
                     .h(px(140.))
                     .rounded_t(px(crate::ui::theme_radius(16.)))
                     .object_fit(gpui::ObjectFit::Cover)
-            }));
+            }))
+            .children(live_banner);
         let banner_fill = if !nitro && !guild_upsell {
             self.profile_editor_banner_control(banner_fill, cx)
         } else {
@@ -1286,6 +1325,7 @@ impl Root {
                     user.id,
                     palette.token("--text-default").into(),
                     &palette,
+                    cx,
                 )
                 .map(|chips| {
                     section(dc_intl::t("LPJmL/"), &palette)

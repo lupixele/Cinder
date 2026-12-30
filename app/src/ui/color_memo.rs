@@ -38,6 +38,10 @@ thread_local! {
     static MEMO: RefCell<Memo> = const { RefCell::new(Memo { look: None, slots: Vec::new() }) };
 }
 
+pub(crate) fn invalidate() {
+    MEMO.with_borrow_mut(|memo| memo.look = None);
+}
+
 /// Names share their beginnings and often their ends, so all of the name but a short beginning goes in.
 fn slot_of(name: &str) -> usize {
     let bytes = name.as_bytes();

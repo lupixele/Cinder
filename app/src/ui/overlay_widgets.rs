@@ -806,7 +806,7 @@ fn keycap(key: String, first: bool) -> AnyElement {
         .border_color(onyx("--border-subtle"))
         .bg(onyx("--background-base-low"))
         .text_color(onyx("--text-muted"))
-        .font_family(super::MONO)
+        .font_family(super::ui_code_font())
         .text_size(px(10.))
         .line_height(px(14.))
         .font_weight(FontWeight(600.))
@@ -957,13 +957,13 @@ impl Root {
             .when(!toast.pill, |this| this.rounded(px(crate::ui::theme_radius(8.))).bg(rgba(TOAST)))
             .border(px(TOAST_BORDER))
             .border_color(onyx("--border-subtle"))
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+            .on_hover(cx.listener(move |this, hovered: &bool, window, _| {
                 if *hovered {
                     this.overlay.toast_hovered = Some(id);
                 } else if this.overlay.toast_hovered == Some(id) {
                     this.overlay.toast_hovered = None;
                 }
-                cx.notify();
+                window.refresh();
             }))
             // `clickable_yoCgi_`: every card's container has the click (`b`), whatever the notification's own is.
             .cursor_pointer()

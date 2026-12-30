@@ -575,13 +575,7 @@ impl Root {
     /// Renders the `270045` context menu popout layer when open.
     pub(super) fn quest_menu_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let open = self.quests.menus.menu.as_ref()?;
-        let quest = self
-            .quests
-            .store
-            .quests
-            .iter()
-            .find(|q| q.id == open.quest_id)
-            .cloned()?;
+        let quest = self.find_quest(&open.quest_id).cloned()?;
         let qid = quest.id.clone();
         let surface = open.surface;
         let is_orbs_intro = qid == ORBS_INTRO_QUEST_ID;
@@ -601,12 +595,14 @@ impl Root {
         let show_hide = surface.is_dismissible();
         let is_preview = quest.preview;
 
-        let menu_w = 240.0_f32;
+        let menu_w = 240.0_f32.min((self.viewport.0 - 16.).max(1.));
         let left = open
             .anchor_x
             .min((self.viewport.0 - menu_w - 12.).max(8.))
             .max(8.);
-        let top = open.anchor_y.min((self.viewport.1 - 280.).max(8.)).max(8.);
+        let max_height = (self.viewport.1 - 16.).max(1.);
+        let desired: f32 = if is_preview { 540. } else { 280. };
+        let top = open.anchor_y.min(self.viewport.1 - desired.min(max_height) - 8.).max(8.);
 
         let row = |id: &'static str,
                    label: String,
@@ -657,23 +653,15 @@ impl Root {
             .flex_col()
             .gap(px(2.))
             .children(self.questify_tile_menu_items(&qid, cx))
-            // Group "major-actions": Play Game + Share
-            .child(
-                row(
-                    "quest-menu-play-game",
-                    play_label,
-                    None,
-                    Some("open_external"),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.quests.menus.menu = None;
-                    if !play_link.is_empty() {
+            .when(!play_link.trim().is_empty(), |list| list.child(
+                row("quest-menu-play-game", play_label, None, Some("open_external"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.quests.menus.menu = None;
                         cx.open_url(&play_link);
-                    }
-                    cx.notify();
-                })),
-            );
+                        cx.notify();
+                    })),
+            ));
 
         if show_share {
             let share_id = qid.clone();
@@ -883,6 +871,8 @@ impl Root {
                     .child(
                         div()
                             .id("quests-entry")
+                            .max_h(px((self.viewport.1 - top - 8.).max(1.)))
+                            .overflow_y_scroll()
                             .occlude()
                             .absolute()
                             .left(px(left))
@@ -897,7 +887,6 @@ impl Root {
                                 this.quests.menus.menu = None;
                                 cx.notify();
                             }))
-                            .when(false, |el| el.child(dc_intl::t("ogxXGq")))
                             .child(list),
                     ),
             )
@@ -912,13 +901,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if let Some(disc) = self.quests.menus.disclosure.as_ref() {
-            let quest = self
-                .quests
-                .store
-                .quests
-                .iter()
-                .find(|q| q.id == disc.quest_id)
-                .cloned()?;
+            let quest = self.find_quest(&disc.quest_id).cloned()?;
             let (intro, promo, reason) = disclosure_copy(&quest, disc.contextual_only);
             let traits: Vec<(&'static str, &'static str)> = if disc.contextual_only {
                 vec![("discover_header_servers", dc_intl::t("2bL0wT"))]

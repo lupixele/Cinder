@@ -88,7 +88,7 @@ pub(crate) mod checkpoint;
 mod checkpoint_data;
 mod clips;
 mod code_copy;
-mod color_memo;
+pub(crate) mod color_memo;
 mod command_feedback;
 mod compact_header;
 mod components;
@@ -399,6 +399,7 @@ mod running_games;
 mod safety_notice;
 mod safety_tools;
 mod save_as;
+mod pdf_preview;
 mod saved;
 mod screening;
 mod scrollbar;
@@ -573,6 +574,9 @@ pub(crate) const SANS: &str = system24::FONT_FAMILY;
 pub(crate) const MONO: &str = system24::FONT_FAMILY;
 
 pub(crate) fn ui_font() -> SharedString {
+    if STOCK_UI_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        return SharedString::new_static("gg sans");
+    }
     if !THEME_OVERRIDES_SUSPENDED.load(std::sync::atomic::Ordering::Relaxed)
         && let Some(family) = crate::themes::active_ui_font(theme())
             .or_else(plugin_hooks::font_loader::active_ui_font)
@@ -583,6 +587,9 @@ pub(crate) fn ui_font() -> SharedString {
 }
 
 pub(crate) fn ui_code_font() -> SharedString {
+    if STOCK_UI_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        return SharedString::new_static("gg sans mono");
+    }
     if !THEME_OVERRIDES_SUSPENDED.load(std::sync::atomic::Ordering::Relaxed)
         && let Some(family) = crate::themes::active_code_font(theme())
             .or_else(plugin_hooks::font_loader::active_code_font)
@@ -606,6 +613,9 @@ static UI_LETTER_SPACING: std::sync::atomic::AtomicU32 = std::sync::atomic::Atom
 /// window's root; only runs that name their font need it. Buttons and plain text fields go without: the browser's own
 /// `button, input, textarea, select { letter-spacing: normal }` stops it there.
 pub(crate) fn ui_letter_spacing() -> Pixels {
+    if STOCK_UI_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        return px(0.);
+    }
     px(f32::from_bits(UI_LETTER_SPACING.load(std::sync::atomic::Ordering::Relaxed)))
 }
 
@@ -1406,12 +1416,11 @@ pub(crate) fn color(name: &str) -> Rgba {
 
 /// [`color`] worked out from the themes, the contrast and the palette.
 fn resolve_color(name: &str) -> Rgba {
-    let colour = native_color(name)
-        .map(rgba)
+    let colour = settings::client_theme::high_contrast(name, theme())
         .or_else(|| crate::themes::color_override(name, theme()))
         .or_else(|| settings::client_theme::overlay(name))
         .or_else(|| plugin_hooks::client_theme::overlay(name, theme()))
-        .or_else(|| settings::client_theme::high_contrast(name, theme()))
+        .or_else(|| native_color(name).map(rgba))
         .unwrap_or_else(|| rgba(theme().color(name)));
     with_saturation(colour)
 }
@@ -2669,6 +2678,7 @@ pub struct Root {
     /// The lines of the open whole-file dialog (`file_text.rs`).
     file_viewer: RefCell<Option<file_text::ViewerList>>,
     /// The Save As dialog; tests answer it themselves.
+    pdf_preview: Option<pdf_preview::Viewer>,
     save_prompt: Rc<dyn save_as::SavePrompt>,
     /// How many bytes of each text attachment its preview leaves out, by `texts` key.
     text_bytes_left: HashMap<String, u64>,
@@ -3563,6 +3573,7 @@ impl Root {
             file_opened: HashMap::new(),
             file_expanded: None,
             file_viewer: RefCell::new(None),
+            pdf_preview: None,
             save_prompt: Rc::new(save_as::NativeSavePrompt::new(cx.to_async())),
             text_bytes_left: HashMap::new(),
             view_reactions: None,
@@ -7443,7 +7454,7 @@ impl Root {
     ]);
 
     pub(in crate::ui) fn overlay_modal_count(&self) -> usize {
-        let count = self.overlay_modals();
+        let count = self.overlay_modals() + usize::from(self.pdf_preview.is_some());
         #[cfg(feature = "capture")]
         let count = count + usize::from(self.raid_alert_preview.is_some());
         count
@@ -7451,6 +7462,10 @@ impl Root {
 
     /// Closes only the topmost open overlay modal/popout on Escape instead of wiping every open modal at once.
     fn close_top_overlay_modal(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.pdf_preview.take().is_some() {
+            cx.notify();
+            return true;
+        }
         if let Some(dnd) = self.keyboard_dnd.as_deref_mut() {
             dnd.cancel_drag();
             self.keyboard_dnd = None;
@@ -25299,6 +25314,7 @@ impl Render for Root {
             .children(self.server_hub_modal_layer(window, cx))
             .children(self.server_hub_players_layer(cx))
             .children(self.full_profile_modal(window, cx))
+            .children(self.pdf_preview_layer(cx))
             .children(self.profile_menu_layer(cx))
             .children(self.profile_submenu_layer(window, cx))
             .children(self.remediation_modal(cx))

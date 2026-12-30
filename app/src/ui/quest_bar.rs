@@ -317,14 +317,7 @@ impl Root {
             Some(art) => (Some(art.image), art.is_avatar_decoration),
             None => (None, false),
         };
-        let square_reward = is_orbs || (!is_deco && super::theme_layout().is_some());
-        let reward_radius = if square_reward {
-            0.
-        } else if is_deco {
-            9999.
-        } else {
-            6.
-        };
+        let reward_radius = 20.;
         let reward_video = if is_deco {
             None
         } else {
@@ -504,7 +497,7 @@ impl Root {
             self.quest_reward_video_element(
                 quest,
                 36.,
-                if square_reward { 0. } else { 9999. },
+                18.,
                 cx,
             )
         };
@@ -1667,7 +1660,7 @@ fn paint_progress_ring(
 }
 
 /// Progress ring badge with optional reward art (and optional looping video animation) inside the ring.
-/// Forces sharp square geometry for Orbs rewards and System24 themes, leaving the artwork uncovered.
+/// Keep the progress ring circular independently of the surrounding theme.
 pub(super) fn progress_badge_with_art_kind(
     size: f32,
     pct_int: u64,
@@ -1697,14 +1690,14 @@ pub(super) fn progress_badge_with_media(
     is_orbs: bool,
     is_collectible_deco: bool,
 ) -> AnyElement {
-    let square = is_orbs || (!is_collectible_deco && super::theme_layout().is_some());
+
     let stroke_w = if size >= 60. { 3. } else { 2.5 };
     let pad = if size >= 60. { 8. } else { 6. };
     let inner = (size - pad).max(24.);
     let has_video = video.is_some();
     let has_art = image.is_some() || has_video;
-    let outer_radius = if square { 0. } else { 9999. };
-    let inner_radius = if square { 0. } else { 9999. };
+    let outer_radius = size / 2.;
+    let inner_radius = inner / 2.;
 
     div()
         .relative()
@@ -1766,7 +1759,7 @@ pub(super) fn progress_badge_with_media(
             canvas(
                 |bounds, _, _| bounds,
                 move |bounds, _, window, _| {
-                    paint_progress_ring(bounds, pct_int, completed, square, stroke_w, window);
+                    paint_progress_ring(bounds, pct_int, completed, false, stroke_w, window);
                 },
             )
             .absolute()

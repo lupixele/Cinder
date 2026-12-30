@@ -242,6 +242,10 @@ pub(super) fn long(token: &str, local: &DateTime<Local>) -> String {
 #[cfg(windows)]
 fn native_locale() -> Option<String> {
     let chosen = dc_intl::locale();
+    // Fixtures assert the chosen locale, independent of the developer's Windows region.
+    if cfg!(test) {
+        return Some(chosen.to_owned());
+    }
     let initial = crate::intl::initial_locale();
     let system = sys_locale::get_locale().unwrap_or_default();
     let language = |tag: &str| tag.split('-').next().unwrap_or_default().to_owned();
