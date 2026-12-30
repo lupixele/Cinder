@@ -374,6 +374,31 @@ fn plain_web_link(content: &str) -> Option<url::Url> {
     })
 }
 
+// Older logs include generated labels in the message text. Suppress them
+// only when the corresponding file card supplies the missing context.
+fn attachment_caption<'a>(text: &'a str, filename: Option<&str>) -> &'a str {
+    let Some(filename) = filename else { return text };
+    let (prefix, last) = text.trim_end().rsplit_once('\n').unwrap_or(("", text.trim_end()));
+    let last = last.trim();
+    if last == filename {
+        return prefix.trim_end();
+    }
+    for (marker, named) in [("[Document]", "[Document: "), ("[Image]", "[Image: ")] {
+        if last == marker
+            || last.strip_prefix(named).and_then(|s| s.strip_suffix(']')) == Some(filename)
+            || last.strip_prefix(marker).map(str::trim) == Some(filename)
+        {
+            return prefix.trim_end();
+        }
+        if let Some(caption) = text.strip_prefix(marker)
+            && caption.starts_with(char::is_whitespace)
+        {
+            return caption.trim_start();
+        }
+    }
+    text
+}
+
 /// Converts a WhatsApp message into a Discord REST/Gateway message JSON object.
 pub fn to_discord_message_json(
     msg: &WaMessage,
@@ -455,11 +480,10 @@ pub fn to_discord_message_json(
     {
         embeds.push(json!({"type":"link", "url":url.as_str(), "title":url.host_str()}));
     }
-    let content = if !attachments.is_empty() {
-        msg.content.strip_prefix("[Image]").map(str::trim_start).unwrap_or(&msg.content)
-    } else {
-        &msg.content
-    };
+    let content = attachment_caption(
+        &msg.content,
+        attachments.first().and_then(|file| file["filename"].as_str()),
+    );
     let mut out = json!({
         "id": msg.synthetic_id.to_string(),
         "channel_id": msg.channel_id.to_string(),
@@ -513,6 +537,25 @@ pub fn jid_label(jid: &str) -> String {
 #[cfg(test)]
 mod preview_tests {
     use super::*;
+
+    #[test]
+    fn file_cards_replace_only_generated_labels_and_duplicate_names() {
+        let file = Some("student-guide.pdf");
+        for text in ["[Document] student-guide.pdf", "[Document: student-guide.pdf]", "student-guide.pdf"] {
+            assert_eq!(attachment_caption(text, file), "");
+            assert_eq!(attachment_caption(text, None), text);
+        }
+        assert_eq!(attachment_caption("[Document] Read page 3", file), "Read page 3");
+        assert_eq!(attachment_caption("Please reply.\n[Document] student-guide.pdf", file), "Please reply.");
+        assert_eq!(attachment_caption("See student-guide.pdf", file), "See student-guide.pdf");
+        let photo = Some("photo.jpg");
+        for text in ["[Image]", "[Image] photo.jpg", "[Image: photo.jpg]", "photo.jpg"] {
+            assert_eq!(attachment_caption(text, photo), "");
+            assert_eq!(attachment_caption(text, None), text);
+        }
+        assert_eq!(attachment_caption("[Image] Campus", photo), "Campus");
+        assert_eq!(attachment_caption("Campus\n[Image]", photo), "Campus");
+    }
 
     #[test]
     fn bare_links_keep_the_actual_destination_and_respect_suppression() {
