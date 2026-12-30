@@ -465,7 +465,7 @@ impl Root {
         viewport: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let now = chrono::Local::now();
+        let now = dc_state::local_time::local_now();
         let columns = gallery::columns(width);
         let tile = gallery::tile_width(width, columns);
         let top = -f32::from(state.scroll.offset().y);
@@ -905,6 +905,8 @@ impl Root {
                 )))
                 .child(
                     div()
+                        .min_w_0()
+                        .truncate()
                         .flex_1()
                         .text_size(px(14.))
                         .line_height(px(18.))

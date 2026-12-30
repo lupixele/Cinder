@@ -41,6 +41,9 @@ const POLL: Duration = Duration::from_millis(50);
 pub const HOLD_FOR_SETUP: Duration = Duration::from_secs(8);
 /// Seconds with no incoming download bytes before offering an explicit "Open anyway" escape hatch.
 const STALL_AFTER: Duration = Duration::from_secs(6);
+/// A download that takes longer than this gets "Open anyway" too, however steadily it runs: the background check goes
+/// on from where it stopped.
+const LONG_DOWNLOAD: Duration = Duration::from_secs(10);
 const SUBTLE_TEXT: u32 = 0xb5bac1;
 const BRAND_RING: u32 = 0x5865f22e;
 
@@ -157,6 +160,9 @@ pub struct UpdateSplash {
     speed_bps: Option<f64>,
     last_byte_change: Instant,
     stalled: bool,
+    /// When the download was first seen, and whether it passed [`LONG_DOWNLOAD`].
+    downloading_since: Option<Instant>,
+    long: bool,
     progress_handle: Option<Arc<Progress>>,
     clip: Option<Arc<Clip>>,
     shown: Option<(usize, Arc<RenderImage>)>,
@@ -173,6 +179,8 @@ impl UpdateSplash {
             speed_bps: None,
             last_byte_change: now,
             stalled: false,
+            downloading_since: None,
+            long: false,
             progress_handle,
             clip: None,
             shown: None,
@@ -187,6 +195,11 @@ impl UpdateSplash {
             _ => None,
         };
         let mut dirty = self.status != next_status || self.bytes != next_bytes;
+        let long = matches!(phase, Phase::Downloading { .. })
+            && now.saturating_duration_since(*self.downloading_since.get_or_insert(now))
+                >= LONG_DOWNLOAD;
+        dirty |= self.long != long;
+        self.long = long;
         if let Some((done, _)) = next_bytes {
             match self.speed_anchor {
                 Some((at, start_bytes)) if done >= start_bytes => {
@@ -373,7 +386,7 @@ impl Render for UpdateSplash {
                 .into_any_element(),
         };
         let detail = self.detail_line();
-        let skip_button = (self.stalled && self.progress_handle.is_some()).then(|| {
+        let skip_button = ((self.stalled || self.long) && self.progress_handle.is_some()).then(|| {
             let handle = self.progress_handle.clone();
             div()
                 .id("update-splash-skip")
@@ -668,6 +681,46 @@ pub(crate) fn run_with_focus(
     .detach();
 }
 
+/// Waits for the feed's answer with nothing on screen, at most `limit`: the main window opens when nothing is newer,
+/// the splash ([`run_with_focus`]) when an update is.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_when_offered(
+    cx: &mut App,
+    progress: Arc<Progress>,
+    limit: Duration,
+    show: bool,
+    focus: bool,
+    fonts: Rc<RefCell<Option<std::thread::JoinHandle<anyhow::Result<()>>>>>,
+    restore: crate::RestoreTarget,
+    open_main: Box<dyn FnOnce(&mut App)>,
+    quit: Quit,
+) {
+    // Answered while the start got here.
+    if progress.phase() == Phase::Start {
+        open_main(cx);
+        return;
+    }
+    cx.spawn(async move |cx| {
+        let phase = {
+            let decided = std::pin::pin!(progress.decided());
+            let limit = cx.background_executor().timer(limit);
+            match futures_util::future::select(decided, limit).await {
+                futures_util::future::Either::Left((phase, _)) => phase,
+                futures_util::future::Either::Right(_) => progress.give_up(),
+            }
+        };
+        crate::start_trace::mark("update_answered");
+        cx.update(|cx| {
+            if phase == Phase::Start {
+                open_main(cx);
+            } else {
+                run_with_focus(cx, progress, show, focus, &fonts, restore, open_main, quit);
+            }
+        });
+    })
+    .detach();
+}
+
 /// The launch update without a splash on screen (started minimized, or it could not open): the same ending, with no
 /// wait for the setup.
 fn wait_without_window(
@@ -944,6 +997,104 @@ mod run_tests {
         pass(cx, POLL * 2);
         assert!(fallback.seen.main.borrow().is_some());
         assert_eq!(fallback.seen.quit_at.get(), None);
+    }
+
+    fn ask(cx: &mut TestAppContext, limit: Duration) -> Run {
+        let progress = Arc::new(Progress::default());
+        let seen = Rc::new(Seen::default());
+        let restore: crate::RestoreTarget = Rc::default();
+        let started = cx.executor().now();
+        let on_main = seen.clone();
+        cx.update(|cx| {
+            run_when_offered(
+                cx,
+                progress.clone(),
+                limit,
+                true,
+                true,
+                Rc::default(),
+                restore.clone(),
+                Box::new(move |cx: &mut App| {
+                    let window = cx
+                        .open_window(WindowOptions::default(), |_, cx| cx.new(|_| Main))
+                        .unwrap();
+                    *on_main.main.borrow_mut() = Some(window.into());
+                }),
+                Rc::new(|_| {}),
+            );
+        });
+        Run {
+            progress,
+            seen,
+            restore,
+            started,
+        }
+    }
+
+    #[gpui::test]
+    fn a_start_opens_the_main_window_or_the_splash_with_the_feeds_answer(cx: &mut TestAppContext) {
+        let limit = Duration::from_secs(2);
+        // Nothing on screen while the feed is asked, then the main window without a splash.
+        let nothing = ask(cx, limit);
+        cx.run_until_parked();
+        assert_eq!(cx.update(|cx| cx.windows().len()), 0);
+        nothing.progress.set(Phase::Start);
+        cx.run_until_parked();
+        assert!(nothing.seen.main.borrow().is_some());
+        assert!(nothing.restore.borrow().is_none(), "no splash");
+        assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+        // An update: the splash, and no main window.
+        let offered = ask(cx, limit);
+        offered
+            .progress
+            .set(Phase::Downloading { done: 0, total: 4 });
+        cx.run_until_parked();
+        assert!(offered.seen.main.borrow().is_none());
+        let window = splash(&offered);
+        assert!(open(cx, window));
+        // It is given up later ("Open anyway"): the main window opens and the splash goes.
+        offered.progress.skip();
+        pass(cx, CLOSE_AFTER_MAIN + POLL * 2);
+        assert!(offered.seen.main.borrow().is_some());
+        assert!(!open(cx, window));
+        // No answer: the main window at the limit, and an offer after it shows nothing.
+        let silent = ask(cx, limit);
+        pass(cx, limit - POLL);
+        assert!(silent.seen.main.borrow().is_none());
+        pass(cx, POLL * 2);
+        assert!(silent.seen.main.borrow().is_some());
+        silent
+            .progress
+            .set(Phase::Downloading { done: 0, total: 4 });
+        pass(cx, POLL * 2);
+        assert!(silent.restore.borrow().is_none());
+    }
+
+    #[gpui::test]
+    fn a_long_download_offers_to_open_anyway(cx: &mut TestAppContext) {
+        let run = start(cx, Phase::Downloading { done: 1, total: 100 }, true);
+        let window = splash(&run).downcast::<UpdateSplash>().unwrap();
+        let long = |cx: &mut TestAppContext| {
+            cx.update(|cx| window.update(cx, |view, _, _| view.long))
+                .unwrap()
+        };
+        for step in 0..9 {
+            run.progress.set(Phase::Downloading {
+                done: 2 + step,
+                total: 100,
+            });
+            pass(cx, Duration::from_secs(1));
+        }
+        assert!(!long(cx));
+        run.progress.set(Phase::Downloading {
+            done: 50,
+            total: 100,
+        });
+        pass(cx, Duration::from_secs(2));
+        assert!(long(cx));
+        run.progress.set(Phase::Installing);
+        pass(cx, POLL * 2);
+        assert!(!long(cx), "not once the setup starts");
     }
 
     #[gpui::test]

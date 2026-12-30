@@ -43,8 +43,17 @@ impl Side {
 #[derive(Clone)]
 pub(super) enum Body {
     Text(SharedString),
+    /// The older tooltip's text (`tooltip_3_v8qp`, module 664343), which looks the same but under a colour theme.
+    Legacy(SharedString),
     /// Plain muted text (`body-sm/normal`, `text-muted`): the voters of a poll answer (module 119591 `L`).
     Muted(SharedString),
+    /// Not in the pinned client: ShowConnections' account (`plugin_hooks/show_connections.rs`): its name, the
+    /// verified mark, and whether a click opens its page (else it copies the name).
+    Connection {
+        name: SharedString,
+        verified: bool,
+        link: bool,
+    },
     /// The rail's text, in the guild tooltip's `body-md/semibold`.
     Heading(SharedString),
     Guild(Id),
@@ -60,6 +69,11 @@ pub(super) enum Body {
         channel: SharedString,
         locked: bool,
         members: Vec<Id>,
+    },
+    /// Not in the pinned client: WhosWatching's list of who watches the stream (`plugin_hooks/whos_watching.rs`).
+    Spectators {
+        guild: Option<Id>,
+        viewers: Vec<Id>,
     },
     /// Module 683063 `u` with a server's 24px icon as its asset and no body (`richTooltipContent_xlDuA-`: 8px by
     /// 12px inside, the icon 8px before a `body-sm/medium` title, up to 272px wide): the voice invite card's channel.
@@ -283,7 +297,7 @@ impl Active {
     #[cfg(all(test, feature = "capture"))]
     pub fn text(&self) -> Option<&str> {
         match &self.tip.body {
-            Body::Text(text) => Some(text),
+            Body::Text(text) | Body::Legacy(text) => Some(text),
             _ => None,
         }
     }
@@ -521,7 +535,10 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         use super::hover_popout::Region;
-        let body = frame_unbounded().p(px(7.)).child(content);
+        let body = frame_unbounded()
+            .border_color(color(legacy_border("--border-subtle")))
+            .p(px(7.))
+            .child(content);
         deferred(Placed {
             anchor,
             side: Side::Top,
@@ -535,20 +552,40 @@ impl Root {
                     Region::Caret,
                     // Extend the hit area 3px downward to meet `anchor.top()` (body.bottom + 8 + 3 = SPACING 11)
                     // without shifting the SVG caret or overlapping the icon below it.
-                    div().pb(px(3.)).child(caret(Side::Top)),
+                    div().pb(px(3.)).child(legacy_caret(Side::Top)),
                     cx,
                 )
                 .into_any_element(),
             scale: 1.,
             shake: (0., 0.),
             inverted: Some(
-                self.hover_popout_region(key, Region::FlippedCaret, caret(Side::Bottom), cx)
+                self.hover_popout_region(key, Region::FlippedCaret, legacy_caret(Side::Bottom), cx)
                     .into_any_element(),
             ),
             flipped: false,
         })
         .with_priority(200)
         .into_any_element()
+    }
+}
+
+/// `.custom-theme-background .tooltip_3_v8qp` and `.tooltipPointer_3_v8qp`: under a colour theme the older tooltip has
+/// a `--border-strong` border and no pointer. The newer one (`tooltip_ZDdyhE`) keeps its own.
+fn legacy_themed() -> bool {
+    super::settings::client_theme::active().is_some()
+}
+
+/// The older tooltip's border, `plain` without a colour theme.
+fn legacy_border(plain: &'static str) -> &'static str {
+    if legacy_themed() { "--border-strong" } else { plain }
+}
+
+/// The older tooltip's caret: only its room under a colour theme, which the pointer still crosses to the box.
+fn legacy_caret(side: Side) -> gpui::Div {
+    if legacy_themed() {
+        div().w(px(16.)).h(px(10.))
+    } else {
+        div().child(caret(side))
     }
 }
 
@@ -699,11 +736,13 @@ pub(super) fn badge_image_sized(guild: &Guild, side: u32) -> Option<Arc<Image>> 
 impl Root {
     /// Records the bounds of its parent (it fills it) under `key` in `tip_anchors`, for popouts that open beside it.
     pub(super) fn anchor_probe(&self, key: impl Into<SharedString>) -> impl IntoElement {
-        let anchors = self.tip_anchors.clone();
+        let anchors = self.keeps_anchor().then(|| self.tip_anchors.clone());
         let key: SharedString = key.into();
         canvas(
             move |bounds, _, _| {
-                anchors.borrow_mut().insert(key.clone(), bounds);
+                if let Some(anchors) = &anchors {
+                    anchors.borrow_mut().insert(key.clone(), bounds);
+                }
             },
             |_, _, _, _| {},
         )
@@ -711,6 +750,12 @@ impl Root {
         .top_0()
         .left_0()
         .size_full()
+    }
+
+    /// Whether the element being drawn records where it is under its plain name. A message two chats show is drawn
+    /// twice, and what is opened from it goes beside the copy the pointer is on.
+    pub(super) fn keeps_anchor(&self) -> bool {
+        !self.row_drawing.get() || self.rows_are_of(self.hovered_in)
     }
 
     /// Puts a tooltip on `target`: it opens on hover and closes on leave or any press, as module 402883 does.
@@ -721,7 +766,11 @@ impl Root {
         target: impl IntoElement,
         cx: &mut Context<Self>,
     ) -> Stateful<gpui::Div> {
-        let key: SharedString = key.into();
+        let plain: SharedString = key.into();
+        let key = self.row_name(plain.clone());
+        // What a row opens beside one of its buttons looks the button up by its plain name.
+        let plain =
+            (self.row_drawing.get() && plain != key && self.keeps_anchor()).then_some(plain);
         let anchors = self.tip_anchors.clone();
         let (stored, hovered) = (key.clone(), key.clone());
         // A reachable tooltip outlives a press on its target: a reaction pill's popout stays while the reaction is
@@ -735,7 +784,11 @@ impl Root {
             .child(
                 canvas(
                     move |bounds, _, _| {
-                        anchors.borrow_mut().insert(stored.clone(), bounds);
+                        let mut anchors = anchors.borrow_mut();
+                        anchors.insert(stored.clone(), bounds);
+                        if let Some(plain) = &plain {
+                            anchors.insert(plain.clone(), bounds);
+                        }
                     },
                     |_, _, _, _| {},
                 )
@@ -1011,7 +1064,10 @@ impl Root {
 
     fn tip_body(&self, body: &Body) -> Option<AnyElement> {
         Some(match body {
-            Body::Text(text) => frame()
+            Body::Text(text) | Body::Legacy(text) => frame()
+                .when(matches!(body, Body::Legacy(_)), |frame| {
+                    frame.border_color(color(legacy_border("--border-subtle")))
+                })
                 .text_size(px(14.))
                 .line_height(px(18.))
                 .font_weight(FontWeight(500.))
@@ -1031,7 +1087,7 @@ impl Root {
                 .into_any_element(),
             Body::Green(text) => frame()
                 .bg(color("--green-360"))
-                .border_color(color("--green-360"))
+                .border_color(color(legacy_border("--green-360")))
                 .text_color(color("--white"))
                 .text_size(px(14.))
                 .line_height(px(16.))
@@ -1132,6 +1188,9 @@ impl Root {
                     )
                     .into_any_element()
             }
+            Body::Spectators { guild, viewers } => frame()
+                .child(self.spectators_body(*guild, viewers))
+                .into_any_element(),
             Body::GuildTitle { guild, title } => {
                 let picture = self.images.get(&format!("guild:{guild}")).cloned();
                 let acronym = self
@@ -1296,6 +1355,35 @@ impl Root {
                     )
                     .into_any_element()
             }
+            Body::Connection {
+                name,
+                verified,
+                link,
+            } => frame()
+                .text_size(px(14.))
+                .line_height(px(18.))
+                .font_weight(FontWeight(500.))
+                .child(
+                    div()
+                        .max_w(px(MAX_WIDTH - 24.))
+                        .flex()
+                        .items_center()
+                        .gap(px(3.5))
+                        .child(div().min_w(px(0.)).child(name.clone()))
+                        .when(*verified, |line| {
+                            line.child(icon(
+                                "mod_info_verified",
+                                16.,
+                                "--interactive-icon-active",
+                            ))
+                        })
+                        .child(icon(
+                            if *link { "plugin_link" } else { "clips_copy" },
+                            16.,
+                            "--text-default",
+                        )),
+                )
+                .into_any_element(),
             Body::Shortcut(text, bind) => frame()
                 .child(
                     div()
@@ -1331,7 +1419,7 @@ impl Root {
                                 .mr(px(2.))
                                 .child(icon("sticker_small", 16., "--text-default")),
                         )
-                        .child(name.clone()),
+                        .child(div().min_w_0().child(name.clone())),
                 )
                 .into_any_element(),
             Body::StreamViewers {
@@ -1653,7 +1741,8 @@ impl Root {
                 let has_caret = !matches!(
                     active.tip.body,
                     Body::Reaction { .. } | Body::StreamViewers { .. }
-                );
+                ) && !(legacy_themed()
+                    && matches!(active.tip.body, Body::Legacy(_) | Body::Green(_)));
                 let is_green = matches!(active.tip.body, Body::Green(_));
                 let caret = div()
                     .when(has_caret, |this| {

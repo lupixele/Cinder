@@ -2,7 +2,7 @@
 //! resolves IANA / UTC offset timezones, formats local message/profile timestamps with optional 24h
 //! display and zone abbreviations, and parses `timezone.creations.works/list` payloads.
 
-use chrono::{DateTime, FixedOffset, Local, Timelike, Utc};
+use chrono::{DateTime, FixedOffset, Timelike, Utc};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -334,7 +334,7 @@ pub(crate) fn resolve_zone(zone: &str) -> Option<(FixedOffset, String)> {
 }
 
 pub(crate) fn is_local_offset(offset: FixedOffset) -> bool {
-    Local::now().offset().local_minus_utc() == offset.local_minus_utc()
+    dc_state::local_time::local_now().offset().local_minus_utc() == offset.local_minus_utc()
 }
 
 pub(crate) fn format_display(

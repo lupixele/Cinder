@@ -97,6 +97,12 @@ pub(crate) fn start() -> UnboundedReceiver<Level> {
     receiver
 }
 
+/// The level at this moment, read on the calling thread.
+#[cfg(windows)]
+pub(crate) fn now() -> Level {
+    level(reading())
+}
+
 /// Available and total physical memory, in bytes.
 #[cfg(windows)]
 fn reading() -> Option<(u64, u64)> {

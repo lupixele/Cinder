@@ -420,7 +420,7 @@ fn onboarding_backdrop(splash: Option<Arc<gpui::Image>>) -> AnyElement {
             .h(px(1000.))
             .child(
                 img(move |window: &mut gpui::Window, cx: &mut gpui::App| {
-                    window.use_asset::<FallbackArt>(&(), cx).flatten().map(Ok)
+                    super::asset_pictures::asset_picture::<FallbackArt>(&(), window, cx)
                 })
                 .size_full()
                 .object_fit(ObjectFit::Fill),
@@ -1502,7 +1502,10 @@ impl Root {
         flow.cover_timer = true;
         let guild = flow.guild_id;
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(COVER_WAIT).await;
+            // Not in the pinned client: NoOnboardingDelay (Vencord `src/plugins/noOnboardingDelay`).
+            if !crate::plugin_on!("NoOnboardingDelay") {
+                cx.background_executor().timer(COVER_WAIT).await;
+            }
             let _ = this.update(cx, |this, cx| this.onboarding_cover_start(guild, cx));
         })
         .detach();

@@ -3,6 +3,7 @@
 use crate::Id;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// Keep inactive guild activity lists compact until a reader actually needs
 /// details. Status and revision queries never have to reconstruct JSON trees.
@@ -290,6 +291,8 @@ impl Clients {
 
 #[derive(Default)]
 pub struct PresenceStore {
+    // Local display policy. Keep the gateway cache current for switching back without reconnecting.
+    hidden_users: Arc<HashSet<Id>>,
     entries: HashMap<(Option<Id>, Id), Presence>,
     /// User to the scopes (a guild, or `None` for the friend list) holding an entry for them, so a lookup by user
     /// does not scan every entry.
@@ -385,6 +388,20 @@ enum Told {
 }
 
 impl PresenceStore {
+    /// Change the local read filter, preserving the gateway cache for instant restoration.
+    pub fn set_hidden_users(&mut self, users: Arc<HashSet<Id>>) -> bool {
+        if Arc::ptr_eq(&self.hidden_users, &users) {
+            return false;
+        }
+        let changed = self.hidden_users != users;
+        self.hidden_users = users;
+        changed
+    }
+
+    pub fn shows(&self, user: Id) -> bool {
+        self.me == Some(user) || self.hidden_users.is_empty() || !self.hidden_users.contains(&user)
+    }
+
     /// Tells the store whose presence to ignore (`_.default.getId()` in 290863's `v` and `P`).
     pub fn set_current_user(&mut self, me: Option<Id>) {
         if self.me != me {
@@ -407,6 +424,14 @@ impl PresenceStore {
     }
 
     pub fn get(&self, user: Id, guild: Option<Id>) -> Option<&Presence> {
+        if !self.shows(user) {
+            return None;
+        }
+        self.for_start_cache(user, guild)
+    }
+
+    /// The start cache restores gateway rows, so never write a local display override into it.
+    pub fn for_start_cache(&self, user: Id, guild: Option<Id>) -> Option<&Presence> {
         self.mark_asked(user);
         if self.me == Some(user)
             && let Some(own) = &self.own
@@ -503,6 +528,15 @@ impl PresenceStore {
     /// recently than every guild scope carrying Spotify and has no Spotify activity, returns `None`
     /// so a genuine host pause is not masked by a stale unsubscribed guild entry.
     pub fn spotify_activity_merged(&self, user: Id) -> Option<(Option<Id>, &Value)> {
+        if !self.shows(user) {
+            return None;
+        }
+        self.spotify_activity_for_sync(user)
+    }
+
+    /// Listen Along playback and invite messages need the host's real activity even
+    /// when the local presence filter hides it on their profile.
+    pub fn spotify_activity_for_sync(&self, user: Id) -> Option<(Option<Id>, &Value)> {
         self.mark_asked(user);
         fn find_spotify(presence: &Presence) -> Option<&Value> {
             if !presence
@@ -631,12 +665,24 @@ impl PresenceStore {
         active_guilds: &HashSet<Id>,
         protected_users: &HashSet<Id>,
     ) -> usize {
-        self.prune_with_rows(
+        let removed = self.prune_with_rows(
             max_entries,
             active_guilds,
             protected_users,
             std::iter::empty(),
-        )
+        );
+        self.pack_unread(active_guilds, protected_users);
+        removed
+    }
+
+    /// Whether [`Self::prune_with_rows`] has anything to let go of.
+    pub(crate) fn over(&self, max_entries: usize) -> bool {
+        let asked = self
+            .asked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len();
+        self.entries.len() > max_entries || asked > max_entries
     }
 
     /// A cached member row may be displayed again without another gateway
@@ -683,21 +729,6 @@ impl PresenceStore {
                 removed += 1;
             }
         }
-        // Keep identities, scope priority and status available to every reader.
-        // Skip rows that the active view is likely to visit immediately.
-        for (&(scope, user), presence) in &mut self.entries {
-            if let Some(guild) = scope
-                && !presence.activities.is_empty()
-                && self.me != Some(user)
-                && !active_guilds.contains(&guild)
-                && !protected_users.contains(&user)
-            {
-                presence.activities.pack();
-            }
-        }
-        crate::shrink_map_if_sparse(&mut self.entries);
-        crate::shrink_map_if_sparse(&mut self.by_user);
-
         let mut asked = self
             .asked
             .lock()
@@ -711,6 +742,27 @@ impl PresenceStore {
             crate::shrink_map_if_sparse(&mut asked);
         }
         removed
+    }
+
+    /// Encodes the activities that something read and nothing in `active_guilds` or `protected_users` will read again
+    /// soon. Identities, scope priority and status stay available to every reader.
+    pub(crate) fn pack_unread(
+        &mut self,
+        active_guilds: &HashSet<Id>,
+        protected_users: &HashSet<Id>,
+    ) {
+        for (&(scope, user), presence) in &mut self.entries {
+            if let Some(guild) = scope
+                && !presence.activities.is_empty()
+                && self.me != Some(user)
+                && !active_guilds.contains(&guild)
+                && !protected_users.contains(&user)
+            {
+                presence.activities.pack();
+            }
+        }
+        crate::shrink_map_if_sparse(&mut self.entries);
+        crate::shrink_map_if_sparse(&mut self.by_user);
     }
 
     fn remove_entry(&mut self, scope: Option<Id>, user: Id) {
@@ -754,7 +806,9 @@ impl PresenceStore {
     pub fn all(&self) -> impl Iterator<Item = &Presence> {
         self.asked_all
             .store(true, std::sync::atomic::Ordering::Relaxed);
-        self.entries.values()
+        self.entries
+            .iter()
+            .filter_map(|(&(_, user), presence)| self.shows(user).then_some(presence))
     }
 
     /// 290863: web sessions do not suppress the mobile indicator; online desktop or VR sessions do.
@@ -1121,6 +1175,43 @@ mod tests {
         );
         assert_eq!(store.saved_activity_usage(), (0, 0));
         assert!(store.get(2, None).unwrap().activities.is_empty());
+    }
+
+    #[test]
+    fn hiding_presence_leaves_listen_along_and_cached_rows_intact() {
+        let mut store = PresenceStore::default();
+        store.dispatch(
+            "PRESENCE_UPDATE",
+            &serde_json::json!({
+                "user": {"id": "2"}, "status": "online",
+                "activities": [{"type": 2, "name": "Spotify", "party": {"id": "spotify:2"}}]
+            }),
+        );
+        let hidden = std::sync::Arc::new([2].into());
+        assert!(store.set_hidden_users(std::sync::Arc::clone(&hidden)));
+        assert!(!store.set_hidden_users(hidden));
+        assert!(store.get(2, None).is_none());
+        assert!(store.spotify_activity_merged(2).is_none());
+        assert_eq!(store.party_members("spotify:2"), [2]);
+        assert_eq!(store.for_start_cache(2, None).unwrap().status, "online");
+        assert!(!store.is_user_offline(2));
+        store.dispatch(
+            "PRESENCE_UPDATE",
+            &serde_json::json!({
+                "user": {"id": "2"}, "status": "online",
+                "activities": [{"type": 2, "name": "Spotify", "party": {"id": "spotify:2"},
+                    "sync_id": "next", "session_id": "session", "metadata": {"type": "playlist"}}]
+            }),
+        );
+        assert!(store.spotify_activity_merged(2).is_none());
+        let (_, next) = store.spotify_activity_for_sync(2).unwrap();
+        assert_eq!(next["sync_id"], "next");
+        assert_eq!(next["metadata"]["type"], "playlist");
+        assert!(store.set_hidden_users(Default::default()));
+        assert_eq!(
+            store.spotify_activity_merged(2).unwrap().1["sync_id"],
+            "next"
+        );
     }
 
     /// A friend changes the song: the friend list hears of it at once, and a shared server then still delivers the

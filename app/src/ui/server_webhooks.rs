@@ -3,6 +3,7 @@
 //! and Delete Webhook behind a confirmation. Edits save through the notice (`PATCH /webhooks/{id}`).
 //! Measured in `design/dom/settings/guild-webhooks-darker-cozy.json` and `guild-webhook-open-darker-cozy.json`.
 
+use dc_state::local_time::ToLocal as _;
 use super::{Root, color, icon};
 use crate::editor::{Editor, EditorEvent};
 use crate::net::Request;
@@ -57,7 +58,7 @@ fn created_on(id: &str) -> String {
             chrono::DateTime::from_timestamp_millis((id >> 22) as i64 + 1_420_070_400_000)
         })
         .map(|time| {
-            time.with_timezone(&chrono::Local)
+            time.to_local()
                 .format("%b %-d, %Y")
                 .to_string()
         })
@@ -304,7 +305,7 @@ impl Root {
             } else {
                 color("--control-secondary-text-default")
             })
-            .child(label)
+            .child(div().min_w_0().truncate().child(label))
     }
 
     /// `eX`: the row, and its editor when open.
@@ -345,6 +346,7 @@ impl Root {
             )
             .child(
                 div()
+                    .min_w_0()
                     .ml(px(16.))
                     .flex_1()
                     .flex()
@@ -512,6 +514,8 @@ impl Root {
                                                         .items_center()
                                                         .child(
                                                             div()
+                                                                .min_w_0()
+                                                                .truncate()
                                                                 .flex_1()
                                                                 .text_size(px(16.))
                                                                 .line_height(px(20.))
@@ -520,6 +524,7 @@ impl Root {
                                                         )
                                                         .child(
                                                             div()
+                                                                .flex_none()
                                                                 .w(px(36.))
                                                                 .flex()
                                                                 .justify_center()
@@ -648,6 +653,7 @@ impl Root {
                     .child("Posting to\u{a0}")
                     .child(
                         div()
+                            .min_w_0()
                             .text_color(color("--text-strong"))
                             .child(format!("#{name}")),
                     )
@@ -774,7 +780,12 @@ impl Root {
                     .text_size(px(16.))
                     .line_height(px(20.))
                     .text_color(color("--text-strong"))
-                    .child(format!("#{}", channel.name))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .child(format!("#{}", channel.name)),
+                    )
                     .when(selected, |this| {
                         this.child(icon("select_check", 20., "--text-brand"))
                     })

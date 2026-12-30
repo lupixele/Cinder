@@ -88,7 +88,7 @@ impl Root {
                 let bg_color: gpui::Hsla = shiki
                     .as_ref()
                     .map(|t| t.background)
-                    .unwrap_or_else(|| color("--background-code").into());
+                    .unwrap_or_else(|| super::settings::client_theme::code_fill().into());
                 let fg_color: gpui::Hsla = shiki
                     .as_ref()
                     .map(|t| t.foreground)
@@ -154,6 +154,7 @@ impl Root {
                     .text_color(fg_color)
                     .children(header)
                     .child(self.selectable_code(language, text, key))
+                    .children(super::code_colors::block_waiter(language, text))
                     .child(button)
             })
             .into_any_element()

@@ -258,7 +258,7 @@ fn component_media_item(key: String, media: &dc_state::components::Media) -> Ite
     } else {
         name
     };
-    let animated = filename.to_ascii_lowercase().ends_with(".gif")
+    let animated = media.is_animated()
         || url.contains("animated=true")
         || proxy.contains("animated=true");
     Item {
@@ -432,7 +432,7 @@ pub(super) fn stage(many: bool, width: u32, height: u32, viewport: (f32, f32)) -
 fn stamp(message: &Message) -> String {
     let local = message.local_time();
     let clock = super::settings::prefs::clock(&local);
-    if local.date_naive() == chrono::Local::now().date_naive() {
+    if local.date_naive() == dc_state::local_time::local_now().date_naive() {
         clock
     } else {
         format!("{} {clock}", local.format("%-m/%-d/%Y"))
@@ -626,6 +626,14 @@ impl Root {
         });
         self.lightbox_images();
         cx.notify();
+    }
+
+    /// The address and size of the picture `open_plain_picture` shows.
+    #[cfg(all(test, feature = "capture"))]
+    pub(super) fn lightbox_plain(&self) -> Option<(String, u32, u32)> {
+        let open = self.lightbox.as_ref().filter(|open| open.plain)?;
+        let item = open.items.get(open.index)?;
+        Some((item.proxy.clone(), item.width, item.height))
     }
 
     /// Module 914905 (`ChannelAttachmentUpload` with `shouldHideMediaOptions: true`): opens an
@@ -955,6 +963,7 @@ impl Root {
             )
             .child(
                 div()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .child(
@@ -970,7 +979,11 @@ impl Root {
                                 open.message.author.id,
                                 "--text-strong",
                             ))
-                            .child(self.guild_display_name_in(author_guild, &open.message.author)),
+                            .child(self.message_name_in(
+                                author_guild,
+                                format!("viewer-name-{}", open.message.id),
+                                &open.message.author,
+                            )),
                     )
                     .child(
                         div()
@@ -1353,10 +1366,7 @@ impl Root {
                         }))
                         // Not in the pinned client: ImageZoom's wheel while the lens is held.
                         .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _, cx| {
-                            let delta = match event.delta {
-                                gpui::ScrollDelta::Lines(lines) => -lines.y * 100.,
-                                gpui::ScrollDelta::Pixels(pixels) => -f32::from(pixels.y),
-                            };
+                            let delta = lens_delta(event.delta);
                             if this.image_zoom_scroll(delta, event.modifiers.shift, cx) {
                                 cx.stop_propagation();
                             }
@@ -1450,10 +1460,7 @@ impl Root {
                 }),
             )
             .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _, cx| {
-                let delta = match event.delta {
-                    gpui::ScrollDelta::Lines(lines) => -lines.y * 100.,
-                    gpui::ScrollDelta::Pixels(pixels) => -f32::from(pixels.y),
-                };
+                let delta = lens_delta(event.delta);
                 if this.image_zoom_scroll(delta, event.modifiers.shift, cx) {
                     cx.stop_propagation();
                     return;
@@ -1521,7 +1528,7 @@ impl Root {
                 .font_weight(FontWeight(500.))
                 .text_color(midnight("--text-strong"))
                 .child(icon(glyph, 20., "--interactive-text-default"))
-                .child(label)
+                .child(div().min_w_0().truncate().child(label))
                 .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                     if *hovered && let Some(open) = this.lightbox.as_mut() {
                         open.details_open = false;
@@ -1878,6 +1885,15 @@ impl Root {
     }
 }
 
+/// The wheel step ImageZoom's lens gets. With Shift held the system turns the wheel sideways.
+fn lens_delta(delta: gpui::ScrollDelta) -> f32 {
+    let (x, y) = match delta {
+        gpui::ScrollDelta::Lines(lines) => (lines.x * 100., lines.y * 100.),
+        gpui::ScrollDelta::Pixels(pixels) => (f32::from(pixels.x), f32::from(pixels.y)),
+    };
+    if y == 0. { -x } else { -y }
+}
+
 #[cfg(test)]
 mod details_tests {
     use super::{display_name, size_label};
@@ -1898,6 +1914,13 @@ mod details_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lens_follows_a_wheel_turned_sideways_by_shift() {
+        let lines = |x, y| lens_delta(gpui::ScrollDelta::Lines(gpui::point(x, y)));
+        assert_eq!(lines(0., 1.), -100.);
+        assert_eq!(lines(1., 0.), -100.);
+    }
 
     #[test]
     fn the_wheel_scrolls_a_zoomed_picture_up_to_its_edges() {

@@ -152,6 +152,8 @@ pub enum StyleColor {
     Token(&'static str),
     Fixed(Hsla),
     LightToken { light: &'static str, dark: Hsla },
+    /// The hint of a message box, which some colour themes make fainter.
+    MessagePlaceholder,
 }
 
 impl StyleColor {
@@ -159,6 +161,7 @@ impl StyleColor {
         match self {
             Self::Token(name) => crate::ui::color(name).into(),
             Self::Fixed(colour) => colour,
+            Self::MessagePlaceholder => crate::ui::message_placeholder().into(),
             Self::LightToken { light, dark } => {
                 if crate::ui::theme() == dc_tokens::Theme::Light {
                     crate::ui::color(light).into()
@@ -1025,13 +1028,14 @@ impl Editor {
         self.masked = on;
     }
 
-    /// Enter in a form field submits the form, not the text: the field keeps what was typed (a failed login keeps the
-    /// password), and the text does not travel through the event.
     /// Right-aligns the text of a one-line field (`text-align: end`).
     pub fn set_align_end(&mut self, on: bool) {
         self.align_end = on;
     }
 
+    /// Enter in a form field submits the form, not the text: the field keeps what was typed (a failed login keeps the
+    /// password), and the text does not travel through the event. Without this Enter empties the field and only the
+    /// event has the text, so every listener that matches `Submit(_)` needs it.
     pub fn set_keeps_text(&mut self, on: bool) {
         self.keeps_text = on;
     }
@@ -1393,6 +1397,12 @@ impl Editor {
             self.move_vertical(stroke.key == "down", shift, window);
             cx.stop_propagation();
             cx.notify();
+            return;
+        }
+        // A message box has no use for Escape: it goes on to the page (cancel the reply, mark as read, close a panel).
+        if stroke.key == "escape" && self.undoable_send {
+            cx.emit(EditorEvent::Cancel);
+            cx.propagate();
             return;
         }
         let before = self.buffer.text().to_owned();
@@ -2812,6 +2822,14 @@ mod blink_tests {
         let selected_text: Hsla = crate::ui::color("--text-0").into();
         assert!(contrast_ratio(selected_text, resolved_selection) >= 4.5);
         assert_eq!(white_selection, system_selection);
+    }
+}
+
+#[cfg(all(test, feature = "capture"))]
+impl Editor {
+    /// The colour its hint is drawn in.
+    pub(crate) fn placeholder_color(&self) -> Hsla {
+        self.style.placeholder.resolve()
     }
 }
 

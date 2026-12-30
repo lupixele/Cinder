@@ -3,7 +3,7 @@
 //! deafened). Clicking it brings the window back; closing the window hides it there while "Minimize Discord to System
 //! Tray" is on and a tray shows the icon. A tray that starts later, or comes back, still gets the icon.
 //!
-//! Wayland lets no app unmap its own window, so hiding minimizes it. After Serein's `tray/linux.rs` and Yapfast's
+//! On Wayland hiding unmaps the xdg_toplevel (via `Window::hide_window`); on X11 it falls back to minimizing. After Serein's `tray/linux.rs` and Yapfast's
 //! `src/tray.rs` (ksni, blocking API on a thread of its own).
 
 use super::{Action, Icon, State};
@@ -24,6 +24,26 @@ static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 /// Whether closing the main window hides it to the tray instead of quitting.
 pub fn hides_on_close() -> bool {
     ONLINE.load(Ordering::Relaxed) && CLOSE_TO_TRAY.load(Ordering::Relaxed)
+}
+
+/// Whether Plasma is logging out, restarting or shutting down now (`isShuttingDown` of its session manager). Blocks for
+/// the answer; false on every other desktop, where the name has no owner.
+pub fn session_ends() -> bool {
+    let ask = || -> zbus::Result<bool> {
+        zbus::blocking::connection::Builder::session()?
+            .method_timeout(std::time::Duration::from_secs(2))
+            .build()?
+            .call_method(
+                Some("org.kde.ksmserver"),
+                "/KSMServer",
+                Some("org.kde.KSMServerInterface"),
+                "isShuttingDown",
+                &(),
+            )?
+            .body()
+            .deserialize()
+    };
+    ask().unwrap_or(false)
 }
 
 pub(super) struct Binding {

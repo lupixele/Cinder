@@ -5,7 +5,7 @@
 //! with `inlineEdits` each earlier version is drawn above the content, dimmed, with its own " (edited)" mark; the
 //! message's own "(edited)" opens "Message Edit History" (tabs by time, Show Diff). With `logDeletedAttachments` an
 //! edit that drops attachments keeps them, grey. `showEditDiffs` colours what each version added (green) and removed
-//! (red) against the next one (the original's LCS over characters, emoji and mentions as one); `separatedDiffs` shows
+//! (red) against the next one (word by word, `plugin_hooks/message_diff.rs`); `separatedDiffs` shows
 //! the original with its removals and the content with its additions instead. The message menu of a message with
 //! history drops the quick reactions and the rows a deleted message cannot use, and ends with Toggle Deleted
 //! Highlight, Enable/Disable Diff View and Clear Message History; channel, thread, DM and group DM menus get Clear
@@ -23,8 +23,10 @@
 //! pictures turn grey: a deleted message's emoji, stickers, embed images and animated or video tiles keep their
 //! colour, and a deleted message's spoiler warning its own.
 
+use dc_state::local_time::ToLocal as _;
 use super::super::Root;
 use super::super::dm_profile::Spoiler;
+use super::message_diff::{Part, diff};
 use chrono::{DateTime, Utc};
 use dc_state::{Id, Message};
 use serde_json::Value;
@@ -53,6 +55,8 @@ pub(in crate::ui) struct Edit {
 struct Logged {
     /// The kept deleted messages and their channels.
     deleted: HashMap<Id, Id>,
+    /// The kept deleted messages themselves: a loaded page replaces its channel's list and does not have them.
+    kept: HashMap<Id, Message>,
     history: HashMap<Id, Vec<Edit>>,
     /// `firstEditTimestamp`: the message's edit time (else its time) when it was first seen.
     first_edit: HashMap<Id, DateTime<Utc>>,
@@ -88,6 +92,7 @@ impl Logged {
                 break;
             };
             self.deleted.remove(&oldest);
+            self.kept.remove(&oldest);
             self.history.remove(&oldest);
             self.first_edit.remove(&oldest);
             self.diff_off.remove(&oldest);
@@ -218,6 +223,7 @@ fn keep(message: &Message) -> bool {
         if kept {
             logged.record_id(message.id);
             logged.deleted.insert(message.id, message.channel_id);
+            logged.kept.insert(message.id, message.clone());
             for attachment in &message.attachments {
                 logged.attachment_owner.insert(attachment.id, message.id);
             }
@@ -377,106 +383,6 @@ pub(in crate::ui) fn message_logger_restore(
             logged.history.entry(message).or_insert(edits);
         }
     });
-}
-
-/// `createWordDiff`'s parts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::ui) enum Part {
-    Added,
-    Removed,
-    Unchanged,
-}
-
-/// `tokenizeMessage`: custom emoji and mentions as one token, anything else a character.
-fn tokens(text: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut at = 0;
-    while at < text.len() {
-        let rest = &text[at..];
-        // `text.slice(i + 1, i + 3) === ":"` never holds (two characters against one): only `<a:` opens an emoji.
-        let opens = rest.starts_with("<a:") || rest.starts_with("<@") || rest.starts_with("<#");
-        if opens && let Some(end) = rest.find('>') {
-            out.push(&rest[..=end]);
-            at += end + 1;
-            continue;
-        }
-        let width = rest.chars().next().map_or(1, char::len_utf8);
-        out.push(&rest[..width]);
-        at += width;
-    }
-    out
-}
-
-/// `createWordDiff(old, new)`.
-pub(in crate::ui) fn diff(old: &str, new: &str) -> Vec<(Part, String)> {
-    // The lengths are UTF-16 lengths, as in the original.
-    let units = |text: &str| text.encode_utf16().count();
-    if units(old) < units(new) && new.starts_with(old) {
-        let mut parts = Vec::new();
-        if !old.is_empty() {
-            parts.push((Part::Unchanged, old.to_owned()));
-        }
-        parts.push((Part::Added, new[old.len()..].to_owned()));
-        return parts;
-    }
-    if units(old) < units(new) && new.ends_with(old) {
-        let mut parts = vec![(Part::Added, new[..new.len() - old.len()].to_owned())];
-        if !old.is_empty() {
-            parts.push((Part::Unchanged, old.to_owned()));
-        }
-        return parts;
-    }
-    if units(new) < units(old) && old.starts_with(new) {
-        let mut parts = Vec::new();
-        if !new.is_empty() {
-            parts.push((Part::Unchanged, new.to_owned()));
-        }
-        parts.push((Part::Removed, old[new.len()..].to_owned()));
-        return parts;
-    }
-    if units(new) < units(old) && old.ends_with(new) {
-        let mut parts = vec![(Part::Removed, old[..old.len() - new.len()].to_owned())];
-        if !new.is_empty() {
-            parts.push((Part::Unchanged, new.to_owned()));
-        }
-        return parts;
-    }
-    let a = tokens(old);
-    let b = tokens(new);
-    let mut table = vec![vec![0u32; b.len() + 1]; a.len() + 1];
-    for i in 1..=a.len() {
-        for j in 1..=b.len() {
-            table[i][j] = if a[i - 1] == b[j - 1] {
-                table[i - 1][j - 1] + 1
-            } else {
-                table[i - 1][j].max(table[i][j - 1])
-            };
-        }
-    }
-    let (mut i, mut j) = (a.len(), b.len());
-    let mut parts: Vec<(Part, &str)> = Vec::new();
-    while i > 0 || j > 0 {
-        if i > 0 && j > 0 && a[i - 1] == b[j - 1] {
-            parts.push((Part::Unchanged, a[i - 1]));
-            i -= 1;
-            j -= 1;
-        } else if j > 0 && (i == 0 || table[i][j - 1] > table[i - 1][j]) {
-            parts.push((Part::Added, b[j - 1]));
-            j -= 1;
-        } else if i > 0 {
-            parts.push((Part::Removed, a[i - 1]));
-            i -= 1;
-        }
-    }
-    parts.reverse();
-    let mut grouped: Vec<(Part, String)> = Vec::new();
-    for (part, text) in parts {
-        match grouped.last_mut() {
-            Some((last, joined)) if *last == part => joined.push_str(text),
-            _ => grouped.push((part, text.to_owned())),
-        }
-    }
-    grouped
 }
 
 /// `buildViewSegments`: the original leaves out what was added, the update what was removed.
@@ -772,6 +678,25 @@ impl Root {
 
     /// A kept deleted message leaves its channel's list and the window's caches (no second `MESSAGE_DELETE`: its
     /// mentions were counted off when it was deleted).
+    /// After a page of `channel` was loaded: the deleted messages kept there stay in it.
+    pub(in crate::ui) fn message_logger_put_back(&mut self, channel: Id) {
+        if !message_logger_on() {
+            return;
+        }
+        let kept: Vec<Message> = LOGGED.with(|logged| {
+            logged
+                .borrow()
+                .kept
+                .values()
+                .filter(|message| message.channel_id == channel)
+                .cloned()
+                .collect()
+        });
+        if !kept.is_empty() {
+            self.stores.put_back_deleted(channel, kept);
+        }
+    }
+
     fn message_logger_remove(&mut self, channel: Id, message: Id) {
         if let Some(list) = self.stores.messages.get_mut(&channel) {
             let window = self.stores.windows.entry(channel).or_default();
@@ -782,7 +707,11 @@ impl Root {
     fn message_logger_clear_inner(&mut self, channel: Id, message: Id) {
         // MessageLoggerEnhanced's `permanentlyRemoveLogByDefault` (`message_logger_enhanced.rs`).
         self.message_logger_enhanced_clear(message, false);
-        let deleted = LOGGED.with(|logged| logged.borrow_mut().deleted.remove(&message).is_some());
+        let deleted = LOGGED.with(|logged| {
+            let mut logged = logged.borrow_mut();
+            logged.kept.remove(&message);
+            logged.deleted.remove(&message).is_some()
+        });
         if deleted {
             // The original dispatches `MESSAGE_DELETE` with `mlDeleted`; its MessageStore drops the message, and the
             // read state already counted its mentions off at the real delete, so the row simply goes.
@@ -831,7 +760,7 @@ impl Root {
 
     /// "Clear Message Log": every message of the channel with history.
     pub(in crate::ui) fn message_logger_clear_channel(&mut self, channel: Id) {
-        let with_history: Vec<Id> = self
+        let mut with_history: HashSet<Id> = self
             .stores
             .messages
             .get(&channel)
@@ -840,6 +769,17 @@ impl Root {
             .filter(|message| message_logger_history(message))
             .map(|message| message.id)
             .collect();
+        // Those outside the loaded stretch too: they would come back with their page.
+        LOGGED.with(|logged| {
+            with_history.extend(
+                logged
+                    .borrow()
+                    .kept
+                    .values()
+                    .filter(|message| message.channel_id == channel)
+                    .map(|message| message.id),
+            );
+        });
         if with_history.is_empty() {
             return;
         }
@@ -973,8 +913,8 @@ impl Root {
                 });
             }
             match block {
-                dc_markdown::Block::Code { text, .. } => spans.push(dc_markdown::Span {
-                    text: text.clone(),
+                dc_markdown::Block::Code { language, text, .. } => spans.push(dc_markdown::Span {
+                    text: dc_markdown::highlight::shown(language.as_deref(), text).into_owned(),
                     style: dc_markdown::Style {
                         code: true,
                         ..dc_markdown::Style::default()
@@ -989,14 +929,16 @@ impl Root {
         (pieces, links, covered)
     }
 
-    /// `parseEditContent`: a version's text, with its diff against `next` when diffs are drawn.
+    /// `parseEditContent`: a version's text, with its diff against `next` when diffs are drawn. `edited` marks an
+    /// earlier version: dimmed, and ending with "(edited)" (`Timestamp isEdited`: the full time in its tooltip), in the
+    /// text, so it wraps with it.
     fn message_logger_version(
         &self,
         message: &Message,
         content: &str,
         next: Option<&str>,
         diffs: bool,
-        dim: bool,
+        edited: Option<DateTime<Utc>>,
         cx: &mut gpui::Context<Self>,
     ) -> gpui::AnyElement {
         use gpui::prelude::FluentBuilder as _;
@@ -1005,6 +947,7 @@ impl Root {
         let line = (size * 1.375).round();
         let emoji = (22. * size / 16.).round();
         let light = super::super::theme() == dc_tokens::Theme::Light;
+        let dim = edited.is_some();
         // `.messagelogger-edited`: `brightness(80%)` on dark themes, half opacity on the light one.
         let shade = |tint: gpui::Hsla| {
             if dim && !light {
@@ -1019,9 +962,11 @@ impl Root {
         let base = shade(super::super::color("--text-default").into());
         let green = shade(gpui::rgb(0x85e89d).into());
         let red = shade(gpui::rgb(0xf47068).into());
-        let lines: Vec<Vec<(Part, String)>> = match next {
-            Some(next) if diffs && next != content => {
-                let parts = diff(content, next);
+        let changed = next
+            .filter(|next| diffs && *next != content)
+            .and_then(|next| Some((next, diff(content, next)?)));
+        let lines: Vec<Vec<(Part, String)>> = match changed {
+            Some((next, parts)) => {
                 if settings().is_some_and(|settings| settings.separated_diffs) {
                     let original = view(&parts, true);
                     let updated = view(&parts, false);
@@ -1035,12 +980,13 @@ impl Root {
                     }
                     out
                 } else {
-                    vec![parts]
+                    vec![parts.to_vec()]
                 }
             }
             _ => vec![vec![(Part::Unchanged, content.to_owned())]],
         };
         let root = cx.weak_entity();
+        let last = lines.len().saturating_sub(1);
         div()
             .when(dim && light, |this| this.opacity(0.5))
             .flex()
@@ -1063,9 +1009,39 @@ impl Root {
                     links.extend(more_links);
                     covered.extend(more_covered);
                 }
+                let mut tips = vec![None; pieces.len()];
+                if let Some(at) = edited.filter(|_| line_at == last) {
+                    self.append_content_marks(
+                        &mut pieces,
+                        &mut tips,
+                        &[("(edited)".to_owned(), Some(at), true)],
+                        size,
+                        emoji,
+                    );
+                }
                 let root = root.clone();
+                let hovering = root.clone();
+                let name = format!(
+                    "ml-edited-{}-{}",
+                    message.id,
+                    logged_block(content, line_at, 0)
+                );
                 crate::inline::inline(pieces, px(line))
                     .direction(crate::inline::Direction::AutoLeft)
+                    .on_piece_hover(move |over, window, cx| {
+                        let tip = over.and_then(|(piece, bounds)| {
+                            Some((piece, tips.get(piece)?.clone()?, bounds))
+                        });
+                        let _ = hovering.update(cx, |this, cx| {
+                            this.message_tip(
+                                name.clone(),
+                                window.window_handle().window_id(),
+                                tip,
+                                window.mouse_position(),
+                                cx,
+                            );
+                        });
+                    })
                     .on_piece_click(move |piece, _, cx| {
                         if let Some(spoiler) = covered.get(piece).copied().flatten() {
                             let _ = root.update(cx, |this, cx| this.reveal_spoiler(spoiler, cx));
@@ -1091,23 +1067,14 @@ impl Root {
         }
         let settings = settings()?;
         let diffs = diffs_for(&settings, message.id);
-        if settings.inline_edits && diffs && settings.separated_diffs {
+        let original = &history[0];
+        if settings.inline_edits
+            && diffs
+            && settings.separated_diffs
+            && let Some(parts) = diff(&original.content, &message.content)
+        {
             // The aggregated view: the original with what it lost, and its time.
-            let original = &history[0];
-            let parts = diff(&original.content, &message.content);
             let shown = view(&parts, true);
-            let body = if shown.is_empty() {
-                self.message_logger_version(message, &original.content, None, false, true, cx)
-            } else {
-                self.message_logger_version(
-                    message,
-                    &original.content,
-                    Some(&message.content),
-                    true,
-                    true,
-                    cx,
-                )
-            };
             let first = LOGGED.with(|logged| {
                 logged
                     .borrow()
@@ -1116,7 +1083,15 @@ impl Root {
                     .copied()
                     .unwrap_or(message.timestamp)
             });
-            return Some(self.message_logger_marked(message.id, 0, body, first, cx));
+            let lost = !shown.is_empty();
+            return Some(self.message_logger_version(
+                message,
+                &original.content,
+                lost.then_some(message.content.as_str()),
+                lost,
+                Some(first),
+                cx,
+            ));
         }
         if !settings.inline_edits {
             return None;
@@ -1125,43 +1100,16 @@ impl Root {
             let next = history
                 .get(index + 1)
                 .map_or(message.content.as_str(), |next| next.content.as_str());
-            let body =
-                self.message_logger_version(message, &edit.content, Some(next), diffs, true, cx);
-            self.message_logger_marked(message.id, index, body, edit.at, cx)
+            self.message_logger_version(
+                message,
+                &edit.content,
+                Some(next),
+                diffs,
+                Some(edit.at),
+                cx,
+            )
         });
         Some(div().flex().flex_col().children(rows).into_any_element())
-    }
-
-    /// A version with its " (edited)" mark (`Timestamp isEdited`: the full time in its tooltip).
-    fn message_logger_marked(
-        &self,
-        message: Id,
-        index: usize,
-        body: gpui::AnyElement,
-        at: DateTime<Utc>,
-        cx: &mut gpui::Context<Self>,
-    ) -> gpui::AnyElement {
-        use gpui::{InteractiveElement, IntoElement, ParentElement, SharedString, Styled, div, px};
-        let mark = div()
-            .id(SharedString::from(format!("ml-edited-{message}-{index}")))
-            .text_size(px(10.))
-            .line_height(px(22.))
-            .text_color(super::super::color("--chat-text-muted"))
-            // `" (" + MESSAGE_EDITED + ")"`, as the row's own mark reads.
-            .child(" (edited)");
-        let tip = super::super::message_tips::edited_tip(at);
-        div()
-            .flex()
-            .flex_wrap()
-            .items_end()
-            .child(body)
-            .child(match tip {
-                Some(tip) => self
-                    .with_tip(format!("ml-edited-tip-{message}-{index}"), tip, mark, cx)
-                    .into_any_element(),
-                None => mark.into_any_element(),
-            })
-            .into_any_element()
     }
 
     /// The content in the aggregated diff view: the current text with what it added (`customRenderedContent`).
@@ -1177,7 +1125,7 @@ impl Root {
         {
             return None;
         }
-        let parts = view(&diff(&original.content, &message.content), false);
+        let parts = view(&diff(&original.content, &message.content)?, false);
         let size = self.chat_font_size();
         let line = (size * 1.375).round();
         let emoji = (22. * size / 16.).round();
@@ -1233,9 +1181,9 @@ impl Root {
         times.extend(history.iter().map(|edit| edit.at));
         let mut contents: Vec<String> = history.iter().map(|edit| edit.content.clone()).collect();
         contents.push(message.content.clone());
-        let now = chrono::Local::now();
+        let now = dc_state::local_time::local_now();
         let stamp =
-            |at: DateTime<Utc>| super::super::header_time(at.with_timezone(&chrono::Local), now);
+            |at: DateTime<Utc>| super::super::header_time(at.to_local(), now);
         // `vc-settings-tab-bar` items, as ServerInfo's tabs draw them.
         let tab_item = |key: String, label: String, selected: bool, disabled: bool| {
             div()
@@ -1301,7 +1249,7 @@ impl Root {
         let content = contents.get(tab).cloned().unwrap_or_default();
         let next = (show && tab != last).then(|| contents[last].clone());
         let shown =
-            self.message_logger_version(&message, &content, next.as_deref(), show, false, cx);
+            self.message_logger_version(&message, &content, next.as_deref(), show, None, cx);
         let switch = div()
             .id("ml-show-diff")
             .w_full()
@@ -1372,40 +1320,16 @@ mod tests {
     }
 
     #[test]
-    fn diffs_follow_create_word_diff() {
-        assert_eq!(
-            diff("watch", "watch this"),
-            [
-                (Part::Unchanged, "watch".into()),
-                (Part::Added, " this".into())
-            ]
-        );
-        assert_eq!(
-            diff("prefix watch", "watch"),
-            [
-                (Part::Removed, "prefix ".into()),
-                (Part::Unchanged, "watch".into())
-            ]
-        );
-        assert_eq!(
-            diff("cat", "cut"),
-            // The original walks back from the end and takes a removal before an addition on a tie, so the
-            // addition comes first once the parts are read forwards.
-            [
-                (Part::Unchanged, "c".into()),
-                (Part::Added, "u".into()),
-                (Part::Removed, "a".into()),
-                (Part::Unchanged, "t".into())
-            ]
-        );
-        assert_eq!(
-            tokens("a<@12>b<:x:1>"),
-            ["a", "<@12>", "b", "<", ":", "x", ":", "1", ">"]
-        );
-        assert_eq!(tokens("<a:x:1>"), ["<a:x:1>"]);
-        let parts = diff("cat", "cut");
-        assert_eq!(view(&parts, true).len(), 3);
-        assert_eq!(view(&parts, false).len(), 3);
+    fn each_side_of_a_diff_leaves_out_the_other_change() {
+        let parts = diff("see you today", "see you friday").unwrap();
+        let text = |original| {
+            view(&parts, original)
+                .into_iter()
+                .map(|(_, text)| text)
+                .collect::<String>()
+        };
+        assert_eq!(text(true), "see you today");
+        assert_eq!(text(false), "see you friday");
     }
 
     #[test]
@@ -1504,10 +1428,12 @@ mod tests {
         for id in 1..=(MAX_LOGGED_MESSAGES as Id + 5) {
             logged.record_id(id);
             logged.deleted.insert(id, 99);
+            logged.kept.insert(id, message(5, false, 99));
             logged.attachment_owner.insert(id + 10_000, id);
         }
         assert_eq!(logged.order.len(), MAX_LOGGED_MESSAGES);
         assert_eq!(logged.deleted.len(), MAX_LOGGED_MESSAGES);
+        assert_eq!(logged.kept.len(), MAX_LOGGED_MESSAGES);
         for dropped in 1..=5 {
             assert!(!logged.deleted.contains_key(&dropped));
             assert!(!logged.attachment_owner.contains_key(&(dropped + 10_000)));

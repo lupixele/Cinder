@@ -655,6 +655,7 @@ impl Root {
                 .bg(color("--background-mod-subtle"))
                 .child(
                     div()
+                        .flex_none()
                         .size(px(20.))
                         .rounded(px(crate::ui::theme_radius(9999.)))
                         .border_2()
@@ -677,6 +678,7 @@ impl Root {
                 )
                 .child(
                     div()
+                        .min_w_0()
                         .text_size(px(16.))
                         .text_color(color("--text-default"))
                         .child(label),

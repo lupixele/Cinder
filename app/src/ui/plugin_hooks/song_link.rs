@@ -107,7 +107,8 @@ impl Root {
         if plugins::bypassed() {
             return None;
         }
-        let cfg = plugins::with(read_in)?;
+        let kept = plugins::kept(read_in);
+        let cfg = (*kept).as_ref()?;
         let urls = extract_music_urls(&message.content);
         if urls.is_empty() {
             return None;
@@ -207,7 +208,7 @@ impl Root {
                                 .text_size(px(12.))
                                 .font_weight(FontWeight(500.))
                                 .text_color(color("--text-strong"))
-                                .child(label)
+                                .child(div().min_w_0().truncate().child(label))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.follow_link(&target, label, cx);
                                 }));

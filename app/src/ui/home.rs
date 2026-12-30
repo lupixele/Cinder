@@ -59,6 +59,47 @@ thread_local! {
     static HOME_DM_ROWS: std::cell::RefCell<Vec<Id>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// Makes the conversation the pointer rests on the hovered one. `on_hover` follows mouse moves, so a list that shifts
+/// under a still pointer (the row above was closed, a new message reorders it) left the row now under it without its
+/// close button. The row that takes the hover this way also lets go of it itself: its `on_hover` never saw the pointer
+/// arrive, so it does not see it leave.
+pub(super) fn dm_pointer_probe(id: Id, cx: &gpui::Context<Root>) -> AnyElement {
+    let root = cx.weak_entity();
+    gpui::canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+        move |_, hitbox, window, cx| {
+            if !hitbox.is_hovered(window) || cx.has_active_drag() {
+                return;
+            }
+            let entering = root.clone();
+            window.defer(cx, move |_, cx| {
+                let _ = entering.update(cx, |this, cx| {
+                    if this.hovered_dm != Some(id) {
+                        this.hovered_dm = Some(id);
+                        cx.notify();
+                    }
+                });
+            });
+            window.on_mouse_event(move |_: &gpui::MouseMoveEvent, phase, window, cx| {
+                if phase != gpui::DispatchPhase::Capture || hitbox.is_hovered(window) {
+                    return;
+                }
+                let _ = root.update(cx, |this, cx| {
+                    if this.hovered_dm == Some(id) {
+                        this.hovered_dm = None;
+                        cx.notify();
+                    }
+                });
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
 const HOME_LINK_HEIGHT: f32 = 40.;
 
 /// 121046 .layout_TBNqol: the inner DM row is 38, 42 or 48 pixels,
@@ -178,6 +219,9 @@ fn far_dm_row(height: gpui::Pixels) -> AnyElement {
 
 impl Root {
     pub(super) fn select_home(&mut self, channel: Option<Id>) {
+        if self.rows_view().is_some() {
+            return self.in_main(|this| this.select_home(channel));
+        }
         let same_channel = channel == self.channel;
         let timed = crate::latency::enabled()
             && channel.is_some_and(|channel| channel != 0)
@@ -363,7 +407,7 @@ impl Root {
                 }
                 Some(crate::themes::HomeBackground::Image(image)) => (gpui::rgba(0), Some(image)),
                 None => (
-                    motion::rail::tile_background(row_key, selected, "--background-mod-subtle"),
+                    motion::rail::tile_background(row_key, selected, motion::rail::tile_token()),
                     None,
                 ),
             };
@@ -380,7 +424,7 @@ impl Root {
             Some(picture) => {
                 let source = RailIconSource(picture);
                 img(move |window: &mut gpui::Window, cx: &mut gpui::App| {
-                    window.use_asset::<RailIcon>(&source, cx).flatten().map(Ok)
+                    super::asset_pictures::asset_picture::<RailIcon>(&source, window, cx)
                 })
                 .size(px(40.))
                 .rounded(px(rail_icon_radius))
@@ -605,7 +649,7 @@ impl Root {
                     .child(
                         div()
                             .flex_1()
-                            .min_w_0()
+                            .min_w(px(if id == "nitro" { 40. } else { 0. }))
                             .when(id == "message-requests", |this| {
                                 this.parity("message-requests-label")
                             })
@@ -737,10 +781,11 @@ impl Root {
                 .relative()
                 .h(px(row_height))
                 .children(slide.probe())
+                .child(dm_pointer_probe(id, cx))
                 .pt(px(1.))
                 .pl(px(9.))
                 .cursor_pointer()
-                .on_mouse_down(gpui::MouseButton::Left, cx.listener(Self::keep_input_for_background_tab))
+                .map(|row| Self::middle_click_tab(row, None, Some(id), cx))
                 .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                     let mods = event.modifiers();
                     if (mods.control || mods.platform) && this.background_tab(None, Some(id), cx) {
@@ -916,10 +961,10 @@ impl Root {
                                                                     context_menu_open,
                                                                 )
                                                             },
-                                                            hovered,
-                                                            selected,
+                                                            hovered || selected || context_menu_open,
                                                         ),
                                                     )
+                                                    .slide(super::plugin_hooks::show_me_your_name::list_slide())
                                                     .bold_opacity(DM_BOLD_FONT_OPACITY),
                                                 ),
                                         )
@@ -1378,7 +1423,7 @@ impl Root {
                                         Some(
                                             div()
                                                 .id("nitro-offer-unacked-pill")
-                                                .flex_none()
+                                                .min_w_0()
                                                 .py(px(1.))
                                                 .px(px(6.))
                                                 .rounded(px(super::theme_radii().round_or(8.)))
@@ -1400,7 +1445,7 @@ impl Root {
                                                 .line_height(px(16.))
                                                 .font_weight(FontWeight(600.))
                                                 .text_color(color("--white"))
-                                                .child(label)
+                                                .child(div().min_w_0().truncate().child(label))
                                                 .into_any_element(),
                                         )
                                     }
@@ -1477,7 +1522,7 @@ impl Root {
                                                         12.,
                                                         "--text-strong",
                                                     ))
-                                                    .child(label),
+                                                    .child(div().min_w_0().child(label)),
                                                 cx,
                                             )
                                             .flex_none()
@@ -1519,7 +1564,7 @@ impl Root {
                                         .line_height(px(16.))
                                         .font_weight(FontWeight(600.))
                                         .text_color(color("--badge-expressive-text"))
-                                        .child(label)
+                                        .child(div().min_w_0().truncate().child(label))
                                         .into_any_element()
                                 });
                                 self.home_link_with_trailing(

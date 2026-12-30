@@ -225,6 +225,75 @@ fn open_thread_side(root: &Entity<Root>, cx: &mut VisualTestContext, count: Id) 
     cx.run_until_parked();
 }
 
+/// Where the NEW line of the thread beside the chat stands: the message after it.
+fn side_line(root: &Root) -> Option<Id> {
+    let rows = &root.side_view(SideKind::Thread).unwrap().rows;
+    let line = rows
+        .iter()
+        .position(|row| matches!(row, Row::NewDivider { .. }))?;
+    match rows.get(line + 1) {
+        Some(Row::Message { index, .. }) => Some(root.stores.messages[&THREAD][*index].id),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_thread_opened_with_unread_messages_shows_the_new_line_until_a_local_ack() {
+    fn opened(cx: &mut gpui::TestAppContext) -> (Entity<Root>, &mut VisualTestContext) {
+        let (root, _queue, cx) = root(cx);
+        open_dm(&root, cx);
+        root.update(cx, |root, cx| {
+            root.stores.load_messages(THREAD, &page(THREAD, 30));
+            root.stores.read_states.ack_local(THREAD, LAST - 5, false);
+            root.open_thread_side(THREAD, cx);
+            root.refresh_side_view(SideKind::Thread);
+        });
+        run_frames(cx);
+        (root, cx)
+    }
+    with_window(|cx| {
+        let (root, cx) = opened(cx);
+        root.update(cx, |root, _| {
+            assert_eq!(side_line(root), Some(LAST - 4));
+            assert_eq!(root.divider_after(), None, "the chat's own line");
+            // Reading the thread keeps the line; the account's own message takes it.
+            root.stores.read_states.ack_local(THREAD, LAST, false);
+            root.refresh_side_view(SideKind::Thread);
+            assert_eq!(side_line(root), Some(LAST - 4));
+            root.start_local_send(THREAD, "hello".into(), Vec::new(), None, Vec::new());
+            root.refresh_side_view(SideKind::Thread);
+            assert_eq!(side_line(root), None);
+        });
+    });
+    with_window(|cx| {
+        let (root, cx) = opened(cx);
+        root.update_in(cx, |root, window, cx| {
+            assert!(root.escape_chain(window, cx));
+            root.refresh_side_view(SideKind::Thread);
+            assert_eq!(side_line(root), None);
+        });
+    });
+}
+
+#[test]
+fn a_threads_first_message_does_not_show_its_own_thread() {
+    with_window(|cx| {
+        let (root, _queue, cx) = root(cx);
+        root.update(cx, |root, _| {
+            let mut data = message(THREAD, CHAT, OTHER);
+            data["flags"] = json!(32);
+            data["thread"] = json!({
+                "id": THREAD.to_string(), "parent_id": CHAT.to_string(), "type": 11, "name": "plans",
+            });
+            let first = dc_state::Message::from_value(&data).unwrap();
+            root.channel = Some(CHAT);
+            assert!(root.thread_spine(&first).is_some());
+            root.channel = Some(THREAD);
+            assert!(root.thread_spine(&first).is_none());
+        });
+    });
+}
+
 #[test]
 fn a_thread_kept_at_its_bottom_beside_the_chat_keeps_taking_messages() {
     with_window(|cx| {
@@ -1567,7 +1636,7 @@ fn a_thread_panel_off_the_screen_is_read_neither_by_focus_nor_by_escape() {
         open_thread_side(&root, cx, 30);
         run_frames(cx);
         root.update(cx, |root, cx| {
-            // A page without the chat keeps the panel (Browse Channels takes `channel` away and leaves it).
+            // A page without the chat (Browse Channels) has no panel beside it.
             root.channel = None;
             root.notification_focused = false;
             root.stores.read_states.ack_local(THREAD, LAST - 5, false);
@@ -1575,7 +1644,7 @@ fn a_thread_panel_off_the_screen_is_read_neither_by_focus_nor_by_escape() {
         });
         run_frames(cx);
         root.update(cx, |root, cx| {
-            assert!(root.side_view(SideKind::Thread).is_some());
+            assert!(root.side_view(SideKind::Thread).is_none());
             drain(&mut queue);
             root.notification_focus_changed(true, cx);
             cx.notify();
@@ -2324,3 +2393,42 @@ fn a_sent_message_whose_echo_is_late_expedites_one_heartbeat() {
     });
 }
 
+/// Module 21299: Shift+click on a name in the chat puts a mention at the caret, on the avatar it opens the profile.
+#[test]
+fn a_shift_click_on_a_name_mentions_the_author_at_the_caret() {
+    with_window(|cx| {
+        let (root, _queue, cx) = root(cx);
+        cx.update(|window, _| window.activate_window());
+        root.update(cx, |root, cx| {
+            root.stores.load_messages(DM, &page(DM, 1));
+            root.select_home(Some(DM));
+            cx.notify();
+        });
+        run_frames(cx);
+        root.update(cx, |root, cx| {
+            root.composer.update(cx, |composer, cx| composer.insert("hey ", cx));
+        });
+        run_frames(cx);
+        let shift = gpui::Modifiers {
+            shift: true,
+            ..Default::default()
+        };
+        let click = |cx: &mut VisualTestContext, key: String, modifiers| {
+            let at = root.read_with(cx, |root, _| {
+                root.tip_anchors.borrow()[&gpui::SharedString::from(key)].center()
+            });
+            cx.simulate_click(at, modifiers);
+            run_frames(cx);
+        };
+        click(cx, format!("name-{LAST}"), shift);
+        root.read_with(cx, |root, cx| {
+            assert_eq!(root.composer.read(cx).text(), format!("hey <@{OTHER}> "));
+            assert!(root.profile.is_none());
+        });
+        click(cx, format!("avatar-{LAST}"), shift);
+        root.read_with(cx, |root, cx| {
+            assert_eq!(root.composer.read(cx).text(), format!("hey <@{OTHER}> "));
+            assert!(root.profile.is_some());
+        });
+    });
+}

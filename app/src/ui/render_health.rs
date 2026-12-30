@@ -3,7 +3,8 @@
 //!
 //! - Every minute, at debug level, one health line: frames requested, drawn and presented since the last line, draw
 //!   failures and device recoveries, whether the main window is focused, visible, minimized or covered and has a frame
-//!   pending, private bytes, threads, handles, GDI and USER objects, the gateway's state and the uptime.
+//!   pending, private bytes, threads, handles, GDI and USER objects, what the caches, the sprite atlases and the
+//!   stores hold, the graphics adapter, the gateway's state and the uptime.
 //! - Every five seconds the stall watchdog looks at the same counters. While the main window is shown it warns, once a
 //!   minute at most, when a frame has been pending for ten seconds without one being presented, when draws are made
 //!   but none reaches the screen, or when the vsync thread or the frame requests have stopped.
@@ -30,6 +31,52 @@ const UI_STUCK: Duration = Duration::from_secs(15);
 
 /// When the UI task last ran, in milliseconds since [`start`]; read by the watch thread.
 static UI_BEAT_MS: AtomicU64 = AtomicU64::new(0);
+
+/// What the main view's caches and stores held at its last memory trim, every ten seconds (`memory_trim`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Held {
+    /// Decoded and encoded pictures, animation frames and clips.
+    pub media_bytes: usize,
+    pub messages: usize,
+    pub members: usize,
+    pub presences: usize,
+    pub users: usize,
+}
+
+thread_local! {
+    static HELD: std::cell::Cell<Held> = std::cell::Cell::default();
+}
+
+pub(crate) fn note_held(held: Held) {
+    HELD.set(held);
+}
+
+/// What the process holds, as one part of the health line: numbers that tell which cache or store grew.
+fn describe_held(
+    held: Held,
+    decoded: crate::mem_size::Size,
+    made: usize,
+    (textures, tiles): (gpui::AtlasUsage, gpui::AtlasUsage),
+    adapter: Option<&(String, bool)>,
+) -> String {
+    let mib = |bytes: usize| bytes / (1024 * 1024);
+    let (name, software) = adapter.map_or(("unknown", false), |(name, software)| (name, *software));
+    format!(
+        "media={} MiB pictures={} ({} MiB) made_pictures={made} atlas_textures={} ({} MiB) picture_tiles={} ({} MiB) \
+         messages={} members={} presences={} users={} adapter=\"{name}\" software={software}",
+        mib(held.media_bytes),
+        decoded.items,
+        mib(decoded.bytes),
+        textures.count,
+        mib(textures.bytes),
+        tiles.count,
+        mib(tiles.bytes),
+        held.messages,
+        held.members,
+        held.presences,
+        held.users,
+    )
+}
 
 /// The main window as the health line describes it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -83,7 +130,7 @@ fn hwnd_minimized(hwnd: usize) -> bool {
     hwnd != 0 && unsafe { IsIconic(HWND(hwnd as *mut _)) }.as_bool()
 }
 
-/// The process counters of the health line, read on a background thread (the thread count walks a system snapshot).
+/// The process counters of the health line, read on a background thread.
 #[derive(Clone, Copy, Debug, Default)]
 struct ProcessCounters {
     private_bytes: u64,
@@ -95,17 +142,15 @@ struct ProcessCounters {
 
 #[allow(unsafe_code)]
 fn process_counters() -> ProcessCounters {
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
-    };
     use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows::Win32::System::Threading::{
-        GR_GDIOBJECTS, GR_USEROBJECTS, GetCurrentProcess, GetCurrentProcessId, GetGuiResources,
-        GetProcessHandleCount,
+        GR_GDIOBJECTS, GR_USEROBJECTS, GetCurrentProcess, GetGuiResources, GetProcessHandleCount,
     };
 
-    let mut out = ProcessCounters::default();
+    let mut out = ProcessCounters {
+        threads: crate::own_threads::each(|_, _| {}) as u32,
+        ..Default::default()
+    };
     // SAFETY: queries about this process into locals sized as the calls require.
     unsafe {
         let process = GetCurrentProcess();
@@ -123,21 +168,6 @@ fn process_counters() -> ProcessCounters {
         }
         out.gdi_objects = GetGuiResources(process, GR_GDIOBJECTS);
         out.user_objects = GetGuiResources(process, GR_USEROBJECTS);
-        let own = GetCurrentProcessId();
-        if let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) {
-            let mut entry = THREADENTRY32 {
-                dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
-                ..Default::default()
-            };
-            let mut more = Thread32First(snapshot, &mut entry).is_ok();
-            while more {
-                if entry.th32OwnerProcessID == own {
-                    out.threads += 1;
-                }
-                more = Thread32Next(snapshot, &mut entry).is_ok();
-            }
-            let _ = CloseHandle(HANDLE(snapshot.0));
-        }
     }
     out
 }
@@ -292,6 +322,7 @@ pub(crate) fn start(window: AnyWindowHandle, cx: &mut App) {
     cx.spawn(async move |cx| {
         let mut watchdog = Watchdog::default();
         let mut line_from = gpui_platform::render_health();
+        let mut received_from = dc_http::traffic::received();
         let mut dispatches_from = crate::net::GATEWAY_DISPATCHES.load(Ordering::Relaxed);
         let mut looks = 0u64;
         loop {
@@ -312,11 +343,20 @@ pub(crate) fn start(window: AnyWindowHandle, cx: &mut App) {
                 .await;
             let dispatches = crate::net::GATEWAY_DISPATCHES.load(Ordering::Relaxed);
             let state = state.unwrap_or_default();
+            let held = cx.update(|cx| {
+                describe_held(
+                    HELD.get(),
+                    super::image_cache::size(),
+                    super::asset_pictures::len(),
+                    cx.atlas_usage(),
+                    health.adapter.as_ref(),
+                )
+            });
             tracing::debug!(
                 target: "gravecord::health",
                 "health: frames requested={} drawn={} presented={} failed={} in the last minute; \
                  window focused={} visible={} minimized={} occluded={} pending_frame={}; \
-                 private={} MiB threads={} handles={} gdi={} user={}; gateway {} dispatches={}; uptime={}s; {}",
+                 private={} MiB threads={} handles={} gdi={} user={}; {held}; gateway {} dispatches={}; downloaded {}; uptime={}s; {}",
                 health.frames_requested - line_from.frames_requested,
                 health.draws - line_from.draws,
                 health.frames_presented - line_from.frames_presented,
@@ -333,11 +373,13 @@ pub(crate) fn start(window: AnyWindowHandle, cx: &mut App) {
                 process.user_objects,
                 gateway_state(),
                 dispatches - dispatches_from,
+                dc_http::traffic::describe_since(received_from),
                 started.elapsed().as_secs(),
                 describe(&health),
             );
             line_from = health;
             dispatches_from = dispatches;
+            received_from = dc_http::traffic::received();
         }
     })
     .detach();
@@ -397,6 +439,37 @@ mod tests {
             since_request: Some(Duration::from_millis(5)),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn the_health_line_says_what_is_held_and_on_which_adapter() {
+        let mib = 1024 * 1024;
+        let held = Held {
+            media_bytes: 12 * mib,
+            messages: 3,
+            members: 4,
+            presences: 5,
+            users: 6,
+        };
+        let usage = |count, megabytes| gpui::AtlasUsage {
+            count,
+            bytes: megabytes * mib,
+        };
+        let line = describe_held(
+            held,
+            crate::mem_size::Size {
+                items: 7,
+                bytes: 8 * mib,
+            },
+            9,
+            (usage(10, 44), usage(900, 31)),
+            Some(&("Microsoft Basic Render Driver".to_owned(), true)),
+        );
+        assert_eq!(
+            line,
+            "media=12 MiB pictures=7 (8 MiB) made_pictures=9 atlas_textures=10 (44 MiB) picture_tiles=900 (31 MiB) \
+             messages=3 members=4 presences=5 users=6 adapter=\"Microsoft Basic Render Driver\" software=true"
+        );
     }
 
     #[test]

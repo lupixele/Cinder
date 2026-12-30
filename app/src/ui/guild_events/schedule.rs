@@ -3,6 +3,7 @@
 //! (`Xx` and `nG`/`RX` of 688218), the schedule validation, the review card's relative day (`CC` of 974930) and the
 //! request times (UTC, millisecond ISO).
 
+use dc_state::local_time::ToLocal as _;
 use chrono::{
     DateTime, Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike,
     Utc, Weekday,
@@ -336,7 +337,7 @@ fn ordinal(day: u32) -> String {
 pub(super) fn local_time(text: &str) -> Option<NaiveDateTime> {
     DateTime::parse_from_rfc3339(text)
         .ok()
-        .map(|time| time.with_timezone(&Local).naive_local())
+        .map(|time| time.to_local().naive_local())
 }
 
 /// `S`: `Tue Nov 10th · 2:00 PM`, with the year when it is not this one.

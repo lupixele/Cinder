@@ -649,6 +649,10 @@ struct Motion {
     /// The views whose own drawing stays as it is until the clock reads this (`keep_animating_here_from`): their
     /// next frame is asked for then.
     local_from: HashMap<gpui::EntityId, f64>,
+    /// Of the views that asked for another frame, those in which something glides (`mark_gliding`), and whether
+    /// something does where no view was known.
+    gliding: std::collections::HashSet<gpui::EntityId>,
+    gliding_anywhere: bool,
     views: HashMap<gpui::EntityId, ViewFrames>,
     view: Option<gpui::EntityId>,
     /// The view whose element is being painted while its style is read (`painted_in`): what moves there is that
@@ -669,14 +673,27 @@ struct Motion {
     reduced_override: Option<bool>,
     /// Frames requested because something was moving, over the process's life.
     requested: u64,
+    /// The line outside this module's helpers that is reading or changing a value.
+    #[cfg(feature = "capture")]
+    site: Option<&'static std::panic::Location<'static>>,
 }
 
 thread_local! {
     static MOTION: RefCell<Motion> = RefCell::new(Motion::default());
 }
 
+#[cfg_attr(feature = "capture", track_caller)]
 fn with<R>(f: impl FnOnce(&mut Motion) -> R) -> R {
-    MOTION.with(|motion| f(&mut motion.borrow_mut()))
+    #[cfg(feature = "capture")]
+    let site = std::panic::Location::caller();
+    MOTION.with(|motion| {
+        let mut motion = motion.borrow_mut();
+        #[cfg(feature = "capture")]
+        {
+            motion.site = Some(site);
+        }
+        f(&mut motion)
+    })
 }
 
 impl Motion {
@@ -710,7 +727,8 @@ struct ViewFrames {
 
 impl Motion {
     /// Records that something on screen is still moving, for the view being built, or for every view when no view is
-    /// being built (the caller then draws somewhere this module cannot tell).
+    /// being built (the caller then draws somewhere this module cannot tell). A capture build counts it under the
+    /// line that asked for the animated value.
     fn mark_active(&mut self) {
         if self.own_layer {
             return self.mark_local();
@@ -718,6 +736,10 @@ impl Motion {
         if self.unseen {
             self.unseen_moved = true;
             return;
+        }
+        #[cfg(feature = "capture")]
+        if let Some(site) = self.site {
+            crate::perf::tally_at("moves", site);
         }
         if let Some(view) = self.painting.filter(|_| self.frozen.is_none()) {
             if self.views.contains_key(&view) {
@@ -736,11 +758,29 @@ impl Motion {
         }
     }
 
+    /// As `mark_active`, for something that is under way to another place, size or opacity: its next frame comes with
+    /// the display's next one (`next_picture`).
+    fn mark_gliding(&mut self) {
+        if !self.unseen {
+            match self.painting.or(self.view) {
+                Some(view) => {
+                    self.gliding.insert(view);
+                }
+                None => self.gliding_anywhere = true,
+            }
+        }
+        self.mark_active();
+    }
+
     /// As `mark_active`, for something drawn entirely by the view being built.
     fn mark_local(&mut self) {
         if self.unseen {
             self.unseen_moved = true;
             return;
+        }
+        #[cfg(feature = "capture")]
+        if let Some(site) = self.site {
+            crate::perf::tally_at("moves", site);
         }
         match self.view {
             Some(view) => {
@@ -807,6 +847,7 @@ pub fn begin_view(view: gpui::EntityId) {
         motion.active_views.remove(&view);
         motion.local_views.remove(&view);
         motion.local_from.remove(&view);
+        motion.gliding.remove(&view);
         motion.view = Some(view);
     });
 }
@@ -874,6 +915,7 @@ pub fn begin_frame(reduced: bool) {
         motion.reduced = motion.reduced_override.unwrap_or(reduced);
         motion.frame += 1;
         motion.active = false;
+        motion.gliding_anywhere = false;
         let frame = motion.frame;
         for hover in motion.hovers.values_mut() {
             if hover.on && hover.unmounted(frame, &motion.views) {
@@ -942,7 +984,17 @@ pub fn is_active() -> bool {
 
 /// The value for `target` under a CSS transition, starting at `initial` the first time the key is seen. Every
 /// later change of the target starts from the value that is on screen.
+#[cfg_attr(feature = "capture", track_caller)]
 pub fn animate_from(key: u64, initial: V4, target: V4, css: Css) -> V4 {
+    let (value, moving) = tween(key, initial, target, css);
+    if moving {
+        with(Motion::mark_gliding);
+    }
+    value
+}
+
+/// The value of [`animate_from`], and whether it is still under way.
+fn tween(key: u64, initial: V4, target: V4, css: Css) -> (V4, bool) {
     with(|motion| {
         let now = motion.now();
         let frame = motion.frame;
@@ -994,24 +1046,24 @@ pub fn animate_from(key: u64, initial: V4, target: V4, css: Css) -> V4 {
         let value = tween.at(now);
         let moving = !tween.finished(now);
         motion.tweens.insert(key, tween);
-        if moving {
-            motion.mark_active();
-        }
-        value
+        (value, moving)
     })
 }
 
 /// `animate_from` that starts at the target the first time (a CSS transition does not run on first style).
+#[cfg_attr(feature = "capture", track_caller)]
 pub fn animate(key: u64, target: V4, css: Css) -> V4 {
     animate_from(key, target, target, css)
 }
 
 /// One number under a CSS transition.
+#[cfg_attr(feature = "capture", track_caller)]
 pub fn value(key: u64, target: f32, css: Css) -> f32 {
     animate(key, [target as f64, 0., 0., 0.], css)[0] as f32
 }
 
 /// One number under a CSS transition that runs from `initial` the first time (an enter).
+#[cfg_attr(feature = "capture", track_caller)]
 pub fn value_from(key: u64, initial: f32, target: f32, css: Css) -> f32 {
     animate_from(
         key,
@@ -1049,9 +1101,16 @@ fn from_premultiplied(value: V4) -> Rgba {
     }
 }
 
-/// A colour under a CSS transition. Colours interpolate in premultiplied sRGB, as CSS specifies.
+/// A colour under a CSS transition. Colours interpolate in premultiplied sRGB, as CSS specifies. A colour changes in
+/// place, where the frames of `paced` are enough: only what glides is drawn at every frame of the display.
+#[cfg_attr(feature = "capture", track_caller)]
 pub fn color(key: u64, target: Rgba, css: Css) -> Rgba {
-    from_premultiplied(animate(key, premultiplied(target), css))
+    let target = premultiplied(target);
+    let (value, moving) = tween(key, target, target, css);
+    if moving {
+        with(|motion| motion.mark_active());
+    }
+    from_premultiplied(value)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1060,6 +1119,7 @@ pub fn color(key: u64, target: Rgba, css: Css) -> Rgba {
 
 /// The position of the spring under `key`, which starts at `initial` when the key is new and moves toward
 /// `target`.
+#[cfg_attr(feature = "capture", track_caller)]
 pub fn spring_from(key: u64, initial: f32, target: f32, config: SpringConfig) -> f32 {
     with(|motion| {
         let now = motion.now();
@@ -1080,7 +1140,7 @@ pub fn spring_from(key: u64, initial: f32, target: f32, config: SpringConfig) ->
         slot.spring.step_to(now);
         let position = slot.spring.position() as f32;
         if !slot.spring.is_done() {
-            motion.mark_active();
+            motion.mark_gliding();
         }
         position
     })
@@ -1092,6 +1152,7 @@ pub fn spring_value(key: u64, target: f32, config: SpringConfig) -> f32 {
 }
 
 /// The position of a layer-stack spring under `key` (see `RnSpring`).
+#[cfg_attr(feature = "capture", track_caller)]
 pub fn rn_spring_from(key: u64, initial: f32, target: f32, tension: f64, friction: f64) -> f32 {
     with(|motion| {
         let now = motion.now();
@@ -1111,7 +1172,7 @@ pub fn rn_spring_from(key: u64, initial: f32, target: f32, tension: f64, frictio
         slot.spring.step_to(now);
         let position = slot.spring.position() as f32;
         if !slot.spring.is_done() {
-            motion.mark_active();
+            motion.mark_gliding();
         }
         position
     })
@@ -1119,12 +1180,14 @@ pub fn rn_spring_from(key: u64, initial: f32, target: f32, tension: f64, frictio
 
 /// A value that runs from `initial` to `target` once when the key is first seen after a gap of at least one frame
 /// (an element that mounts), and stays there while it is drawn every frame. `drive` says how it moves.
+#[cfg_attr(feature = "capture", track_caller)]
 pub fn enter(key: u64, drive: Drive) -> f32 {
     enter_between(key, 0., 1., drive)
 }
 
 /// `enter` between any two values. The target may change while the element stays mounted (an exit): the value then
 /// retargets from where it is, keeping its velocity.
+#[cfg_attr(feature = "capture", track_caller)]
 pub fn enter_between(key: u64, from: f32, to: f32, drive: Drive) -> f32 {
     let remounted = with(|motion| {
         let seen = motion
@@ -1217,13 +1280,14 @@ pub fn pose_keys(id: &str) -> [u64; 4] {
 /// A modal's pose. Entering: the scrim fades in on `hP` (module 462824, `useTransition`), the dialog on the same
 /// spring after 64 ms, from opacity 0 and `scale(.9)` to 1 and `scale(1)` (module 150591). Leaving: the scrim on
 /// `hP` back to 0, the dialog on `{1200, 80}` with no delay. Reduced motion keeps the scale at 1.
+///
+/// A cached view in the dialog (the settings' two panes) reads the pose too while it is built: what it painted is
+/// replayed at the scale it was painted at, so it is built again until the dialog rests, and nothing else is.
 pub fn modal_pose(id: &str) -> Pose {
-    over_regions(|| modal_pose_around_views(id))
+    over_regions(|| modal_pose_in(id))
 }
 
-/// As [`modal_pose`], for a dialog with cached views in it (the settings). A cached view replays what it painted at
-/// the scale it was painted at, so every view is built again until the dialog rests.
-pub fn modal_pose_around_views(id: &str) -> Pose {
+fn modal_pose_in(id: &str) -> Pose {
     let leaving = is_leaving(id);
     let target = if leaving { 0. } else { 1. };
     let scrim = enter_between(
@@ -1238,7 +1302,7 @@ pub fn modal_pose_around_views(id: &str) -> Pose {
         let config = if leaving { MODAL_EXIT } else { MODAL_ENTER };
         enter_between(key(&("modal-body", id)), 0., target, Drive::Spring(config))
     } else {
-        with(|motion| motion.mark_active());
+        with(|motion| motion.mark_gliding());
         0.
     };
     Pose {
@@ -1605,6 +1669,7 @@ pub fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
 
 /// Milliseconds since the control under `key` changed to `on`, while that is less than `within_ms`; `None` at rest.
 /// The first state a key is seen in is its rest state, so nothing animates when a control first appears.
+#[cfg_attr(feature = "capture", track_caller)]
 pub fn toggled(key: u64, on: bool, within_ms: f64) -> Option<f64> {
     with(|motion| {
         let now = motion.now();
@@ -1614,7 +1679,7 @@ pub fn toggled(key: u64, on: bool, within_ms: f64) -> Option<f64> {
         }
         let elapsed = now - entry.1;
         if elapsed >= 0. && elapsed < within_ms {
-            motion.mark_active();
+            motion.mark_gliding();
             Some(elapsed)
         } else {
             None
@@ -1671,8 +1736,15 @@ pub(in crate::ui) fn effective_focus(focused: bool, visible: bool, always: bool)
 }
 
 /// Asks for a frame after this one: something that never settles (a looping animation) is on screen.
+#[cfg_attr(feature = "capture", track_caller)]
 pub fn keep_animating() {
     with(|motion| motion.mark_active());
+}
+
+/// As [`keep_animating`], for something on its way to where it will rest (a spring this module does not keep).
+#[cfg_attr(feature = "capture", track_caller)]
+pub fn keep_gliding() {
+    with(|motion| motion.mark_gliding());
 }
 
 /// Runs `read` for something that keeps its place in its transitions but is not drawn (a row far outside a
@@ -1730,6 +1802,7 @@ pub fn set_main_view(view: gpui::EntityId) {
 
 /// As [`keep_animating`], for a looping animation that the view being built draws by itself and that changes
 /// nothing another view reads (the typing dots). In the main view this redraws the main view alone, not every region.
+#[cfg_attr(feature = "capture", track_caller)]
 pub fn keep_animating_here() {
     with(|motion| motion.mark_local());
 }
@@ -2370,12 +2443,15 @@ pub fn driver() -> AnyElement {
                     .into_iter()
                     .filter(|view| *view != root)
                     .collect();
+                let now = std::time::Duration::ZERO;
                 if !late.is_empty() {
-                    paced(window, cx, std::time::Duration::ZERO, move |cx| {
+                    let gliding =
+                        with(|motion| late.iter().any(|view| motion.gliding.contains(view)));
+                    next_picture(window, cx, now, gliding, move |cx| {
                         super::regions::wake_views(cx, &late);
                     });
                 }
-                let (wake, wait) = with(|motion| {
+                let (wake, wait, gliding) = with(|motion| {
                     let live = motion.frozen.is_none();
                     let moving = motion.local_views.contains(&root);
                     let wait = motion.frame_wait(moving, root).filter(|_| live);
@@ -2388,16 +2464,21 @@ pub fn driver() -> AnyElement {
                     if wake != RootWake::None {
                         motion.requested += 1;
                     }
-                    (wake, wait.unwrap_or_default())
+                    let gliding = motion.gliding.contains(&root)
+                        || (motion.gliding_anywhere && wake == RootWake::Everywhere);
+                    (wake, wait.unwrap_or_default(), gliding)
                 });
-                let now = std::time::Duration::ZERO;
                 match wake {
                     RootWake::None => {}
                     // Only the main view's own drawing moves: its regions keep their frames.
-                    RootWake::Main => paced(window, cx, wait, super::regions::wake_main),
+                    RootWake::Main => {
+                        next_picture(window, cx, wait, gliding, super::regions::wake_main);
+                    }
                     // The main view's notify redraws every region (they observe it).
-                    RootWake::Root => paced(window, cx, now, super::regions::notify_root),
-                    RootWake::Everywhere => paced(window, cx, now, |cx| {
+                    RootWake::Root => {
+                        next_picture(window, cx, now, gliding, super::regions::notify_root);
+                    }
+                    RootWake::Everywhere => next_picture(window, cx, now, gliding, |cx| {
                         super::regions::notify_root(cx);
                         super::regions::notify_all(cx);
                     }),
@@ -2431,6 +2512,26 @@ fn latency_frame_end(window: &mut gpui::Window, cx: &mut gpui::App) {
     window.on_mouse_event(|_: &gpui::MouseMoveEvent, phase, _, _| input(phase, Trigger::Hover));
     window.on_mouse_event(|_: &gpui::ScrollEvent, phase, _, _| input(phase, Trigger::Input));
     window.on_key_event(|_: &gpui::KeyDownEvent, phase, _, _| input(phase, Trigger::Input));
+}
+
+/// Runs `wake` for the next picture of something that moves. What glides is drawn with every frame the display shows:
+/// a timer wakes on the system's clock (every 15.6 ms on Windows), which leaves a faster display with 60 uneven frames
+/// a second. A loop, a colour and what rests until a given time (`after`) keep to the frame clock of `paced`.
+fn next_picture(
+    window: &mut gpui::Window,
+    cx: &mut gpui::App,
+    after: std::time::Duration,
+    gliding: bool,
+    wake: impl FnOnce(&mut gpui::App) + 'static,
+) {
+    if gliding && after.is_zero() {
+        window.on_next_frame(move |_, cx| {
+            crate::latency::trigger(crate::latency::Trigger::Timer);
+            wake(cx);
+        });
+    } else {
+        paced(window, cx, after, wake);
+    }
 }
 
 /// Runs `wake` on the next tick of the shared frame clock (the grid of `gif_tiles::shared_epoch` at the refresh
@@ -2557,7 +2658,7 @@ pub fn region_driver() -> AnyElement {
         |_, _, _| (),
         |_, _, window, cx| {
             let view = window.current_view();
-            let wait = with(|motion| {
+            let (wait, gliding) = with(|motion| {
                 motion.painted.retain(|painted| *painted != view);
                 let moving = motion.wants_frame(view);
                 let wait = motion
@@ -2566,10 +2667,10 @@ pub fn region_driver() -> AnyElement {
                 if wait.is_some() {
                     motion.requested += 1;
                 }
-                wait
+                (wait, motion.gliding.contains(&view))
             });
             if let Some(wait) = wait {
-                paced(window, cx, wait, move |cx| cx.notify(view));
+                next_picture(window, cx, wait, gliding, move |cx| cx.notify(view));
             }
         },
     )

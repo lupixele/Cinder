@@ -228,6 +228,9 @@ pub(super) fn new_stores() -> dc_state::Stores {
     stores.silenced_author = Some(super::plugin_hooks::silence_users::is_silenced);
     stores.presence.last_online.wanted = Some(super::plugin_hooks::last_online::wanted);
     stores
+        .presence
+        .set_hidden_users(super::plugin_hooks::hide_user_presence::selection());
+    stores
 }
 
 /// New stores with a kept READY dispatched.
@@ -788,6 +791,7 @@ pub(crate) fn save_messages(
     let Some(list) = page.as_array() else {
         return;
     };
+    let _step = gpui::turns::step("messages kept for the start", gpui::turns::Detail::None);
     // The server answers newest first; the newest are the ones worth keeping.
     let kept: Vec<Value> = list.iter().take(MAX_MESSAGES).cloned().collect();
     let pictures: Vec<Value> = pictures
@@ -1525,7 +1529,7 @@ impl Root {
                     if let Some(since) = premium_since.as_deref() {
                         member["premium_since"] = json!(since);
                     }
-                    let presence = self.stores.presence.get(user.id, Some(guild));
+                    let presence = self.stores.presence.for_start_cache(user.id, Some(guild));
                     member["presence"] = json!({
                         "user": {"id": user.id.to_string()},
                         "status": status,

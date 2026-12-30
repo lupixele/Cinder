@@ -680,7 +680,8 @@ fn mask_decoration_frame(mut frame: RgbaImage, spec: Spec) -> RgbaImage {
 }
 
 /// Official Discord decoration animation rule (module 338932 `T`) plus `AlwaysAnimate::Icons`.
-/// With `AlwaysAnimate::Icons` enabled, decorations keep animating while the window is visible (pausing only when hidden).
+/// With `AlwaysAnimate::Icons` enabled, decorations keep animating while the window is visible (pausing only when hidden
+/// or with reduced motion, as the avatars do).
 pub(super) fn should_animate_decoration(
     focused: bool,
     visible: bool,
@@ -690,7 +691,7 @@ pub(super) fn should_animate_decoration(
     always_animate: bool,
 ) -> bool {
     super::motion::effective_focus(focused, visible, always_animate)
-        && (hovered || always_animate || (!reduced_motion && !only_animate_on_hover))
+        && (hovered || (!reduced_motion && (always_animate || !only_animate_on_hover)))
 }
 
 pub(super) fn decoration_static_key(decoration: &AvatarDecoration) -> String {
@@ -930,7 +931,7 @@ impl Root {
         }
     }
 
-    fn live_image_in(
+    pub(super) fn live_image_in(
         &self,
         user: &User,
         guild: Option<Id>,
@@ -1268,6 +1269,43 @@ impl Root {
             },
             cx,
         )
+    }
+
+    /// The 32px avatar of someone who types in the open conversation: the dots grow out of the status dot.
+    pub(super) fn typing_member_avatar(
+        &self,
+        user: &User,
+        status: &str,
+        hovered: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        div()
+            .relative()
+            .flex_none()
+            .size(px(32.))
+            .child(self.decorated_avatar_custom(
+                user,
+                AvatarOptions {
+                    guild: self.guild,
+                    status,
+                    size: Size::Member,
+                    probe: false,
+                    hovered,
+                    only_animate_decoration_on_hover: true,
+                    typing: true,
+                    avatar_override: None,
+                    decoration_override: None,
+                    speaking_ring: None,
+                    tile_scope: "member",
+                },
+                cx,
+            ))
+            .child(super::typing_avatar::typing_pill_overlay(
+                status,
+                32.,
+                super::motion::key(&("member-row-avatar", user.id)),
+                super::typing_avatar::css_dots(&self.stores.experiments),
+            ))
     }
 
     pub(super) fn member_avatar_small(
@@ -2405,7 +2443,7 @@ mod tests {
         ));
         // Visible & unfocused: plays only when AlwaysAnimate::Icons is enabled.
         assert!(should_animate_decoration(
-            false, true, false, true, true, true
+            false, true, false, false, true, true
         ));
         assert!(!should_animate_decoration(
             false, true, true, false, false, false
@@ -2424,6 +2462,10 @@ mod tests {
             true, true, false, true, false, false
         ));
         assert!(should_animate_decoration(
+            true, true, false, false, true, true
+        ));
+        // Reduced motion stops what the plugin keeps moving.
+        assert!(!should_animate_decoration(
             true, true, false, true, true, true
         ));
     }

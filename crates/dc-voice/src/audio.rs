@@ -1093,7 +1093,7 @@ fn input_config(device: &cpal::Device) -> Result<cpal::SupportedStreamConfig, &'
 }
 
 /// Windows keeps the shared-mode default (Serein: some drivers advertise converted WASAPI
-/// formats they then reject). Elsewhere 48 kHz with the fewest channels, else the default.
+/// formats they then reject). Elsewhere 48 kHz in stereo, else with the fewest channels, else the default.
 pub(crate) fn output_config(
     device: &cpal::Device,
 ) -> Result<cpal::SupportedStreamConfig, &'static str> {
@@ -1103,7 +1103,7 @@ pub(crate) fn output_config(
             .take(64)
             .filter(|c| (1..=8).contains(&c.channels()) && supported_format(c.sample_format()))
             .filter_map(|c| c.try_with_sample_rate(48_000))
-            .min_by_key(|c| c.channels())
+            .min_by_key(|c| (c.channels() != 2, c.channels()))
     {
         return Ok(config);
     }

@@ -17,6 +17,7 @@ use zbus::{
 const DESTINATION: &str = "org.freedesktop.portal.Desktop";
 const DESKTOP: &str = "/org/freedesktop/portal/desktop";
 const SCREENCAST: &str = "org.freedesktop.portal.ScreenCast";
+const SCREENSHOT: &str = "org.freedesktop.portal.Screenshot";
 const REQUEST: &str = "org.freedesktop.portal.Request";
 const SESSION: &str = "org.freedesktop.portal.Session";
 pub(super) const UNAVAILABLE: &str = "Screen sharing needs a working ScreenCast desktop portal";
@@ -272,6 +273,97 @@ impl Drop for Portal {
                 });
             });
     }
+}
+
+/// Whether the desktop has a portal that can share a screen or a window: false when there is no session bus, no
+/// portal, or none of its backends does it. `None` when it did not answer in time.
+pub(super) async fn offered() -> Option<bool> {
+    let types = async {
+        let connection = zbus::connection::Builder::session()
+            .map_err(|_| UNAVAILABLE)?
+            .build()
+            .await
+            .map_err(|_| UNAVAILABLE)?;
+        proxy(&connection, DESTINATION, DESKTOP, SCREENCAST)
+            .await?
+            .get_property::<u32>("AvailableSourceTypes")
+            .await
+            .map_err(|error| {
+                tracing::debug!(%error, "the desktop portal shares no screens");
+                UNAVAILABLE
+            })
+    };
+    let answer = wait(types, &AtomicBool::new(false), CALL_TIMEOUT).await.ok()?;
+    Some(answer.is_ok_and(|types| types & (MONITOR | WINDOW) != 0))
+}
+
+/// The desktop's own colour picker (`Screenshot.PickColor`, version 2 of that portal), as RGB.
+pub(super) async fn pick_colour() -> Result<[u8; 3], &'static str> {
+    const MISSING: &str = "This desktop has no color picker for other apps";
+    let stop = &AtomicBool::new(false);
+    let builder = zbus::connection::Builder::session()
+        .map_err(|_| MISSING)?
+        .method_timeout(PICKER_TIMEOUT);
+    let connection = wait(builder.build(), stop, CALL_TIMEOUT)
+        .await?
+        .map_err(|_| MISSING)?;
+    let initial = proxy(&connection, DESTINATION, DESKTOP, SCREENSHOT).await?;
+    let version: u32 = wait(initial.get_property("version"), stop, CALL_TIMEOUT)
+        .await?
+        .map_err(|_| MISSING)?;
+    if version < 2 {
+        return Err(MISSING);
+    }
+    // As in `start`: only answers of the portal's unique owner count.
+    let dbus = proxy(
+        &connection,
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+    )
+    .await?;
+    let owner: String = wait(
+        dbus.call("GetNameOwner", &(DESTINATION,)),
+        stop,
+        CALL_TIMEOUT,
+    )
+    .await?
+    .map_err(|_| MISSING)?;
+    let portal = proxy(&connection, &owner, DESKTOP, SCREENSHOT).await?;
+    let sender = connection.unique_name().ok_or(MISSING)?.as_str()[1..].replace('.', "_");
+    let token = "gravecord_colour";
+    let options = HashMap::from([("handle_token", Value::from(token))]);
+    let mut response = request(
+        &connection,
+        &owner,
+        &sender,
+        token,
+        stop,
+        PICKER_TIMEOUT,
+        portal.call_method("PickColor", &("", &options)),
+    )
+    .await?;
+    let colour = response
+        .remove("color")
+        .and_then(|value| zbus::zvariant::Structure::try_from(value).ok())
+        .ok_or(INVALID)?;
+    let parts: Vec<f64> = colour
+        .fields()
+        .iter()
+        .filter_map(|part| f64::try_from(part).ok())
+        .collect();
+    colour_from_portal(&parts).ok_or(INVALID)
+}
+
+/// Red, green and blue from 0 to 1.
+fn colour_from_portal(parts: &[f64]) -> Option<[u8; 3]> {
+    let [red, green, blue] = *parts else {
+        return None;
+    };
+    [red, green, blue]
+        .iter()
+        .all(|part| (0. ..=1.).contains(part))
+        .then(|| [red, green, blue].map(|part| (part * 255.).round() as u8))
 }
 
 async fn proxy<'a>(

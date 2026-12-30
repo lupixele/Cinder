@@ -15,6 +15,7 @@
 //! GAP: the server name's fallback picture from the public widget banner (`widget.png`): the name is shown without it.
 //! The profile card opens beside the name, where the original's popout opens above it.
 
+use dc_state::local_time::ToLocal as _;
 use super::super::Root;
 use dc_state::{Id, Message};
 use gpui::prelude::FluentBuilder as _;
@@ -741,7 +742,7 @@ impl Root {
                 .child(icon)
                 .child(text(name, unknown))
                 .child(arrow())
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(self.on_row(cx, move |this, _, _, cx| {
                     // `transitionTo(/channels/{guild ?? @me}/{channel}/{message})`.
                     match original {
                         Some(original) => this.jump_to_message_id(channel, original, true, None),
@@ -761,13 +762,13 @@ impl Root {
                 let millis = dc_state::message_window::extract_timestamp(id) as i64;
                 chrono::DateTime::from_timestamp_millis(millis)
                     .unwrap_or_default()
-                    .with_timezone(&chrono::Local)
+                    .to_local()
             })
             .unwrap_or_else(|| forwarded.local_time());
         parts.push(
             element(format!("bf-time-{}", message.id))
                 .child(text(
-                    super::super::timestamps::calendar_time(time, chrono::Local::now(), false),
+                    super::super::timestamps::calendar_time(time, dc_state::local_time::local_now(), false),
                     false,
                 ))
                 .into_any_element(),

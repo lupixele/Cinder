@@ -1,6 +1,7 @@
 //! BetterMutualServers (`src/equicordplugins/betterMutualServers/index.tsx`): renders join dates
 //! and up to two role chips (with a `+N` hidden roles tooltip) inside mutual server rows.
 
+use dc_state::local_time::ToLocal as _;
 use super::super::Root;
 use super::super::tooltip::{Side, Tip};
 use crate::net::Request;
@@ -32,7 +33,7 @@ pub(in crate::ui) fn active() -> bool {
 pub(in crate::ui) fn format_joined_date(raw: &str) -> Option<String> {
     let dt = chrono::DateTime::parse_from_rfc3339(raw)
         .ok()
-        .map(|parsed| parsed.with_timezone(&chrono::Local))?;
+        .map(|parsed| parsed.to_local())?;
     Some(format!("Joined {}", dt.format("%b %-d, %Y")))
 }
 

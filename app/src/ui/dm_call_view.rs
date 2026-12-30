@@ -264,6 +264,17 @@ impl Root {
         })
     }
 
+    /// The mode of a private call is `VIDEO` (module 628983): a camera or a stream is on, or an activity runs in the
+    /// channel, whether this session has it open or not.
+    pub(super) fn dm_call_video(&self, channel: Id, people: &[Person]) -> bool {
+        people.iter().any(|person| person.video)
+            || self.activities.any_in(channel)
+            || self
+                .call
+                .as_ref()
+                .is_some_and(|call| call.guild == 0 && call.channel == channel && call.camera)
+    }
+
     /// The call area of a DM, with the header inside it, or `None` when the call is not shown.
     /// Golden `design/dom/dm-call/in-call-alone`: `wrapper_hbKzX7 minimum_hbKzX7` at (375, 33) 905 x 240, its
     /// `root_rTsZa_` black, the header (`topControls_rTsZa_`) in the top 49px, one 80px avatar centred in the 240px
@@ -288,8 +299,7 @@ impl Root {
             .call
             .as_ref()
             .is_some_and(|call| call.guild == 0 && call.channel == channel);
-        let video = people.iter().any(|person| person.video)
-            || (in_call && self.call.as_ref().is_some_and(|call| call.camera));
+        let video = self.dm_call_video(channel, &people);
         let width = self.call_column_width(0.);
         // The minimum layout keeps its controls (golden `in-call-alone` without hover shows them); the video
         // layouts hide them after the idle time.
@@ -358,7 +368,7 @@ impl Root {
                 // Module 540462: voice-only DM mode has no focused video/stream tile (`mode === VOICE`).
                 // Clear any stale focus left behind when a stream ended so neither the bottom-right volume
                 // control nor the header LIVE badge leaks into voice-only mode.
-                self.vv.focus.grid();
+                self.vv.focus.tile = None;
                 self.video.ended_focus = None;
             }
             self.dm_call_avatars(channel, &people, width, cx)
@@ -1058,6 +1068,50 @@ mod tests {
             pulse(RingKind::Outgoing, 100. + OUTGOING_MS)
         );
     }
+    /// An icon name without a picture draws nothing: the button is there and looks empty.
+    #[test]
+    fn every_icon_the_app_names_has_a_picture() {
+        fn sources(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    sources(&path, files);
+                } else if path.extension().is_some_and(|kind| kind == "rs") {
+                    files.push(path);
+                }
+            }
+        }
+        let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        sources(&app.join("src"), &mut files);
+        let mut missing = Vec::new();
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            let named = text
+                .match_indices("icon(")
+                .filter(|(at, _)| {
+                    !text[..*at].ends_with(|before: char| before.is_alphanumeric() || "_.".contains(before))
+                })
+                .filter_map(|(at, call)| text[at + call.len()..].trim_start().strip_prefix('"'))
+                .filter_map(|rest| rest.split_once('"').map(|(name, _)| name));
+            let paths = text
+                .split("\"icons/")
+                .skip(1)
+                .filter_map(|rest| rest.split_once('"'))
+                .filter_map(|(path, _)| path.strip_suffix(".svg"));
+            for name in named.chain(paths) {
+                // Numbers and names with dashes are ids that other `icon` helpers take.
+                if name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    && name.contains(|c: char| c.is_ascii_alphabetic())
+                    && !app.join(format!("assets/icons/{name}.svg")).exists()
+                {
+                    missing.push(format!("{name} in {}", file.display()));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "{missing:#?}");
+    }
+
     /// Every icon name used by the call views, the incoming card and the DM header buttons exists as an asset, and is
     /// a plain mask: a full-size `<rect>` in the svg (the Lottie exports) draws as a white square when tinted.
     #[test]

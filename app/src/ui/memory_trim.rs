@@ -1,9 +1,46 @@
 //! Lets go of memory nothing needs, on a timer, so a view that was closed or a burst of work gives its memory back to
 //! the system instead of keeping it until the next time something draws.
 
+#[cfg(feature = "capture")]
+pub(crate) mod cost;
+
 use super::Root;
 use gpui::{App, Entity};
 use std::time::{Duration, Instant};
+
+/// A part of the pass is done: its share of the pass's cost goes under `name` ([`cost`]).
+#[cfg(feature = "capture")]
+use cost::done;
+#[cfg(not(feature = "capture"))]
+fn done(_name: &'static str) {}
+
+/// The part of a pass that runs now, as a step of the turn: the log names the part when a pass holds the window up.
+struct Part(Option<(&'static str, gpui::turns::StepGuard)>);
+
+impl Part {
+    fn begin(name: &'static str) -> Self {
+        Self(Some((name, gpui::turns::step(name, gpui::turns::Detail::None))))
+    }
+
+    /// The part that ran is over and the one called `name` begins.
+    fn next(&mut self, name: &'static str) {
+        self.end();
+        *self = Self::begin(name);
+    }
+
+    fn end(&mut self) {
+        if let Some((name, step)) = self.0.take() {
+            drop(step);
+            done(name);
+        }
+    }
+}
+
+impl Drop for Part {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
 
 /// How often the timer looks.
 const PERIOD: Duration = Duration::from_secs(10);
@@ -509,8 +546,19 @@ impl Root {
 
     /// Releases what the surfaces hold that no view is using.
     fn trim_memory(&mut self, cx: &mut gpui::App) {
+        let _step = gpui::turns::step("memory trim", gpui::turns::Detail::None);
         let empty = std::collections::HashSet::new();
         self.trim_memory_with(false, &empty, cx);
+        let mut part = Part::begin("counts of what is held");
+        #[cfg(windows)]
+        super::render_health::note_held(super::render_health::Held {
+            media_bytes: self.combined_media_bytes(),
+            messages: self.stores.messages.values().map(Vec::len).sum(),
+            members: self.stores.members.total_len(),
+            presences: self.stores.presences.len(),
+            users: self.stores.users.len(),
+        });
+        part.next("videos and frame buffers");
         self.release_idle_paused_videos(false, cx);
         let now = Instant::now();
         if !super::memory_release::effective_shown() {
@@ -522,6 +570,10 @@ impl Root {
         if !self.video_showing(now) {
             trim_gpui_buffers_if_idle(now, self.idle_route(), cx);
         }
+        // What the graphics driver could give back waited while a window was in use.
+        cx.defer(|cx| {
+            cx.trim_waiting_gpu_memory();
+        });
         self.update_power_mode(cx);
     }
 
@@ -590,6 +642,8 @@ impl Root {
         extra_protected: &std::collections::HashSet<u64>,
         cx: &mut gpui::App,
     ) {
+        let _step = gpui::turns::step("trim pictures and stores", gpui::turns::Detail::None);
+        let mut part = Part::begin("pictures in use");
         let now = Instant::now();
         super::image_cache::sync_painted();
         self.sticker_ui.player.borrow_mut().trim_idle(now);
@@ -598,6 +652,7 @@ impl Root {
         let mut protected = self.protected_image_ids();
         protected.extend(extra_protected.iter().copied());
         let shop_idle = (!self.shop_active()).then_some(SHOP_CLOSED_IDLE_MS);
+        part.next("encoded pictures over their budget");
         // The Shop pictures' ids, to drop their decoded copies too once they leave memory.
         let shop_ids: std::collections::HashMap<String, u64> = if shop_idle.is_some() {
             self.images
@@ -645,6 +700,7 @@ impl Root {
             }
             self.requested.remove(&key);
         }
+        part.next("encoded copies of drawn pictures");
         if thins_drawn() {
             let hollow = super::image_cache::hollow_ids();
             if !hollow.is_empty() {
@@ -677,6 +733,7 @@ impl Root {
                 }
             }
         }
+        part.next("pictures of closed surfaces");
         let mut tracked = super::image_cache::tracked_ids();
         let cells_shown = self.picker.is_some()
             || self.autocomplete.open.is_some()
@@ -768,6 +825,7 @@ impl Root {
         if !gone.is_empty() {
             super::image_cache::forget_unpainted(&gone, cx);
         }
+        part.next("answers of closed surfaces");
         let sticker_picker_open = self
             .picker
             .as_ref()
@@ -856,6 +914,7 @@ impl Root {
                 drop_discover_json,
             );
         }
+        part.next("what the stores must keep");
         self.prune_inactive_member_lists();
         let budget = if pressure {
             dc_state::StoreBudget::CRITICAL
@@ -863,7 +922,9 @@ impl Root {
             dc_state::StoreBudget::NORMAL
         };
         let pins = self.build_store_pins();
+        part.next("stores");
         self.stores.enforce_budget(&budget, &pins);
+        part.next("profiles and tables");
         PROFILE_LRU.with(|lru| {
             prune_profiles_lru(
                 &mut self.fetched,
@@ -1086,7 +1147,6 @@ impl Root {
         let mut shown = std::collections::HashSet::new();
         shown.extend(self.channel);
         shown.extend(self.side_views().map(|side| side.channel));
-        shown.extend(super::plugin_hooks::sidebar_chat::shown_channels());
         shown
     }
 
@@ -1239,9 +1299,10 @@ struct IdleTrimState {
     pending_since: Option<Instant>,
 }
 
-/// Releases high-water GPUI arenas, spare and oversized rendered frame/layout buffers, glyph raster bounds,
-/// and idle platform GPU driver staging memory.
+/// Releases high-water GPUI arenas, spare and oversized rendered frame/layout buffers and glyph raster bounds, and
+/// the graphics driver's idle memory once no window is in use.
 pub(super) fn trim_gpui_buffers(cx: &mut gpui::App) {
+    let _step = gpui::turns::step("trim frame buffers", gpui::turns::Detail::None);
     cx.trim_frame_buffers();
 }
 
@@ -1960,10 +2021,20 @@ mod tests {
             ..Default::default()
         });
         state.owned_skus.insert("owned".to_owned());
+        state.collections = std::rc::Rc::new(vec![super::super::shop::data::Category::default()]);
+        state.catalog_page = 3;
+        state.catalog_shown = Some(3);
+        state.results = Some(vec!["drop".to_owned()]);
+        state.results_total = 40;
+        state.results_offset = 20;
 
         let keep = std::collections::HashSet::from(["keep".to_owned()]);
         state.release_idle_catalog(&keep);
         assert!(state.home.categories.is_empty());
+        assert!(state.collections.is_empty() && state.results.is_none());
+        // The catalog and the search start again at their first page.
+        assert_eq!((state.catalog_page, state.catalog_shown), (0, None));
+        assert_eq!((state.results_total, state.results_offset), (0, 0));
         assert!(state.products.contains_key("keep"));
         assert!(!state.products.contains_key("drop"));
         assert!(state.sku_batches.is_empty());

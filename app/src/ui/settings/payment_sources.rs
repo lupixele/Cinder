@@ -11,6 +11,7 @@
 //! The Billing page lists them as module 158935 `o9` does: a divider over each row but the first, the row
 //! (`paymentSourceRow_d3LvfJ`: centred, the ends apart, 16px above and below) with the source and an Edit button.
 
+use dc_state::local_time::ToLocal as _;
 use super::client_theme::solid;
 use crate::ui::{Root, color};
 use gpui::{AnyElement, FontWeight, IntoElement, div, img, prelude::*, px};
@@ -246,7 +247,7 @@ impl PaymentSource {
                 let millis = (self.id.parse::<u64>().unwrap_or(0) >> 22) as i64 + 1_420_070_400_000;
                 let date = chrono::DateTime::from_timestamp_millis(millis)
                     .map(|time| {
-                        time.with_timezone(&chrono::Local)
+                        time.to_local()
                             .format("%-m/%-d/%Y")
                             .to_string()
                     })
@@ -382,7 +383,7 @@ fn indicator(text: &str, background: &'static str) -> AnyElement {
         .text_size(px(12.))
         .line_height(px(14.))
         .font_weight(FontWeight(600.))
-        .child(text.to_uppercase())
+        .child(div().min_w_0().truncate().child(text.to_uppercase()))
         .into_any_element()
 }
 
@@ -416,6 +417,7 @@ impl Root {
             .child(div().flex_none().w(px(32.)).h(px(22.)).children(picture))
             .child(
                 div()
+                    .min_w_0()
                     .ml(px(14.))
                     .flex()
                     .flex_col()
@@ -521,6 +523,7 @@ impl Root {
                     .justify_between()
                     .child(
                         div()
+                            .min_w_0()
                             .text_size(px(18.))
                             .line_height(px(24.))
                             .font_weight(FontWeight(600.))
@@ -529,6 +532,7 @@ impl Root {
                     )
                     .child(
                         div()
+                            .flex_none()
                             .id("payment-picker-close")
                             .size(px(32.))
                             .rounded(px(crate::ui::theme_radius(8.)))
@@ -652,6 +656,8 @@ impl Root {
                                         .justify_between()
                                         .child(
                                             div()
+                                                .min_w_0()
+                                                .truncate()
                                                 .text_size(px(14.))
                                                 .font_weight(FontWeight(500.))
                                                 .text_color(color("--text-strong"))
@@ -746,7 +752,7 @@ impl Root {
                                                         .justify_between()
                                                         .text_size(px(14.))
                                                         .text_color(color("--text-strong"))
-                                                        .child(label)
+                                                        .child(div().min_w_0().truncate().child(label))
                                                         .when(is_sel, |d| {
                                                             d.child(crate::ui::icon(
                                                     "select_check",
@@ -1181,6 +1187,7 @@ impl crate::ui::Root {
 
         let actions = if step == PaymentAuthStep::Required {
             div()
+                .flex_wrap()
                 .flex()
                 .items_center()
                 .justify_end()
@@ -1297,6 +1304,7 @@ impl crate::ui::Root {
                     .justify_between()
                     .child(
                         div()
+                            .min_w_0()
                             .text_size(px(18.))
                             .font_weight(FontWeight(700.))
                             .text_color(color("--text-strong"))
@@ -1304,6 +1312,7 @@ impl crate::ui::Root {
                     )
                     .child(
                         div()
+                            .flex_none()
                             .id("payment-auth-x")
                             .size(px(28.))
                             .rounded(px(crate::ui::theme_radius(6.)))
@@ -1476,7 +1485,7 @@ impl crate::ui::Root {
                             .text_size(px(14.))
                             .font_weight(FontWeight(if active { 600. } else { 500. }))
                             .text_color(color("--text-strong"))
-                            .child(kind.label())
+                            .child(div().min_w_0().truncate().child(kind.label()))
                             .when(active, |d| {
                                 d.child(icon("circle_check", 16., "--brand-400"))
                             })
@@ -1556,6 +1565,7 @@ impl crate::ui::Root {
                         .gap(px(10.))
                         .child(
                             div()
+                                .min_w_0()
                                 .flex_1()
                                 .flex()
                                 .flex_col()
@@ -1592,6 +1602,7 @@ impl crate::ui::Root {
                         )
                         .child(
                             div()
+                                .min_w_0()
                                 .flex_1()
                                 .flex()
                                 .flex_col()
@@ -1738,6 +1749,7 @@ impl crate::ui::Root {
                     .justify_between()
                     .child(
                         div()
+                            .min_w_0()
                             .text_size(px(18.))
                             .font_weight(FontWeight(700.))
                             .text_color(color("--text-strong"))
@@ -1745,6 +1757,7 @@ impl crate::ui::Root {
                     )
                     .child(
                         div()
+                            .flex_none()
                             .id("add-pm-close")
                             .size(px(28.))
                             .rounded(px(crate::ui::theme_radius(6.)))

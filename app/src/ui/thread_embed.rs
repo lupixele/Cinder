@@ -90,9 +90,10 @@ pub(super) fn bottom(archived: bool, count: u64, latest: bool) -> Bottom {
 
 impl Root {
     /// The thread a message started: the store's, else the copy the message carries (an archived one is not in the
-    /// store).
+    /// store). `None` in that thread: its first message has `hasThread: !1` and `renderThreadAccessory: !1` (`nq` of
+    /// module 891522).
     pub(super) fn started_thread(&self, message: &Message) -> Option<Thread> {
-        let id = started_thread_id(message)?;
+        let id = started_thread_id(message).filter(|id| self.channel != Some(*id))?;
         self.current_guild()
             .and_then(|guild| guild.threads.iter().find(|thread| thread.id == id))
             .cloned()
@@ -337,7 +338,7 @@ impl Root {
                     .font_weight(FontWeight(500.))
                     .text_color(self.guild_author_color(latest.author.id, "--text-strong"))
                     .child(
-                        self.author_name(format!("thread-latest-{}", latest.id), &latest.author),
+                        self.author_name(format!("thread-latest-{}", latest.id), &latest.author, false),
                     ),
             )
             .child(

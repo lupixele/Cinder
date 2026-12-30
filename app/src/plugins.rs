@@ -35,6 +35,7 @@ pub(crate) mod last_activity;
 pub(crate) mod limitless_screenshare;
 pub(crate) mod message_logger_enhanced;
 pub(crate) mod more_user_tags;
+pub(crate) mod native;
 pub(crate) mod orbolay_bridge;
 pub(crate) mod outgoing_text;
 pub(crate) mod questify;
@@ -178,8 +179,10 @@ pub(crate) use registry::{
 pub(crate) use state::State;
 pub(crate) use tags::{PluginTag, tags_for};
 
+use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 use std::sync::{Arc, OnceLock, RwLock};
 
 /// The `storage.json` key that holds [`State`].
@@ -245,7 +248,30 @@ thread_local! {
     static LOCAL_CACHE: RefCell<Option<Arc<CachedPlugins>>> = const { RefCell::new(None) };
 }
 
+#[cfg(all(test, feature = "capture"))]
+thread_local! {
+    /// A window test's own state, for a plugin that would change what the tests running beside it draw.
+    static OWN: RefCell<Option<Arc<CachedPlugins>>> = const { RefCell::new(None) };
+}
+
+/// [`update`] for the calling test's thread alone, from the defaults. Every later `update` on the thread stays there.
+#[cfg(all(test, feature = "capture"))]
+pub(crate) fn update_on_this_thread(change: impl FnOnce(&mut State)) {
+    let mut state = OWN.with(|own| {
+        own.borrow()
+            .as_ref()
+            .map_or_else(State::default, |cached| (*cached.state).clone())
+    });
+    change(&mut state);
+    let next = CachedPlugins::from_state(revision(), state);
+    OWN.with(|own| *own.borrow_mut() = Some(next));
+}
+
 fn current_cached() -> Arc<CachedPlugins> {
+    #[cfg(all(test, feature = "capture"))]
+    if let Some(own) = OWN.with(|own| own.borrow().clone()) {
+        return own;
+    }
     let rev = REVISION.load(std::sync::atomic::Ordering::Acquire);
     if let Some(cached) = LOCAL_CACHE.with(|cache| {
         cache
@@ -306,6 +332,11 @@ pub(crate) fn acted() -> u64 {
 pub(crate) fn note(what: &str) {
     ACTED.set(ACTED.get().wrapping_add(1));
     if cfg!(any(test, feature = "capture")) {
+        NOTED.with_borrow_mut(|noted| {
+            if let Some(noted) = noted {
+                noted.push(what.to_owned());
+            }
+        });
         EFFECTS.with(|effects| {
             let mut effects = effects.borrow_mut();
             match effects.get_mut(what) {
@@ -339,6 +370,63 @@ pub(crate) fn with<R>(read: impl FnOnce(&State) -> R) -> R {
     read(&current_cached().state)
 }
 
+/// What a hook made of the settings (see [`kept`]).
+struct Kept {
+    read: TypeId,
+    of: Arc<CachedPlugins>,
+    value: Rc<dyn Any>,
+    /// How many gates answered yes while it was read, and in builds that count effects which: the same count again
+    /// each time it is used.
+    acted: u64,
+    noted: Vec<String>,
+}
+
+thread_local! {
+    static KEPT: RefCell<Vec<Kept>> = const { RefCell::new(Vec::new()) };
+    /// The effects counted while [`kept`] reads.
+    static NOTED: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+}
+
+/// [`with`] for a hook that every row or button asks: what `read` makes of the settings is kept until they change.
+/// It is found again by the type of `read`, which is a function or a closure that holds nothing.
+pub(crate) fn kept<T: 'static, F: Fn(&State) -> T + 'static>(read: F) -> Rc<T> {
+    const { assert!(size_of::<F>() == 0, "the closure holds something") };
+    let cached = current_cached();
+    let key = TypeId::of::<F>();
+    let found = KEPT.with_borrow(|all| {
+        let kept = all.iter().find(|kept| kept.read == key)?;
+        if !Arc::ptr_eq(&kept.of, &cached) {
+            return None;
+        }
+        let value = Rc::clone(&kept.value).downcast::<T>().ok()?;
+        if kept.noted.is_empty() {
+            ACTED.set(ACTED.get().wrapping_add(kept.acted));
+        } else {
+            kept.noted.iter().for_each(|what| note(what));
+        }
+        Some(value)
+    });
+    if let Some(found) = found {
+        return found;
+    }
+    let before = acted();
+    let outer = NOTED.replace(Some(Vec::new()));
+    let value = Rc::new(read(&cached.state));
+    let noted = NOTED.replace(outer).unwrap_or_default();
+    let kept = Kept {
+        read: key,
+        of: cached,
+        value: value.clone(),
+        acted: acted().wrapping_sub(before),
+        noted,
+    };
+    KEPT.with_borrow_mut(|all| {
+        all.retain(|kept| kept.read != key);
+        all.push(kept);
+    });
+    value
+}
+
 /// Bumped on every [`update`]: a hook that builds something from the settings each frame builds it again only when
 /// this moved.
 static REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -367,6 +455,11 @@ pub(crate) fn on(id: &str) -> bool {
 
 /// Changes the state and writes it through to `storage.json` (a harness run keeps it in memory, see `storage`).
 pub(crate) fn update(change: impl FnOnce(&mut State)) {
+    #[cfg(all(test, feature = "capture"))]
+    if OWN.with(|own| own.borrow().is_some()) {
+        update_on_this_thread(change);
+        return;
+    }
     let Ok(mut guard) = cell().write() else {
         return;
     };
@@ -448,6 +541,8 @@ pub(crate) fn outgoing(content: &str) -> String {
 /// (`onBeforeMessageSend` alone), in their order: TextReplace, SendTimestamps, WriteUpperCase, PolishWording, Signature.
 pub(crate) fn outgoing_send(content: &str, channel: Option<dc_state::Id>) -> String {
     let mut content = outgoing(content);
+    // EquiTweaks' `noBulletPoints`.
+    content = crate::ui::no_bullet_points_send(content);
     content = crate::ui::text_replace_send(&content, channel);
     if crate::ui::send_timestamps_on() {
         content = outgoing_text::send_timestamps(&content, chrono::Local::now());
@@ -480,6 +575,39 @@ pub(crate) use registry::Lit;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_hook_reads_its_settings_once_until_they_change() {
+        thread_local! {
+            static READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        }
+        fn read(state: &State) -> Option<bool> {
+            READ.set(READ.get() + 1);
+            let on = state.is_on("Declutter");
+            on.then(|| state.value("Declutter", "removeNameplate") == true)
+        }
+        let set = |nameplate: bool| {
+            update_on_this_thread(|state| {
+                state.master = true;
+                state.set_enabled("Declutter", true);
+                state.set_value("Declutter", "removeNameplate", &nameplate.into());
+            });
+        };
+        set(true);
+        reset_effects();
+        let before = acted();
+        for _ in 0..5 {
+            assert_eq!(*kept(read), Some(true));
+        }
+        assert_eq!(READ.get(), 1);
+        // Each use counts as an effect of the plugin, as a read of the settings does.
+        assert_eq!(acted() - before, 5);
+        assert_eq!(effects().get("Declutter"), Some(&5));
+        set(false);
+        assert_eq!(*kept(read), Some(false));
+        assert_eq!(READ.get(), 2);
+    }
 
     #[test]
     fn the_registry_check_finds_known_ids_only() {

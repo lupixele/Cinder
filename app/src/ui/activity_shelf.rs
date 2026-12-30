@@ -76,12 +76,30 @@ pub(crate) fn voice_banner_image_url(item_id: &str, hash: &str) -> String {
 
 const RECENTS_SHOWN: usize = 8;
 
+const CARD_WIDTH: f32 = 224.;
+const CARD_HEIGHT: f32 = 180.;
+const CARD_GAP: f32 = 12.;
+/// The cards beside each other in the modal's width.
+const CARDS_IN_ROW: usize = 2;
+
+/// The rows of the grid to build when `above` of the grid lies over the top of a view of `height`: those in view and
+/// one on either side.
+fn rows_near(cards: usize, above: f32, height: f32) -> std::ops::Range<usize> {
+    let step = CARD_HEIGHT + CARD_GAP;
+    let rows = cards.div_ceil(CARDS_IN_ROW);
+    let first = (above / step).floor().max(1.) as usize - 1;
+    let last = ((above + height) / step).ceil().max(0.) as usize + 1;
+    first.min(rows)..last.min(rows)
+}
+
 pub(crate) struct ActivityShelf {
     search: Entity<Editor>,
     _events: Subscription,
     query: String,
-    guild: Option<u64>,
+    pub(super) guild: Option<u64>,
     scroll: gpui::ScrollHandle,
+    /// The page of an activity over the cards (`tM` of module 621377).
+    pub(super) page: Option<super::launcher_home::LauncherPage>,
 }
 
 /// One shelf entry, with what the card shows.
@@ -168,7 +186,7 @@ pub(crate) fn activity_notification_label(label_type: u64, collapsed: bool) -> O
             .text_size(px(12.))
             .line_height(px(16.))
             .font_weight(FontWeight(600.))
-            .child(text)
+            .child(div().min_w_0().truncate().child(text))
             .into_any_element(),
     )
 }
@@ -190,7 +208,9 @@ fn label_active(web: &Value, now: chrono::DateTime<chrono::Utc>) -> bool {
 /// `nsfw_allowed` is unknown, which passes, as the bundle does); then each NEW or UPDATED item whose label is
 /// current moves forward to `shelf_rank - 1`. Promoted items get no special place.
 pub(crate) fn parse_shelf(body: &Value, now: chrono::DateTime<chrono::Utc>) -> Vec<ShelfCard> {
-    let applications = body["applications"].as_array().cloned().unwrap_or_default();
+    let applications = body["applications"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
     let assets = &body["assets"];
     let mut kept: Vec<(ShelfCard, Option<usize>)> = Vec::new();
     for config in body["activities"].as_array().into_iter().flatten() {
@@ -318,15 +338,26 @@ pub(crate) fn remember_activity(app_id: &str) {
 }
 
 impl Root {
+    /// The server whose shelf a call offers: its own, none for a direct or group call. Without a call, the open one.
+    fn call_shelf_guild(&self) -> Option<u64> {
+        match &self.call {
+            Some(call) => Some(call.guild).filter(|guild| *guild != 0),
+            None => self.guild,
+        }
+    }
+
+    /// A card of the call bar's own shelf: the activity goes to the call, whatever channel is open.
+    fn launch_activity_from_call(&mut self, app: &str, cx: &mut Context<Self>) {
+        match self.call.as_ref().map(|call| (call.guild, call.channel)) {
+            Some((guild, channel)) => self.launch_activity_at(guild, channel, app, cx),
+            None => self.launch_activity(app, cx),
+        }
+    }
+
     /// Opens the shelf for the call's guild (the Start An Activity button, the Apps tile, Choose Activity).
     pub(super) fn open_activity_shelf(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         tracing::info!("activity shelf opened");
-        let guild = self
-            .call
-            .as_ref()
-            .map(|call| call.guild)
-            .filter(|guild| *guild != 0)
-            .or(self.guild);
+        let guild = self.call_shelf_guild();
         let key = shelf_key(guild);
         // The launcher asks again on every open.
         self.fetched.remove(&key);
@@ -363,6 +394,7 @@ impl Root {
             query: String::new(),
             guild,
             scroll: gpui::ScrollHandle::new(),
+            page: None,
         });
         cx.notify();
     }
@@ -427,7 +459,7 @@ impl Root {
         true
     }
 
-    /// `opens_page`: the text launcher's card opens the app's page; the voice shelf's starts the activity.
+    /// `opens_page`: the card opens the activity's page (`n$`); else a click starts it (`isOneClickCTA` of `nz`).
     pub(super) fn shelf_card(
         &self,
         card: &ShelfCard,
@@ -446,10 +478,14 @@ impl Root {
         let app_id = card.app_id.clone();
         div()
             .id(id)
-            .w(px(224.))
-            .h(px(180.))
+            .w(px(CARD_WIDTH))
+            .h(px(CARD_HEIGHT))
             .rounded(px(crate::ui::theme_radius(12.)))
             .overflow_hidden()
+            .debug_selector({
+                let app_id = card.app_id.clone();
+                move || format!("activity-card-{app_id}")
+            })
             .bg(color("--background-surface-high"))
             .cursor_pointer()
             .hover(|style| style.bg(color("--interactive-background-hover")))
@@ -592,6 +628,9 @@ impl Root {
         let searching = !shelf.query.trim().is_empty();
         let height = f32::from(window.viewport_size().height).min(680.);
         let mut sections: Vec<AnyElement> = Vec::new();
+        // How far the top of the cards lies over the top of the view: a section is its 24px header, and Recents its
+        // 48px pictures with 8px over and 32px under them.
+        let scrolled = -f32::from(shelf.scroll.offset().y) - 24. - 8.;
         match &state {
             Shelf::Loading => {
                 // 4 placeholder cards per section.
@@ -624,7 +663,9 @@ impl Root {
                         )));
                     } else {
                         sections.push(Self::shelf_header(dc_intl::tr("Activities")));
-                        sections.push(self.shelf_grid(&found, "shelf-found", cx));
+                        // `lx`: a card of the search opens the activity's page.
+                        let near = rows_near(found.len(), scrolled, height);
+                        sections.push(self.shelf_grid(&found, near, "shelf-found", true, cx));
                     }
                 } else {
                     let recent: Vec<&ShelfCard> = recents
@@ -667,7 +708,15 @@ impl Root {
                         )));
                     } else {
                         sections.push(Self::shelf_header(dc_intl::tr("Activities")));
-                        sections.push(self.shelf_grid(cards, "shelf-card", cx));
+                        // `lT`: `isOneClickCTA: !developerMode`.
+                        let opens_page = self.developer_mode();
+                        let scrolled = if recent.is_empty() {
+                            scrolled
+                        } else {
+                            scrolled - (24. + 8. + 48. + 32.)
+                        };
+                        let near = rows_near(cards.len(), scrolled, height);
+                        sections.push(self.shelf_grid(cards, near, "shelf-card", opens_page, cx));
                     }
                 }
             }
@@ -706,21 +755,25 @@ impl Root {
             .overflow_hidden()
             .bg(crate::ui::settings::client_theme::solid("--background-base-lower"))
             .flex()
-            .flex_col()
-            .child(div().h(px(72.)).flex_none().p(px(16.)).child(field))
-            .child(
-                div()
-                    .id("shelf-scroll")
-                    .flex_1()
-                    .min_h(px(0.))
-                    .px(px(16.))
-                    .pb(px(16.))
-                    .overflow_y_scroll()
-                    .track_scroll(&shelf.scroll)
-                    .flex()
-                    .flex_col()
-                    .children(sections),
-            );
+            .flex_col();
+        let content = match &shelf.page {
+            Some(page) => content.child(self.launcher_page(page, cx)),
+            None => content
+                .child(div().h(px(72.)).flex_none().p(px(16.)).child(field))
+                .child(
+                    div()
+                        .id("shelf-scroll")
+                        .flex_1()
+                        .min_h(px(0.))
+                        .px(px(16.))
+                        .pb(px(16.))
+                        .overflow_y_scroll()
+                        .track_scroll(&shelf.scroll)
+                        .flex()
+                        .flex_col()
+                        .children(sections),
+                ),
+        };
         // The legacy modal root (`root__KoJTP` in the capture, `EO` in module 935462).
         let pose =
             crate::ui::motion::legacy_modal_pose("activity-shelf", "activity-shelf-layer", false);
@@ -777,26 +830,42 @@ impl Root {
             .into_any_element()
     }
 
+    /// The grid of all cards, with only the ones in the rows `near` built: a shelf holds dozens, and each frame of the
+    /// opening builds what is here again.
     fn shelf_grid(
         &self,
         cards: &[ShelfCard],
+        near: std::ops::Range<usize>,
         prefix: &'static str,
+        opens_page: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let rows = cards.len().div_ceil(CARDS_IN_ROW) as f32;
+        let from = near.start * CARDS_IN_ROW;
+        let count = near.len() * CARDS_IN_ROW;
         div()
             .mt(px(8.))
             .mb(px(32.))
-            .flex()
-            .flex_wrap()
-            .gap(px(12.))
-            .children(cards.iter().enumerate().map(|(index, card)| {
-                self.shelf_card(
-                    card,
-                    SharedString::from(format!("{prefix}-{index}")),
-                    false,
-                    cx,
-                )
-            }))
+            .flex_none()
+            .relative()
+            .w_full()
+            .h(px((rows * (CARD_HEIGHT + CARD_GAP) - CARD_GAP).max(0.)))
+            .children(
+                cards
+                    .iter()
+                    .enumerate()
+                    .skip(from)
+                    .take(count)
+                    .map(|(index, card)| {
+                        let (row, column) = (index / CARDS_IN_ROW, index % CARDS_IN_ROW);
+                        let id = SharedString::from(format!("{prefix}-{index}"));
+                        div()
+                            .absolute()
+                            .left(px(column as f32 * (CARD_WIDTH + CARD_GAP)))
+                            .top(px(row as f32 * (CARD_HEIGHT + CARD_GAP)))
+                            .child(self.shelf_card(card, id, opens_page, cx))
+                    }),
+            )
             .into_any_element()
     }
 
@@ -818,12 +887,7 @@ impl Root {
         })
         .detach();
         if inside && !self.vv.activity_mini {
-            let guild = self
-                .call
-                .as_ref()
-                .map(|call| call.guild)
-                .filter(|guild| *guild != 0)
-                .or(self.guild);
+            let guild = self.call_shelf_guild();
             let key = shelf_key(guild);
             if !self.fetched.contains_key(&key) && self.requested.insert(key.clone()) {
                 let route = match guild {
@@ -864,12 +928,7 @@ impl Root {
         if !self.vv.activity_mini || self.activity_shelf.is_some() {
             return None;
         }
-        let guild = self
-            .call
-            .as_ref()
-            .map(|call| call.guild)
-            .filter(|guild| *guild != 0)
-            .or(self.guild);
+        let guild = self.call_shelf_guild();
         let key = shelf_key(guild);
         let cards: Vec<ShelfCard> = match self.fetched.get(&key).map(Shelf::from_body) {
             Some(Shelf::Cards(list)) => list.iter().take(MINI_SHELF_MAX_CARDS).cloned().collect(),
@@ -959,6 +1018,7 @@ impl Root {
                                 .group_hover(group, |ov| ov.visible())
                                 .child(
                                     div()
+                                        .max_w_full()
                                         .h(px(28.))
                                         .px(px(12.))
                                         .rounded(px(crate::ui::theme_radius(6.)))
@@ -973,11 +1033,11 @@ impl Root {
                                         .text_size(px(12.))
                                         .font_weight(FontWeight(600.))
                                         .text_color(rgba(0xffffffff))
-                                        .child(if is_running {
+                                        .child(div().min_w_0().truncate().child(if is_running {
                                             dc_intl::tr("Leave")
                                         } else {
                                             dc_intl::tr("Join")
-                                        }),
+                                        })),
                                 ),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -986,7 +1046,7 @@ impl Root {
                             if is_running {
                                 this.leave_activity_by_hand(cx);
                             } else {
-                                this.launch_activity(&app_id, cx);
+                                this.launch_activity_from_call(&app_id, cx);
                             }
                         }))
                 }))
@@ -1033,7 +1093,7 @@ impl Root {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.vv.activity_mini = false;
-                        this.launch_activity(&app_id, cx);
+                        this.launch_activity_from_call(&app_id, cx);
                     }))
                     .into_any_element()
             });
@@ -1071,6 +1131,7 @@ impl Root {
                                     .justify_between()
                                     .child(
                                         div()
+                                            .min_w_0()
                                             .text_size(px(14.))
                                             .line_height(px(18.))
                                             .font_weight(FontWeight(700.))
@@ -1089,7 +1150,7 @@ impl Root {
                                             .text_color(color("--text-link"))
                                             .hover(|s| s.underline())
                                             .child(dc_intl::t("K8+z4S"))
-                                            .child(icon("chevron_right", 14., "--text-link"))
+                                            .child(icon("overlay_chevron_small_right", 14., "--text-link"))
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.vv.activity_mini = false;
                                                 this.open_activity_shelf(window, cx);
@@ -1155,6 +1216,17 @@ mod tests {
         assert!(cards[0].promoted);
         assert_eq!(cards[0].banner.as_deref(), Some("a1"));
         assert!(!cards[1].promoted && cards[1].banner.is_none());
+    }
+
+    #[test]
+    fn the_rows_near_the_view_are_the_ones_in_it_and_one_more_on_either_side() {
+        assert_eq!(rows_near(60, -32., 680.), 0..5);
+        assert_eq!(rows_near(60, 192. * 10., 680.), 9..15);
+        assert_eq!(rows_near(60, 192. * 29., 680.), 28..30);
+        assert_eq!(rows_near(3, -32., 680.), 0..2);
+        assert_eq!(rows_near(0, -32., 680.), 0..0);
+        // A list that got shorter while it was scrolled down.
+        assert_eq!(rows_near(4, 192. * 29., 680.), 2..2);
     }
 
     #[test]
@@ -1309,5 +1381,158 @@ mod tests {
 
         let failure = json!({"ok": false, "fetch_failed": true, "status": 500, "body": null});
         assert_eq!(parse_voice_banner(&failure), None);
+    }
+}
+
+/// Which clicks on an activity open its page first (module 621377).
+#[cfg(all(test, feature = "capture"))]
+mod page_tests {
+    use super::super::Root;
+    use super::super::activity_host::call_tests::{VOICE, enter, root, with_stack};
+    use super::super::launcher_home::LauncherPage;
+    use super::*;
+    use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+
+    fn shelf() -> Value {
+        json!({
+            "activities": [{
+                "application_id": "71",
+                "supported_platforms": ["web"],
+                "shelf_rank": 1,
+                "client_platform_config": {"web": {"label_type": 0}},
+            }],
+            "applications": [{
+                "id": "71", "name": "Chess", "description": "Two players", "flags": 0,
+                "max_participants": 2, "bot": {"id": "72"},
+            }],
+            "assets": {},
+        })
+    }
+
+    fn open(app: &mut TestAppContext) -> (Entity<Root>, &mut VisualTestContext) {
+        let (root, cx) = root(app);
+        root.update_in(cx, |root, window, cx| {
+            enter(root, 500, VOICE, cx);
+            root.open_activity_shelf(window, cx);
+            root.fetched.insert(shelf_key(Some(500)), shelf());
+        });
+        settle(cx, &root);
+        (root, cx)
+    }
+
+    fn settle(cx: &mut VisualTestContext, root: &Entity<Root>) {
+        use super::super::motion;
+        for _ in 0..3 {
+            motion::freeze(Some(motion::now() + 1000.));
+            root.update(cx, |_, cx| cx.notify());
+            cx.run_until_parked();
+        }
+    }
+
+    fn click(cx: &mut VisualTestContext, root: &Entity<Root>, id: &'static str) {
+        let at = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("no {id}"))
+            .center();
+        cx.simulate_click(at, Modifiers::none());
+        settle(cx, root);
+    }
+
+    fn page(root: &Entity<Root>, cx: &VisualTestContext) -> Option<String> {
+        root.read_with(cx, |root, _| match root.activity_shelf.as_ref()?.page.as_ref()? {
+            LauncherPage::App { id, .. } => Some(id.clone()),
+            LauncherPage::Collection(_) => None,
+        })
+    }
+
+    #[test]
+    fn a_found_activity_opens_its_page_and_play_starts_it() {
+        with_stack(|| {
+            let mut app = TestAppContext::single();
+            let (root, cx) = open(&mut app);
+            let search = root.read_with(cx, |root, _| {
+                root.activity_shelf.as_ref().unwrap().search.clone()
+            });
+            search.update(cx, |editor, cx| editor.insert("che", cx));
+            settle(cx, &root);
+            click(cx, &root, "activity-card-71");
+            assert_eq!(page(&root, cx).as_deref(), Some("71"));
+            assert!(cx.debug_bounds("launcher-app-dm").is_some());
+            root.read_with(cx, |root, _| {
+                assert!(!root.activities.is_launching() && !root.activities.dialog_open());
+            });
+
+            click(cx, &root, "launcher-app-back");
+            assert_eq!(page(&root, cx), None);
+            click(cx, &root, "activity-card-71");
+            click(cx, &root, "launcher-app-play");
+            root.read_with(cx, |root, _| {
+                assert!(root.activities.is_launching() || root.activities.dialog_open());
+            });
+        });
+    }
+
+    /// Every frame of the opening builds the cards again, so the ones far from view are left out; the list is as long
+    /// as with them, and they are there once scrolled to.
+    #[test]
+    fn only_the_cards_near_the_view_are_built() {
+        with_stack(|| {
+            let mut app = TestAppContext::single();
+            let (root, cx) = open(&mut app);
+            root.update(cx, |root, _| {
+                let ids = 100..160;
+                let activities: Vec<Value> = ids
+                    .clone()
+                    .map(|id| {
+                        json!({"application_id": id.to_string(), "supported_platforms": ["web"],
+                            "client_platform_config": {"web": {"label_type": 0}}})
+                    })
+                    .collect();
+                let applications: Vec<Value> = ids
+                    .map(|id| json!({"id": id.to_string(), "name": "A", "description": "B", "flags": 0}))
+                    .collect();
+                let body = json!({"activities": activities, "applications": applications, "assets": {}});
+                root.fetched.insert(shelf_key(Some(500)), body);
+            });
+            settle(cx, &root);
+            assert!(cx.debug_bounds("activity-card-100").is_some());
+            assert!(cx.debug_bounds("activity-card-101").is_some());
+            assert!(cx.debug_bounds("activity-card-130").is_none());
+            assert!(cx.debug_bounds("activity-card-159").is_none());
+            let scroll = root.read_with(cx, |root, _| {
+                root.activity_shelf.as_ref().unwrap().scroll.clone()
+            });
+            // 30 rows and the header over them, with some room under them.
+            let content = f32::from(scroll.max_offset().y + scroll.bounds().size.height);
+            let cards = 24. + 8. + 30. * 192. - 12.;
+            assert!((cards..=cards + 48.).contains(&content), "{content}");
+            scroll.set_offset(gpui::point(px(0.), -scroll.max_offset().y));
+            settle(cx, &root);
+            assert!(cx.debug_bounds("activity-card-159").is_some());
+            assert!(cx.debug_bounds("activity-card-100").is_none());
+        });
+    }
+
+    #[test]
+    fn a_card_of_the_shelf_starts_at_once_and_opens_its_page_in_developer_mode() {
+        with_stack(|| {
+            let mut app = TestAppContext::single();
+            let (root, cx) = open(&mut app);
+            click(cx, &root, "activity-card-71");
+            assert_eq!(page(&root, cx), None);
+            root.read_with(cx, |root, _| {
+                assert!(root.activities.is_launching() || root.activities.dialog_open());
+            });
+        });
+        with_stack(|| {
+            let mut app = TestAppContext::single();
+            let (root, cx) = open(&mut app);
+            root.update(cx, |root, _| {
+                root.stores.prefs.insert("developer_mode", 1);
+            });
+            settle(cx, &root);
+            click(cx, &root, "activity-card-71");
+            assert_eq!(page(&root, cx).as_deref(), Some("71"));
+        });
     }
 }

@@ -17,6 +17,9 @@ impl Root {
         activity_tab: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if !self.shows_presence(user) {
+            return None;
+        }
         let (guild_id, channel, streaming) = self
             .guild
             .into_iter()
@@ -289,7 +292,7 @@ impl Root {
                             .line_height(px(16.))
                             .text_size(px(12.))
                             .text_color(subtle)
-                            .child(dc_intl::t("Mgpxiw"))
+                            .child(div().min_w_0().truncate().child(dc_intl::t("Mgpxiw")))
                             .child(
                                 icon("channel_status_pencil", 12., "--text-subtle")
                                     .text_color(subtle),
@@ -419,6 +422,7 @@ impl Root {
                         .justify_between()
                         .child(
                             div()
+                                .min_w_0()
                                 .flex()
                                 .items_center()
                                 .gap(px(4.))
@@ -426,11 +430,11 @@ impl Root {
                                 .line_height(px(16.))
                                 .font_weight(FontWeight(500.))
                                 .text_color(strong)
-                                .child(if streaming {
+                                .child(div().min_w_0().truncate().child(if streaming {
                                     dc_intl::t("HV97U/")
                                 } else {
                                     dc_intl::t("msxteM")
-                                })
+                                }))
                                 .when(streaming, |row| row.child(super::voice_invite::live_pill()))
                                 .when(!streaming, |row| {
                                     row.child(

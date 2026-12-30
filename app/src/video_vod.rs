@@ -47,6 +47,9 @@ const INDEX_REBUILD: Duration = Duration::from_millis(250);
 /// The longest sound of a video that is decoded whole (17 MB); a longer one, and one whose length is not known, is
 /// decoded while it plays.
 const WHOLE_SOUND_SECS: f64 = 60.0;
+/// The sound of a shorter video in a file larger than this is decoded while it plays too as long as the file arrives:
+/// decoded whole, it would come in only from the start on, long after a seek.
+const WHOLE_SOUND_FILE: usize = 8 * 1024 * 1024;
 
 /// Whether `clip` can start playing right now at `position` without wrapping to 0 or stalling on missing samples.
 fn audio_ready_at(clip: &Clip, position: f64) -> bool {
@@ -80,8 +83,11 @@ const MAX_SKIPPED_IN_A_ROW: u32 = 4;
 /// on). It starts again from the last keyframe before the playhead and hands over nothing on the way: every fifth
 /// frame of the way would play the missed part in fast motion.
 const CATCH_UP_SECS: f64 = 0.5;
-/// How long the last picture stays up for that. A machine too slow to get there sees the way after all.
+/// How long the last picture stays up for that whatever the decoder's speed ([`closes_in`]).
 const CATCH_UP_GIVE_UP: Duration = Duration::from_secs(2);
+/// A decoder on its way that gets on at least this many times as fast as the video plays is let finish: shown, that
+/// way would be fast motion. A slower one hardly gains on the playhead, and its pictures look like the video.
+const CATCH_UP_SPEED: f64 = 2.0;
 /// How often a decoder on its way to the playhead looks for a newer keyframe to go on from.
 const CATCH_UP_JUMP_EVERY: Duration = Duration::from_millis(250);
 
@@ -98,6 +104,21 @@ impl Playhead {
     fn now(&self) -> f64 {
         self.secs + self.at.elapsed().as_secs_f64().min(CATCH_UP_SECS) * self.rate
     }
+}
+
+/// A decoder on its way to the playhead.
+struct CatchUp {
+    since: Instant,
+    /// The time in the video it started from: the last picture before it fell behind, or the keyframe it jumped to.
+    from: f64,
+    /// When it last looked for a keyframe to jump to.
+    checked: Option<Instant>,
+}
+
+/// Whether the last picture stays up while the decoder catches up: it has been at it for `elapsed` and got `gained`
+/// seconds of the video further, which plays at `rate`.
+fn closes_in(elapsed: Duration, gained: f64, rate: f64) -> bool {
+    elapsed < CATCH_UP_GIVE_UP || gained >= elapsed.as_secs_f64() * rate * CATCH_UP_SPEED
 }
 
 /// The clock the picture follows while the sound plays, as a browser's media element follows its audio output: the
@@ -1314,14 +1335,14 @@ impl VodPlayer {
         }
         // The picture from before the seek stays until the first one after it is decoded.
         self.frame_stale = self.current_frame.is_some();
+        if audio.as_ref().is_none_or(|clip| clip.is_streamed()) {
+            // Its sound from there is decoded in a moment; the picture waits for it as at the start.
+            self.sound_hold_since = None;
+        }
         if self.audio_started
             && let Some(clip) = audio
         {
             let status = self.audio_engine().status();
-            if clip.is_streamed() {
-                // Its sound from there is decoded in a moment; the picture waits for it as at the start.
-                self.sound_hold_since = None;
-            }
             if !audio_ready_at(&clip, clamped) {
                 if self.engine_asked.take().is_some()
                     || status.key.as_deref() == Some(&self.key)
@@ -2103,7 +2124,8 @@ fn publish_sound(sync: &SyncState, clip: &Arc<Clip>) {
 
 enum AudioRead {
     Whole,
-    Indexed,
+    /// An MP4's sound track at this `trak` index, read at the places its index (`header`) lists.
+    Indexed { header: Vec<u8>, track: Option<u32> },
     Sequential,
     /// A fragmented MP4's sound track at this `trak` index, read from the fragments as they arrive (`header` is the
     /// file's `ftyp` and `moov`).
@@ -2118,9 +2140,20 @@ fn open_long_sound(
     seconds: Option<f64>,
     stopped: &dyn Fn() -> bool,
 ) -> Result<Clip, String> {
+    let indexed = |header: Vec<u8>, track: Option<u32>| {
+        let track = track.ok_or("no sound track")?;
+        sound_file::open_indexed(source, header, track)
+    };
     let opened = match mode {
-        AudioRead::Whole => Err("needs the whole file".to_owned()),
-        AudioRead::Indexed => sound_file::open_video_sound(source, preferred_track, false),
+        AudioRead::Whole => match source.file().and_then(|file| sound_file::mp4_head(&file)) {
+            Some(header) => {
+                let track = first_enabled_sound_track(&header);
+                indexed(header, track)
+            }
+            None => Err("needs the whole file".to_owned()),
+        },
+        AudioRead::Indexed { header, track } => indexed(header, track)
+            .or_else(|_| sound_file::open_video_sound(source, preferred_track, false)),
         AudioRead::Sequential => sound_file::open_video_sound(source, preferred_track, true),
         AudioRead::Fragments { header, track } => {
             sound_file::open_fragments(source, header, track, seconds)
@@ -2157,7 +2190,10 @@ fn decode_sound(
         move || sync.shared.lock().map_or(true, |shared| shared.shutdown)
     };
     let mut done = false;
-    let long = seconds.is_none_or(|seconds| seconds > WHOLE_SOUND_SECS);
+    let long = seconds.is_none_or(|seconds| seconds > WHOLE_SOUND_SECS)
+        || matches!(mode, AudioRead::Indexed { .. })
+            && source.file().is_none()
+            && source.total().is_none_or(|total| total > WHOLE_SOUND_FILE);
     if long && !source.file().as_ref().is_some_and(has_mixed_sound) {
         match open_long_sound(&source, mode, preferred_track, seconds, &stopped) {
             Ok(clip) => publish_sound(&sync, &Arc::new(clip)),
@@ -2188,7 +2224,7 @@ fn decode_sound(
                 followed = all;
                 result
             }
-            AudioRead::Indexed | AudioRead::Whole => {
+            AudioRead::Indexed { .. } | AudioRead::Whole => {
                 let scanned = source.demux_len().map(|len| len as u64);
                 dc_voice::sound::decode_stream_track(reader(), scanned, preferred_track, write)
             }
@@ -2480,7 +2516,10 @@ fn worker_main(key: String, url: String, sync: Arc<SyncState>) {
         }
         AudioRead::Sequential
     } else if whole.is_none() && codec.audio_codec.is_some() {
-        AudioRead::Indexed
+        AudioRead::Indexed {
+            header: header.clone(),
+            track: preferred_audio_track,
+        }
     } else {
         AudioRead::Whole
     };
@@ -2501,7 +2540,7 @@ fn worker_main(key: String, url: String, sync: Arc<SyncState>) {
             } else {
                 match audio_mode {
                     AudioRead::Whole => "Whole",
-                    AudioRead::Indexed => "Indexed",
+                    AudioRead::Indexed { .. } => "Indexed",
                     AudioRead::Sequential => "Sequential",
                     AudioRead::Fragments { .. } => "Fragments",
                 }
@@ -2607,7 +2646,7 @@ fn worker_main(key: String, url: String, sync: Arc<SyncState>) {
         extra_data: track.extra_data(),
     };
     let mut colour = dc_media::Colour::default();
-    update_h264_colour(config.codec, &config.extra_data, &mut colour);
+    update_colour(config.codec, &config.extra_data, &mut colour);
     let adapter_luid = sync
         .shared
         .lock()
@@ -2685,9 +2724,7 @@ fn worker_main(key: String, url: String, sync: Arc<SyncState>) {
     // forward past it, within the same keyframe's reach, goes on decoding from here instead of starting over.
     let mut last_out_100ns: Option<i64> = None;
     let mut skipped_in_a_row = 0u32;
-    // Since when the decoder has been on its way to the playhead, and when it last looked for a keyframe to jump to.
-    let mut behind_since: Option<Instant> = None;
-    let mut jump_checked: Option<Instant> = None;
+    let mut catch_up: Option<CatchUp> = None;
 
     loop {
         let (seek_req, seek_gen, ring_len, eof_done, shutdown, playhead) = {
@@ -2732,6 +2769,13 @@ fn worker_main(key: String, url: String, sync: Arc<SyncState>) {
             return;
         }
         let active_gen = seek_gen;
+        // Where the playhead is, when the decoder was left behind it.
+        let left_behind = playhead
+            .filter(|_| seek_req.is_none() && !eof_done && ring_len < RING_CAPACITY)
+            .map(|playhead| playhead.now())
+            .filter(|now| {
+                last_out_100ns.is_some_and(|last| now - last as f64 / 10_000_000.0 > CATCH_UP_SECS)
+            });
         if let Some(stream) = growing_stream.as_mut() {
             let need_frame = seek_req.is_some() || (!eof_done && ring_len < RING_CAPACITY);
             let scanned = if need_frame {
@@ -2740,8 +2784,15 @@ fn worker_main(key: String, url: String, sync: Arc<SyncState>) {
                     waited.set(true);
                     waiting_cancel(&sync, active_gen)
                 };
-                let scanned =
-                    read_stream(&source, stream, &mut track, decode_idx, seek_req, &cancel);
+                // Left behind, the keyframe before the playhead is wanted: everything that is in is indexed up to
+                // there, without waiting for more.
+                let ahead = left_behind.map(|now| {
+                    read_stream(&source, stream, &mut track, decode_idx, Some(now), &|| true)
+                });
+                let scanned = match ahead {
+                    Some(Ok(done)) => Ok(done),
+                    _ => read_stream(&source, stream, &mut track, decode_idx, seek_req, &cancel),
+                };
                 if waited.get() {
                     done_waiting(&sync);
                 }
@@ -2884,8 +2935,7 @@ fn worker_main(key: String, url: String, sync: Arc<SyncState>) {
         let lookup_duration = |pts| timing.frame_duration(pts);
 
         if let Some(target_secs) = seek_req {
-            behind_since = None;
-            jump_checked = None;
+            catch_up = None;
             let target_100ns = (target_secs * 10_000_000.0).round() as i64;
             let key_idx = track.keyframe_before(target_100ns);
             if whole.is_none()
@@ -2932,7 +2982,7 @@ fn worker_main(key: String, url: String, sync: Arc<SyncState>) {
                     match read_unit(&track, sample.index, active_gen) {
                         Ok(au) => {
                             if sample.is_sync {
-                                update_h264_colour(track.codec(), &au, &mut colour);
+                                update_colour(track.codec(), &au, &mut colour);
                             }
                             decoder.decode(&au, sample.pts_100ns, sample.is_sync)
                         }
@@ -3054,15 +3104,26 @@ fn worker_main(key: String, url: String, sync: Arc<SyncState>) {
             continue;
         }
 
-        if let Some(now) = playhead.map(|playhead| playhead.now())
+        if let Some(now) = left_behind
             && let Some(last) = last_out_100ns
-            && now - (last as f64) / 10_000_000.0 > CATCH_UP_SECS
         {
-            behind_since.get_or_insert_with(Instant::now);
-            if jump_checked.is_none_or(|at| at.elapsed() >= CATCH_UP_JUMP_EVERY) {
-                jump_checked = Some(Instant::now());
+            let way = catch_up.get_or_insert_with(|| CatchUp {
+                since: Instant::now(),
+                from: last as f64 / 10_000_000.0,
+                checked: None,
+            });
+            if way.checked.is_none_or(|at| at.elapsed() >= CATCH_UP_JUMP_EVERY) {
+                way.checked = Some(Instant::now());
                 let key_idx = track.keyframe_before((now * 10_000_000.0) as i64);
                 if key_idx > decode_idx {
+                    if whole.is_none()
+                        && growing_stream.is_none()
+                        && let Some((offset, _)) = track.sample_location(key_idx)
+                    {
+                        source.prioritize(offset);
+                    }
+                    way.since = Instant::now();
+                    way.from = samples[key_idx].pts_100ns as f64 / 10_000_000.0;
                     if let Err(error) = decoder.flush() {
                         warn!("VOD flush failed on {key}: {error}");
                     }
@@ -3078,7 +3139,7 @@ fn worker_main(key: String, url: String, sync: Arc<SyncState>) {
             match read_unit(&track, sample.index, active_gen) {
                 Ok(au) => {
                     if sample.is_sync {
-                        update_h264_colour(track.codec(), &au, &mut colour);
+                        update_colour(track.codec(), &au, &mut colour);
                     }
                     decoder.decode(&au, sample.pts_100ns, sample.is_sync)
                 }
@@ -3127,7 +3188,11 @@ fn worker_main(key: String, url: String, sync: Arc<SyncState>) {
             .and_then(|shared| shared.late_before);
         let mut converted = Vec::with_capacity(frames.len());
         let mut late = 0u64;
-        let catching_up = behind_since.is_some_and(|since| since.elapsed() < CATCH_UP_GIVE_UP);
+        let catching_up = catch_up.as_ref().is_some_and(|way| {
+            let at = last_out_100ns.map_or(way.from, |last| last as f64 / 10_000_000.0);
+            let rate = late_before.map_or(1.0, |playhead| playhead.rate);
+            closes_in(way.since.elapsed(), at - way.from, rate)
+        });
         let late_before = late_before.map(|playhead| {
             if catching_up {
                 playhead.now()
@@ -3154,8 +3219,7 @@ fn worker_main(key: String, url: String, sync: Arc<SyncState>) {
                 continue;
             }
             if !is_late {
-                behind_since = None;
-                jump_checked = None;
+                catch_up = None;
             }
             skipped_in_a_row = 0;
             if let Some(frame_visual) = picture_to_vod_frame(picture, transform, &sync, colour) {
@@ -3213,14 +3277,24 @@ fn resumes_toward(
         && last_out_100ns.is_some_and(|last| last < target_100ns)
 }
 
-fn update_h264_colour(codec: VideoCodec, data: &[u8], colour: &mut dc_media::Colour) {
-    if codec != VideoCodec::H264 || data.is_empty() {
-        return;
-    }
-    if let Some(sps) =
-        dc_media::h264::nals(data).find(|nal| nal[0] & 31 == dc_media::h264::NAL_SPS)
-    {
-        *colour = dc_media::Colour::from_signal(dc_media::h264::video_signal(sps));
+fn update_colour(codec: VideoCodec, data: &[u8], colour: &mut dc_media::Colour) {
+    use dc_media::{h264, hevc};
+    let mut nals = h264::nals(data);
+    match codec {
+        VideoCodec::H264 => {
+            if let Some(sps) = nals.find(|nal| nal[0] & 31 == h264::NAL_SPS) {
+                *colour = dc_media::Colour::from_signal(h264::video_signal(sps));
+            }
+        }
+        VideoCodec::Hevc if cfg!(windows) => {
+            if let Some(sps) = nals.find(|nal| hevc::nal_type(nal) == Some(hevc::NAL_SPS)) {
+                // PQ (16) and HLG (18) pictures arrive tone-mapped, in the default colour.
+                let signal =
+                    hevc::video_signal(sps).filter(|s| !matches!(s.transfer, Some(16 | 18)));
+                *colour = dc_media::Colour::from_signal(signal);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -3314,6 +3388,19 @@ pub(crate) fn synthetic_mp4(
     palette: &[[u8; 3]],
     keyframe_interval: usize,
 ) -> Result<Vec<u8>, String> {
+    synthetic_film((width, height), fps, palette, keyframe_interval, &|_| 0, &[])
+}
+
+/// [`synthetic_mp4`] with sound tracks, and with `filler(index)` more bytes in each picture that decoders skip.
+#[cfg(any(test, feature = "capture"))]
+fn synthetic_film(
+    (width, height): (u32, u32),
+    fps: u32,
+    palette: &[[u8; 3]],
+    keyframe_interval: usize,
+    filler: &dyn Fn(usize) -> usize,
+    audio: &[dc_clips::mp4::AudioInput],
+) -> Result<Vec<u8>, String> {
     use openh264::encoder::{
         BitRate, Encoder, EncoderConfig, FrameRate, IntraFramePeriod, RateControlMode, UsageType,
     };
@@ -3383,7 +3470,17 @@ pub(crate) fn synthetic_mp4(
                 _ => {}
             }
         }
-        let data = dc_clips::mp4::to_length_prefixed(&annex_b);
+        let mut data = dc_clips::mp4::to_length_prefixed(&annex_b);
+        let extra = filler(idx);
+        if extra > 0 {
+            // A filler data unit: its header, 0xFF bytes and the stop bit.
+            let mut padded = data.to_vec();
+            padded.extend_from_slice(&(extra as u32 + 2).to_be_bytes());
+            padded.push(12);
+            padded.resize(padded.len() + extra, 0xFF);
+            padded.push(0x80);
+            data = padded.into();
+        }
         let sync = dc_media::h264::is_keyframe(&annex_b);
         samples.push(dc_clips::mp4::VideoSample {
             data,
@@ -3402,13 +3499,40 @@ pub(crate) fn synthetic_mp4(
         samples,
     };
     let mut mp4 = Vec::new();
-    dc_clips::mp4::write(&mut mp4, &video, &[], b"{}").map_err(|e| e.to_string())?;
+    dc_clips::mp4::write(&mut mp4, &video, audio, b"{}").map_err(|e| e.to_string())?;
     Ok(mp4)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn hevc_pictures_are_drawn_in_the_colour_of_their_stream() {
+        // 1280x720 sequences, each behind a start code: Main with BT.709, and Main 10 with BT.2020 and PQ.
+        let bt709 = [
+            0x00, 0x00, 0x01, //
+            0x42, 0x01, 0x01, 0x01, 0x40, 0x00, 0x00, 0x03, 0x00, 0x90, 0x00, 0x00, 0x03, 0x00,
+            0x00, 0x03, 0x00, 0x5d, 0xa0, 0x02, 0x80, 0x80, 0x2d, 0x16, 0x51, 0x5e, 0xa4, 0x49,
+            0xae, 0x6a, 0x02, 0x02, 0x02, 0x00, 0x40,
+        ];
+        let pq = [
+            0x00, 0x00, 0x01, //
+            0x42, 0x01, 0x01, 0x02, 0x20, 0x00, 0x00, 0x03, 0x00, 0x90, 0x00, 0x00, 0x03, 0x00,
+            0x00, 0x03, 0x00, 0x5d, 0xa0, 0x02, 0x80, 0x80, 0x2d, 0x13, 0x65, 0x15, 0xea, 0x44,
+            0x9a, 0xe6, 0xa1, 0x22, 0x01, 0x20, 0x04,
+        ];
+        let mut colour = dc_media::Colour::default();
+        update_colour(VideoCodec::Hevc, &bt709, &mut colour);
+        assert!(colour.bt709 && !colour.full_range);
+        // An access unit without a sequence changes nothing.
+        update_colour(VideoCodec::Hevc, &[0, 0, 1, 0x26, 1, 0x80], &mut colour);
+        assert!(colour.bt709);
+        // Tone-mapped pictures come in the default colour.
+        update_colour(VideoCodec::Hevc, &pq, &mut colour);
+        assert_eq!(colour, dc_media::Colour::default());
+    }
 
     /// The sound engine's playhead as the player reads it: the speaker callback takes 10 ms blocks, the engine's loop
     /// publishes every 5 ms, and the sound card's crystal runs `skew` fast against the wall clock.
@@ -3822,12 +3946,13 @@ mod tests {
 
     fn wait_ready(player: &mut VodPlayer) -> TickResult {
         for _ in 0..200 {
-            let tick = player.tick();
+            // Before the tick, which then has the sound.
             let audio_done = player
                 .sync
                 .shared
                 .lock()
                 .is_ok_and(|shared| shared.audio_done);
+            let tick = player.tick();
             if matches!(tick.status, LoadStatus::Ready) && tick.frame.is_some() && audio_done {
                 return tick;
             }
@@ -3878,6 +4003,89 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(new_pictures >= 8, "plays on: {new_pictures}");
+    }
+
+    #[test]
+    fn a_decoder_faster_than_the_video_finishes_its_way_unseen_however_long_it_takes() {
+        let secs = Duration::from_secs;
+        assert!(closes_in(secs(1), 0.0, 1.0), "the first moments");
+        assert!(closes_in(secs(4), 20.0, 1.0), "five times as fast");
+        assert!(!closes_in(secs(4), 5.0, 1.0), "hardly faster than the video");
+        assert!(!closes_in(secs(4), 12.0, 2.0), "the video plays at twice the speed");
+    }
+
+    /// The pictures shown after `away` without a tick, each as seconds behind the playhead, and how long the first
+    /// one took.
+    fn pictures_after(player: &mut VodPlayer, away: Duration, watch: Duration) -> (Vec<f64>, f64) {
+        std::thread::sleep(away);
+        // What was in the ring already is shown by the first tick.
+        player.tick();
+        let back = Instant::now();
+        let mut shown = player.current_frame.as_ref().map(|frame| frame.pts_secs);
+        let (mut behind, mut first) = (Vec::new(), f64::NAN);
+        while back.elapsed() < watch {
+            let tick = player.tick();
+            let pts = player.current_frame.as_ref().map(|frame| frame.pts_secs);
+            if pts != shown {
+                shown = pts;
+                if behind.is_empty() {
+                    first = back.elapsed().as_secs_f64();
+                }
+                behind.push(tick.position - pts.unwrap());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        (behind, first)
+    }
+
+    /// A video indexed as it plays has no keyframe known near the playhead when the window comes back: nothing looked
+    /// at the file while it was covered.
+    #[test]
+    fn a_video_indexed_as_it_plays_goes_on_at_the_playhead_too() {
+        voice_player::set_silent(true);
+        let file = include_bytes!("../../tests/fixtures/long_sound_fragmented.mp4").to_vec();
+        let (url, _) = crate::video_source::tests::serve(file, |_, _| (206, "a", usize::MAX));
+        let mut player = VodPlayer::new("video:test-left-behind-fragments", url, None);
+        player.test_engine = Some(Arc::new(voice_player::Engine::start(true)));
+        player.start_load();
+        wait_ready(&mut player);
+        player.play(1.0, false);
+        crate::sound_file::tests::until("playback", || player.tick().position > 0.3);
+        let (behind, _) = pictures_after(&mut player, Duration::from_secs(5), Duration::from_secs(1));
+        assert!(!behind.is_empty(), "plays on");
+        let frame = player.current_frame.as_ref().unwrap().duration_secs;
+        assert!(behind.iter().all(|late| *late < frame + 0.3), "{behind:?}");
+        let _ = player.take_all_images();
+    }
+
+    /// Prints how long the last picture stays up after a video with sound was left for a while, and how far behind the
+    /// playhead the pictures after it are. `GRAVECORD_CATCH_UP` names the files (`;` between them), of 45 s or more.
+    #[test]
+    #[ignore = "a measurement"]
+    fn how_long_a_video_that_was_left_takes_to_catch_up() {
+        voice_player::set_silent(true);
+        for file in std::env::var("GRAVECORD_CATCH_UP").expect("the files").split(';') {
+            let bytes = std::fs::read(file).unwrap();
+            let mut player =
+                VodPlayer::new(format!("video:test-{file}"), "https://example.invalid/v.mp4", Some(Arc::new(bytes)));
+            player.test_engine = Some(Arc::new(voice_player::Engine::start(true)));
+            player.start_load();
+            wait_ready(&mut player);
+            player.play(1.0, false);
+            crate::sound_file::tests::until("playback", || player.tick().position > 0.3);
+            let left = player.tick().position;
+            let (behind, first) =
+                pictures_after(&mut player, Duration::from_secs(20), Duration::from_secs(15));
+            let late = behind.iter().filter(|late| **late > 0.5).count();
+            let worst = behind.iter().copied().fold(0., f64::max);
+            println!(
+                "{file}: left at {left:.1} s, now at {:.1} s; first picture after {first:.2} s, {} pictures, \
+                 {late} of them more than half a second behind, worst {worst:.2} s",
+                player.tick().position,
+                behind.len()
+            );
+            let _ = player.take_all_images();
+        }
     }
 
     #[test]
@@ -4377,8 +4585,16 @@ mod tests {
         let header_len = fragmented.windows(4).position(|kind| kind == b"moof").unwrap() - 4;
         let header = fragmented[..header_len].to_vec();
         let track = first_enabled_sound_track(&header).unwrap();
-        let files: [(&str, &[u8], AudioRead, &[f64]); 4] = [
-            ("mp4", include_bytes!("../../tests/fixtures/av1_clip.mp4"), AudioRead::Indexed, &[0., 0.8]),
+        let indexed = include_bytes!("../../tests/fixtures/av1_clip.mp4");
+        let in_index = {
+            let header = sound_file::mp4_head(indexed).unwrap();
+            let track = first_enabled_sound_track(&header);
+            assert!(track.is_some());
+            AudioRead::Indexed { header, track }
+        };
+        let files: [(&str, &[u8], AudioRead, &[f64]); 5] = [
+            ("mp4", indexed, in_index, &[0., 0.8]),
+            ("whole mp4", indexed, AudioRead::Whole, &[0.8, 0.]),
             ("webm", include_bytes!("../../tests/fixtures/av1_clip.webm"), AudioRead::Sequential, &[0., 0.8]),
             ("fragments", fragmented, AudioRead::Fragments { header, track }, &[0., 50., 20.]),
             ("whole", fragmented, AudioRead::Whole, &[0., 50., 20.]),
@@ -4391,6 +4607,50 @@ mod tests {
                 assert!(most < 1e-3, "{name} at {at}: {most}");
             }
             assert_eq!(clip.failure(), None, "{name}");
+        }
+    }
+
+    /// 100 seconds with a keyframe every two, `first` bytes in its first picture and 20 kB in the others.
+    fn long_film(first: usize) -> Vec<u8> {
+        let sound = dc_clips::mp4::AudioInput {
+            name: "sound".to_owned(),
+            channels: 2,
+            pre_skip: 0,
+            // Silence, 20 ms.
+            packets: vec![vec![0xF8, 0xFF, 0xFE]; 5_000],
+        };
+        let filler = |index| if index == 0 { first } else { 20_000 };
+        synthetic_film((64, 64), 10, &[[40, 90, 160]; 1_000], 20, &filler, &[sound]).unwrap()
+    }
+
+    #[test]
+    fn a_video_sought_while_it_arrives_plays_its_sound_there() {
+        voice_player::set_silent(true);
+        // One sought before its first picture is in, so nothing of its sound is, and one that plays already.
+        for (name, first, playing) in [("at once", 6_000_000, false), ("playing", 20_000, true)] {
+            let file = long_film(first);
+            // The place is just after a keyframe: the sound from a second before it lies before that picture.
+            let (url, _) = crate::video_source::tests::serve_slowly(file, 5_000_000);
+            let mut player = VodPlayer::new(format!("video:test-sought-{name}"), url, None);
+            let engine = Arc::new(voice_player::Engine::start(true));
+            player.test_engine = Some(Arc::clone(&engine));
+            player.play(1., false);
+            crate::sound_file::tests::until("the start", || {
+                let tick = player.tick();
+                matches!(tick.status, LoadStatus::Ready) && (!playing || tick.position > 0.2)
+            });
+            player.seek(60.1);
+            let asked = Instant::now();
+            crate::sound_file::tests::until("the sound", || {
+                std::thread::sleep(Duration::from_millis(5));
+                let position = player.tick().position;
+                let status = engine.status();
+                position > 60.3 && status.playing && status.position > 60.3
+            });
+            let source = player.sync.shared.lock().unwrap().source.clone().unwrap();
+            assert!(source.file().is_none(), "{name}: only with the whole file in, {:?}", asked.elapsed());
+            assert!(player.position_secs < 61.5, "{name}: silent until {}", player.position_secs);
+            let _ = player.take_all_images();
         }
     }
 

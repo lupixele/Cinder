@@ -107,6 +107,7 @@ impl Root {
             style.line_height = 20.;
             style.placeholder = "--input-placeholder-text-default".into();
             let mut editor = Editor::new(style, cx);
+            editor.set_keeps_text(true);
             editor.set_single_line(true);
             editor
                 .set_placeholder("Type a command, plugin, settings page, or channel...".to_owned());
@@ -365,10 +366,8 @@ impl Root {
             ActionKind::OpenDraftNavigator => self.open_draft_navigator(window, cx),
             ActionKind::OpenScheduledMessages => self.open_scheduled_messages_list(window, cx),
             ActionKind::TogglePlugin(id) => {
-                plugins::update(|state| {
-                    let next = !state.is_on(id);
-                    state.set_enabled(id, next);
-                });
+                let next = !plugins::with(|state| state.is_on(id));
+                self.switch_plugin(id, next);
             }
             ActionKind::SwitchStatus(status) => {
                 let now = chrono::Utc::now().timestamp_millis().max(0) as u64;

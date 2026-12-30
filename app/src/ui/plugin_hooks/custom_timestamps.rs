@@ -137,6 +137,7 @@ fn format_editor(cx: &mut Context<Root>, index: usize, current: &str) -> Entity<
         style.line_height = 20.;
         style.placeholder = "--input-placeholder-text-default".into();
         let mut ed = Editor::new(style, cx);
+        ed.set_keeps_text(true);
         ed.set_single_line(true);
         ed.set_text(&initial);
         ed
@@ -159,7 +160,7 @@ impl Root {
     /// Card section offering Moment.js format inputs, live previews, and a reset button.
     pub(in crate::ui) fn custom_timestamps_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         let fmts = formats();
-        let now = Local::now();
+        let now = dc_state::local_time::local_now();
         let samples = [
             ("Today", now),
             ("Yesterday", now - Duration::days(1)),
@@ -179,6 +180,7 @@ impl Root {
                     .text_size(px(12.))
                     .child(
                         div()
+                            .min_w_0()
                             .font_weight(FontWeight(600.))
                             .text_color(color("--text-strong"))
                             .child(format!("{label}: {cozy}")),

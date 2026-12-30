@@ -467,7 +467,7 @@ impl Root {
             .iter()
             .find(|(id, _, _)| *id == option)
             .and_then(|(_, back, _)| *back)
-            .and_then(|(input, unit)| preset_after(Local::now(), input, unit));
+            .and_then(|(input, unit)| preset_after(dc_state::local_time::local_now(), input, unit));
         self.set_filters(
             guild,
             |filters| {
@@ -902,7 +902,7 @@ impl Root {
         let day = bound
             .filter(|_| date.custom())
             .and_then(|ms| Local.timestamp_millis_opt(ms).single())
-            .map_or_else(|| Local::now().date_naive(), |at| at.date_naive());
+            .map_or_else(|| dc_state::local_time::local_now().date_naive(), |at| at.date_naive());
         open.calendar = Some((after, day.with_day(1).unwrap_or(day)));
         cx.notify();
     }
@@ -924,7 +924,7 @@ impl Root {
                 .and_then(|ms| Local.timestamp_millis_opt(ms).single())
                 .map(|at| at.date_naive())
         };
-        let today = Local::now().date_naive();
+        let today = dc_state::local_time::local_now().date_naive();
         let first = NaiveDate::from_ymd_opt(2015, 5, 15)?;
         let min = if after {
             first

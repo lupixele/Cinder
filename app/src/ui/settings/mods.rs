@@ -268,6 +268,9 @@ fn matches(def: &Def, query: &str) -> bool {
         .map(|c| c.to_ascii_lowercase())
         .collect();
     found(def.name)
+        || plugins::native::other_names(def.id)
+            .iter()
+            .any(|name| found(name) || name.to_lowercase().contains(&compact))
         || (!compact.is_empty() && def.name.to_lowercase().contains(&compact))
         || (!compact.is_empty() && acronym.contains(&compact))
         || found(def.description)
@@ -310,6 +313,19 @@ fn filter_plugins(
     out
 }
 
+/// What an empty list says: how the app does it when the search names a plugin it needs none for.
+fn no_plugins_line(query: &str) -> String {
+    let built_in = plugins::native::built_in_like(query);
+    if built_in.is_empty() {
+        return "No plugins meet the search criteria.".to_owned();
+    }
+    built_in
+        .iter()
+        .map(|(name, how)| format!("{name} is built into gravecord: {how}."))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// The report of an import, in words.
 fn report_lines(report: &Report) -> Vec<String> {
     let mut lines = vec![format!(
@@ -325,6 +341,12 @@ fn report_lines(report: &Report) -> Vec<String> {
             if report.kept.len() == 1 { "" } else { "s" },
             if report.kept.len() == 1 { "is" } else { "are" },
             if report.kept.len() == 1 { "it is" } else { "they are" },
+        ));
+    }
+    if !report.built_in.is_empty() {
+        lines.push(format!(
+            "Built into gravecord, no plugin needed: {}.",
+            report.built_in.join(", ")
         ));
     }
     if !report.invalid.is_empty() {
@@ -346,6 +368,31 @@ fn report_lines(report: &Report) -> Vec<String> {
             } else {
                 "people"
             }
+        ));
+    }
+    if let Some(accounts) = report
+        .pinned_categories
+        .as_ref()
+        .and_then(|categories| categories.as_object())
+    {
+        let count: usize = accounts
+            .values()
+            .filter_map(|list| Some(list.as_array()?.len()))
+            .sum();
+        lines.push(format!(
+            "PinDMs: {count} {}.",
+            if count == 1 { "category" } else { "categories" }
+        ));
+    }
+    if let Some(icons) = report
+        .folder_icons
+        .as_ref()
+        .and_then(|icons| icons.as_object())
+    {
+        lines.push(format!(
+            "CustomFolderIcons: the icons of {} {}.",
+            icons.len(),
+            if icons.len() == 1 { "folder" } else { "folders" }
         ));
     }
     for skipped in &report.skipped {
@@ -370,11 +417,21 @@ fn import_file(path: &std::path::Path) -> Result<Report, String> {
         outcome = plugins::import(state, &value).map_err(|error| error.to_string());
     });
     if let Ok(Report {
-        voice_totals: Some(totals),
+        voice_totals,
+        pinned_categories,
+        folder_icons,
         ..
     }) = &outcome
     {
-        crate::ui::plugin_hooks::import_voice_totals(totals);
+        if let Some(totals) = voice_totals {
+            crate::ui::plugin_hooks::import_voice_totals(totals);
+        }
+        if let Some(categories) = pinned_categories {
+            crate::ui::plugin_hooks::import_pinned_categories(categories);
+        }
+        if let Some(icons) = folder_icons {
+            crate::ui::plugin_hooks::import_folder_icons(icons);
+        }
     }
     outcome
 }
@@ -987,7 +1044,9 @@ impl Root {
                     centered(
                         div()
                             .pb(px(65.))
-                            .child(subtle("No plugins meet the search criteria."))
+                            .child(subtle(no_plugins_line(
+                                &this.settings_extra.mods.cached_query,
+                            )))
                             .into_any_element(),
                     )
                 } else if let Some(&def) = this.settings_extra.mods.cached_shown.get(index - 1) {
@@ -1065,6 +1124,8 @@ impl Root {
                             .justify_between()
                             .child(
                                 div()
+                                    .min_w_0()
+                                    .truncate()
                                     .text_size(px(15.))
                                     .line_height(px(20.))
                                     .text_color(color("--text-strong"))
@@ -1123,6 +1184,8 @@ impl Root {
                                 .justify_between()
                                 .child(
                                     div()
+                                        .min_w_0()
+                                        .truncate()
                                         .text_size(px(15.))
                                         .line_height(px(20.))
                                         .text_color(color("--text-strong"))
@@ -1289,12 +1352,7 @@ impl Root {
         let toggle = render::plugin_switch(
             SharedString::from(format!("plugin-switch-{id}")),
             enabled,
-            move |this, on| {
-                plugins::update(|state| state.set_enabled(id, on));
-                if matches!(id, "NoPendingCount" | "NoSystemBadge") {
-                    this.refresh_notification_badge();
-                }
-            },
+            move |this, on| this.switch_plugin(id, on),
             cx,
         )
         // Its own switch does nothing while the one over all plugins is off.
@@ -1559,6 +1617,7 @@ impl Root {
                             .child(render::radio_dot(selected))
                             .child(
                                 div()
+                                    .min_w_0()
                                     .text_size(px(16.))
                                     .line_height(px(20.))
                                     .text_color(color("--text-default"))
@@ -1709,7 +1768,11 @@ impl Root {
         for (row_index, entry) in rows.iter().enumerate() {
             let is_trailing_empty =
                 trailing_empty && row_index >= stored_len && list_row_empty(fields, entry);
-            let row_title = list_row_title(fields, object_key, entry, row_index, is_trailing_empty);
+            let row_title = self
+                .plugin_list_row_title(id, key, entry, is_trailing_empty)
+                .unwrap_or_else(|| {
+                    list_row_title(fields, object_key, entry, row_index, is_trailing_empty)
+                });
             let mut card = div()
                 .p(px(12.))
                 .rounded(px(crate::ui::theme_radius(8.)))
@@ -1727,6 +1790,7 @@ impl Root {
                         .gap(px(8.))
                         .child(
                             div()
+                                .min_w_0()
                                 .text_size(px(14.))
                                 .line_height(px(18.))
                                 .font_weight(FontWeight(600.))
@@ -1896,6 +1960,7 @@ impl Root {
                                             .child(render::radio_dot(selected))
                                             .child(
                                                 div()
+                                                    .min_w_0()
                                                     .text_size(px(14.))
                                                     .line_height(px(18.))
                                                     .text_color(color("--text-default"))
@@ -2165,6 +2230,21 @@ impl Root {
         self.plugins_remeasure_card(def.id);
     }
 
+    /// Turns one plugin on or off, with what has to follow at once.
+    pub(in crate::ui) fn switch_plugin(&mut self, id: &str, on: bool) {
+        plugins::update(|state| state.set_enabled(id, on));
+        match id {
+            "NoPendingCount" | "NoSystemBadge" => self.refresh_notification_badge(),
+            // Its bar stands in the place of the app's own tabs and hides with them.
+            "ChannelTabs" if on => self.show_tabs_for_plugin(),
+            // The microphone opens or closes with the rule it takes away.
+            "NoPushToTalk" => {
+                self.sync_vad_permission();
+            }
+            _ => {}
+        }
+    }
+
     /// The harness's `plugin` step: `state`, `master on|off`, `on <id>`, `off <id>`, `set <id> <key> <json>`,
     /// `import <path>`, `fold <id>`.
     #[cfg(feature = "capture")]
@@ -2177,7 +2257,7 @@ impl Root {
             }
             [switch @ ("on" | "off"), id] => match plugins::def(id) {
                 Some(def) => {
-                    plugins::update(|state| state.set_enabled(def.id, *switch == "on"));
+                    self.switch_plugin(def.id, *switch == "on");
                     format!("{} {switch}", def.id)
                 }
                 None => format!("no plugin {id}"),
@@ -2481,6 +2561,10 @@ mod tests {
 
     #[test]
     fn the_search_reads_names_descriptions_authors_tags_and_settings() {
+        let local = plugins::def("HideUserPresence").unwrap();
+        assert!(matches(local, "hide user presence"));
+        assert!(matches(local, "HideUserPresence"));
+        assert!(matches(local, "hidden users"));
         let def = plugins::def("MessageClickActions").unwrap();
         assert!(matches(def, ""));
         assert!(matches(def, "messageclick"));
@@ -2489,6 +2573,12 @@ mod tests {
         assert!(matches(def, "direct messages"));
         assert!(matches(def, "chat"));
         assert!(!matches(def, "tracking"));
+
+        let renamed = plugins::def("FixYoutubeEmbeds").unwrap();
+        assert!(matches(renamed, "BetterYouTubeEmbeds"));
+        assert!(matches(renamed, "better youtube embeds"));
+        assert!(no_plugins_line("ForceOwnerCrown").starts_with("ForceOwnerCrown is built into"));
+        assert!(no_plugins_line("zzzz").starts_with("No plugins"));
 
         let bf = plugins::def("BetterFolders").unwrap();
         assert!(matches(bf, "better folders"));
@@ -2592,16 +2682,22 @@ mod tests {
             turned_on: 1,
             kept: vec!["A".to_owned(), "B".to_owned()],
             kept_off: 3,
+            built_in: vec!["ForceOwnerCrown".to_owned(), "NoTrack".to_owned()],
             invalid: vec![],
             skipped: vec!["Quick CSS and themes"],
             voice_totals: Some(serde_json::json!({"7": 1, "8": 2})),
+            pinned_categories: Some(serde_json::json!({"11": [{}, {}], "12": [{}]})),
+            folder_icons: Some(serde_json::json!({"31": {}})),
         };
         assert_eq!(
             report_lines(&report),
             vec![
                 "Imported 1 plugin (1 turned on).",
                 "2 plugins it turns on are not built in yet. Their settings are kept and apply once they are built in.",
+                "Built into gravecord, no plugin needed: ForceOwnerCrown, NoTrack.",
                 "VoiceStats: voice time with 2 people.",
+                "PinDMs: 3 categories.",
+                "CustomFolderIcons: the icons of 1 folder.",
                 "Not imported: Quick CSS and themes.",
             ]
         );

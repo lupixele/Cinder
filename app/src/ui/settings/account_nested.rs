@@ -358,11 +358,26 @@ impl Root {
             open.spy.set((0., true));
         }
         self.settings_extra.panel = Some(panel);
+        if panel == super::account_panels::Panel::Standing {
+            self.standing_opened();
+        }
         if panel == super::account_panels::Panel::Family {
             self.settings_extra.family_tab = 0;
             self.family_art_requested();
         }
         cx.notify();
+    }
+
+    /// `openUserSettings("sessions_panel")`: the Account page with its Logged-in Devices panel.
+    pub(in crate::ui) fn open_devices_panel(&mut self, cx: &mut Context<Self>) {
+        self.open_settings_page("account", cx);
+        self.account_panel_open(super::account_panels::Panel::Sessions, cx);
+    }
+
+    /// `openUserSettings("account_standing_panel")`: the Account page with its Account Standing panel.
+    pub(in crate::ui) fn open_standing_panel(&mut self, cx: &mut Context<Self>) {
+        self.open_settings_page("account", cx);
+        self.account_panel_open(super::account_panels::Panel::Standing, cx);
     }
 
     /// `openUserSettings(FAMILY_CENTER_PANEL)` (module 371158's link): the Account page with its Family Center panel.
@@ -471,6 +486,7 @@ impl Root {
                     .child(div().text_color(color("--text-subtle")).child("/"))
                     .child(
                         div()
+                            .min_w_0()
                             .font_weight(FontWeight(500.))
                             .text_color(color("--text-default"))
                             .child(title),
@@ -482,6 +498,9 @@ impl Root {
     /// The Account Standing panel: the avatar in its ring, "Your account is ...", the policy text and the track of
     /// the five standings with the account's lit (module 37380 `L`).
     pub(in crate::ui) fn standing_body(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if let Some(failed) = self.standing_failed(cx) {
+            return vec![failed];
+        }
         let user = self.stores.current_user.clone().unwrap_or_default();
         let avatar = self.images.get(&avatar_source(&user).0).cloned();
         let standing = self.standing();
@@ -547,6 +566,7 @@ impl Root {
                 .flex()
                 .flex_col()
                 .child(card)
+                .children(self.violation_drawers(cx))
                 .into_any_element(),
         ]
     }
@@ -770,6 +790,7 @@ impl Root {
                     .flex_col()
                     .child(
                         div()
+                            .flex_none()
                             .size(px(36.))
                             .mb(px(10.))
                             .rounded(px(crate::ui::theme_radius(9999.)))
@@ -783,17 +804,18 @@ impl Root {
                     )
                     .child(
                         div()
+                            .min_w_0()
                             .text_size(px(16.))
                             .line_height(px(20.))
                             .font_weight(FontWeight(600.))
                             .text_color(color("--text-strong"))
                             .child(dc_intl::tr(card.title)),
                     )
-                    .child(
-                        div()
-                            .mt(px(6.))
-                            .child(muted(dc_intl::tr(card.text), 14., 18.)),
-                    )
+                    .child(div().min_w_0().mt(px(6.)).child(muted(
+                        dc_intl::tr(card.text),
+                        14.,
+                        18.,
+                    )))
             }));
         let sections = div()
             .flex()
@@ -952,6 +974,7 @@ impl Root {
                 )
                 .child(
                     div()
+                        .min_w_0()
                         .flex()
                         .flex_col()
                         .child(

@@ -11,14 +11,19 @@
 //! lines come out as they are. Ctrl+A in the dialog selects all of its text (`selectNodeContents` on the text, unless
 //! a text field has focus).
 
-use super::{MONO, Root, hsla, kerning, plain_code_piece, plugin_hooks, selection_highlight};
+use super::{
+    MONO, Root, code_colors, hsla, selection_highlight, kerning, plain_code_piece, plugin_hooks, token_piece,
+};
 use crate::inline::{
     FILE_PREVIEW_SCOPE, FILE_VIEWER_BLOCK_OFFSET, FILE_VIEWER_SCOPE, Piece, Position,
     SharedSelection, block_scope, inline,
 };
-use dc_markdown::highlight::{Token, highlight};
+use dc_markdown::highlight::{Token, highlight, is_quick};
 use dc_state::Id;
-use gpui::{AnyElement, Font, ListAlignment, ListItemInit, ListState, div, font, prelude::*, px};
+use gpui::{
+    AnyElement, App, Font, ListAlignment, ListItemInit, ListState, Window, div, font, prelude::*,
+    px,
+};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -147,9 +152,9 @@ pub(super) fn whole_text(id: Id, text: &str) -> (Position, Position) {
 /// The code font and colors of one file's lines, shared by every line drawn.
 #[derive(Clone)]
 pub(super) struct LineStyle {
-    font: Font,
+    pub(super) font: Font,
     theme: Option<plugin_hooks::shiki_codeblocks::CodeBlockTheme>,
-    wrap: bool,
+    pub(super) wrap: bool,
 }
 
 impl LineStyle {
@@ -173,15 +178,12 @@ impl LineStyle {
             .unwrap_or_else(|| hsla("--text-code"))
     }
 
-    fn token(&self, token: Token) -> gpui::Hsla {
-        self.theme
-            .as_ref()
-            .filter(|theme| theme.use_shiki_tokens)
-            .map(|theme| plugin_hooks::shiki_codeblocks::token_hsla(theme, token))
-            .unwrap_or_else(|| hsla(token.css_name()))
-    }
-
-    fn pieces(&self, line: &str, spans: &[(usize, Token)], tail: Option<&str>) -> Vec<Piece> {
+    pub(super) fn pieces(
+        &self,
+        line: &str,
+        spans: &[(usize, Token)],
+        tail: Option<&str>,
+    ) -> Vec<Piece> {
         let mut pieces = Vec::new();
         let mut at = 0;
         for &(length, token) in spans {
@@ -189,9 +191,10 @@ impl LineStyle {
             if end <= at || !line.is_char_boundary(at) || !line.is_char_boundary(end) {
                 continue;
             }
-            pieces.push(plain_code_piece(
+            pieces.push(token_piece(
                 &self.font,
-                self.token(token),
+                self.theme.as_ref(),
+                token,
                 line[at..end].to_owned(),
             ));
             at = end;
@@ -234,13 +237,24 @@ impl LineStyle {
     }
 }
 
-type Spans = Rc<Vec<Vec<(usize, Token)>>>;
+pub(super) type Spans = Rc<Vec<Vec<(usize, Token)>>>;
 /// A highlighted file: attachment, language, text hash.
 type HighlightKey = (Id, String, u64);
 
+/// What the kept files may take together: one of 50 KB with a colour on every word takes about half a megabyte.
+const HIGHLIGHTED_BYTES: usize = 4 << 20;
+
+/// Roughly what a highlighted file takes.
+fn spans_bytes(spans: &Spans) -> usize {
+    spans
+        .iter()
+        .map(|line| size_of::<Vec<(usize, Token)>>() + line.len() * size_of::<(usize, Token)>())
+        .sum()
+}
+
 thread_local! {
-    /// The last files highlighted, by attachment, language and text: highlighting 50 KB again on every frame of a
-    /// scroll would cost more than drawing the lines in view.
+    /// The last files highlighted, by attachment, language and text, the latest at the end: highlighting 50 KB again
+    /// on every frame of a scroll would cost more than drawing the lines in view.
     static HIGHLIGHTED: RefCell<Vec<(HighlightKey, Spans)>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -251,25 +265,80 @@ fn text_hash(text: &str) -> u64 {
     hasher.finish()
 }
 
-/// The highlighted runs of each line of `text`, kept for the next frames.
-pub(super) fn spans(id: Id, language: Option<&str>, text: &str) -> Spans {
-    let key = (id, language.unwrap_or_default().to_owned(), text_hash(text));
-    if let Some(found) = HIGHLIGHTED.with_borrow(|cache| {
-        cache
-            .iter()
-            .find(|(known, _)| *known == key)
-            .map(|(_, spans)| spans.clone())
-    }) {
-        return found;
-    }
-    let made: Spans = Rc::new(highlight(language, text));
+fn highlight_key(id: Id, language: Option<&str>, text: &str) -> HighlightKey {
+    (id, language.unwrap_or_default().to_owned(), text_hash(text))
+}
+
+fn reading_key(key: &HighlightKey) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    ("file", key).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The highlighted runs of each line of `text`, kept for the next frames. None while they are being read
+/// ([`wait_for_spans`]).
+pub(super) fn spans(id: Id, language: Option<&str>, text: &str) -> Option<Spans> {
+    let key = highlight_key(id, language, text);
+    let known = HIGHLIGHTED.with_borrow_mut(|cache| {
+        let at = cache.iter().position(|(known, _)| *known == key)?;
+        let found = cache.remove(at);
+        let spans = found.1.clone();
+        cache.push(found);
+        Some(spans)
+    });
+    known.or_else(|| {
+        let lines = if is_quick(language, text) {
+            highlight(language, text)
+        } else {
+            code_colors::read(reading_key(&key), language, text)?
+        };
+        Some(keep_spans(key, lines))
+    })
+}
+
+fn keep_spans(key: HighlightKey, lines: code_colors::Lines) -> Spans {
+    let made: Spans = Rc::new(lines);
     HIGHLIGHTED.with_borrow_mut(|cache| {
         cache.push((key, made.clone()));
-        if cache.len() > 4 {
-            cache.remove(0);
+        let mut kept: usize = cache.iter().map(|(_, spans)| spans_bytes(spans)).sum();
+        while kept > HIGHLIGHTED_BYTES && cache.len() > 1 {
+            kept -= spans_bytes(&cache.remove(0).1);
         }
     });
     made
+}
+
+/// Redraws the view being laid out now once [`spans`] has the runs of `text`.
+pub(super) fn wait_for_spans(
+    id: Id,
+    language: Option<&str>,
+    text: &str,
+    window: &Window,
+    cx: &mut App,
+) {
+    let key = highlight_key(id, language, text);
+    let keep = {
+        let key = key.clone();
+        move |lines| {
+            keep_spans(key, lines);
+        }
+    };
+    code_colors::wait(reading_key(&key), keep, window, cx);
+}
+
+/// An element that does [`wait_for_spans`], for a text that is being read.
+pub(super) fn spans_waiter(id: Id, language: Option<&str>, text: &str) -> Option<AnyElement> {
+    let key = highlight_key(id, language, text);
+    code_colors::waiter(reading_key(&key), move |lines| {
+        keep_spans(key, lines);
+    })
+}
+
+/// Has the runs of `text` there at once.
+#[cfg(all(test, feature = "capture"))]
+pub(super) fn read_spans(id: Id, language: Option<&str>, text: &str) {
+    keep_spans(highlight_key(id, language, text), highlight(language, text));
 }
 
 /// Layout inputs for the expanded dialog's virtualized line list.

@@ -25,7 +25,7 @@ pub(crate) struct CustomReminder {
 
 impl CustomReminder {
     pub fn new(channel: Id, message: Id) -> Self {
-        let today = Local::now().date_naive();
+        let today = dc_state::local_time::local_now().date_naive();
         Self {
             channel,
             message,
@@ -88,6 +88,8 @@ impl Root {
                 .line_height(px(20.))
                 .child(
                     div()
+                        .min_w_0()
+                        .truncate()
                         .font_weight(FontWeight(500.))
                         .text_color(color("--text-strong"))
                         .child(text),
@@ -228,7 +230,7 @@ impl Root {
         let Some(state) = self.custom_reminder.as_ref() else {
             return div().into_any_element();
         };
-        let today = Local::now().date_naive();
+        let today = dc_state::local_time::local_now().date_naive();
         let month = state.month;
         let selected = state.date;
         let can_go_back = month > today.with_day(1).unwrap_or(today);

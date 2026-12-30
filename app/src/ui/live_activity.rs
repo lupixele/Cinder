@@ -1075,6 +1075,9 @@ impl Root {
         hover_owner: Option<SharedString>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        if !self.shows_presence(user) {
+            return Vec::new();
+        }
         let large = surface == Surface::Modal;
         if self.is_blocked(user) || self.stores.is_ignored(user) {
             return Vec::new();
@@ -1654,6 +1657,8 @@ impl Root {
                                 .child(icon(opt.icon_name, 16., "--text-strong"))
                                 .child(
                                     div()
+                                        .min_w_0()
+                                        .truncate()
                                         .text_size(px(14.))
                                         .line_height(px(18.))
                                         .font_weight(FontWeight(500.))

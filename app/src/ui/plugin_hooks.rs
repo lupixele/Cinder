@@ -2,8 +2,10 @@
 
 mod account_panel;
 pub(in crate::ui) mod add_attachments;
+pub(in crate::ui) mod advanced_permissions;
 mod alt_krisp_switch;
 pub(in crate::ui) use alt_krisp_switch::noise_popout_off;
+pub(in crate::ui) use super_reaction_tweaks::super_reaction_limit;
 pub(in crate::ui) mod always_animate;
 pub(in crate::ui) mod animalese;
 pub(in crate::ui) mod at_someone;
@@ -70,6 +72,7 @@ pub(in crate::ui) mod hide_chat_buttons;
 pub(in crate::ui) mod hide_media;
 pub(in crate::ui) mod hide_messages;
 pub(in crate::ui) mod hide_servers;
+pub(in crate::ui) mod hide_user_presence;
 pub(in crate::ui) mod hop_on;
 pub(in crate::ui) mod husk;
 pub(in crate::ui) mod i_remember_you;
@@ -174,7 +177,7 @@ pub(in crate::ui) mod view_raw;
 pub(crate) use equi_tweaks::{
     disable_holiday_notifications as equi_tweaks_disable_holiday,
     json_gateway as equi_tweaks_json_gateway,
-    maybe_auto_correct_after_insert,
+    maybe_auto_correct_after_insert, no_bullet_points_send,
 };
 pub(crate) use font_loader::active_code_font;
 pub(in crate::ui) mod voice_channel_log;
@@ -195,9 +198,7 @@ pub(in crate::ui) use better_plus_reacts::{better_plus_reacts_rule, better_plus_
 mod better_role_context;
 mod better_search;
 pub(in crate::ui) use better_role_context::role_icon_format_setting;
-pub(in crate::ui) use better_search::{
-    better_search_filter, better_search_key, better_search_keys,
-};
+pub(in crate::ui) use better_search::{better_search_filter, better_search_keys};
 mod better_role_dot;
 mod bigger_stream_preview;
 mod block_keywords;
@@ -224,6 +225,7 @@ mod experiments;
 pub(in crate::ui) use experiments::experiments_on;
 mod expression_manager;
 pub(in crate::ui) mod fake_nitro;
+pub(in crate::ui) use expression_manager::on as expression_manager_on;
 pub(crate) use expression_manager::sticker_url as expression_sticker_url;
 pub(in crate::ui) use fake_nitro::fake_nitro_stream_quality;
 mod fix_youtube_embeds;
@@ -250,7 +252,7 @@ pub(in crate::ui) mod jump_to;
 pub(in crate::ui) use image_filename::image_filename_tip;
 mod image_link;
 pub(in crate::ui) use image_link::image_link_keeps_url;
-mod image_zoom;
+pub(in crate::ui) mod image_zoom;
 mod instant_screenshare;
 pub(in crate::ui) use instant_screenshare::instant_screenshare_keybind_on;
 mod jump_to_top;
@@ -265,6 +267,7 @@ pub(in crate::ui) use limitless_screenshare::{
 mod member_count;
 mod message_clicks;
 pub(in crate::ui) mod message_colors;
+mod message_diff;
 mod message_logger;
 pub(in crate::ui) use message_logger::{
     message_logger_attachment_gray, message_logger_deleted, message_logger_highlight,
@@ -312,7 +315,7 @@ mod read_all;
 mod relationship_notifier;
 mod reply_ping_control;
 mod reply_timestamp;
-pub(in crate::ui) use relationship_notifier::relationship_removed_by_you;
+pub(in crate::ui) use relationship_notifier::{relationship_removed_by_you, relationship_roles_set};
 pub(in crate::ui) use reply_timestamp::reply_timestamp;
 mod role_color_everywhere;
 mod screen_recorder;
@@ -352,6 +355,8 @@ mod streaks;
 mod streaming_codec_disabler;
 pub(in crate::ui) use streaming_codec_disabler::sync_streaming_codecs;
 mod super_reaction_tweaks;
+#[cfg(all(test, feature = "capture"))]
+mod test_root;
 mod text_replace;
 pub(crate) mod title;
 pub(in crate::ui) mod tone_indicators;
@@ -389,6 +394,7 @@ pub(in crate::ui) use unlocked_avatar_zoom::crop_max_zoom;
 mod valid_reply;
 mod valid_user;
 mod view_icons;
+pub(in crate::ui) use view_icons::{over_banner, view_icons_group, view_icons_on};
 mod voice_message_transcriber;
 pub(in crate::ui) use voice_message_transcriber::{transcriber_button, transcriber_embed};
 mod voice_chat_double_click;
@@ -409,10 +415,12 @@ pub(in crate::ui) use always_animate::{
 };
 pub(in crate::ui) use download_all::{DOWNLOAD_ALL, download_all};
 
+pub(in crate::ui) use custom_folder_icons::import_icons as import_folder_icons;
 pub(super) use message_clicks::follow as follow_message_clicks;
 pub(super) use message_peek::Peek;
 pub(in crate::ui) use pin_dms::{
     Category as PinCategory, DEFAULT_COLOR as PIN_DEFAULT_COLOR, PinCategoryDraft,
+    import_categories as import_pinned_categories,
 };
 pub(super) use platform_indicators::{Place as PlatformPlace, mobile_status};
 pub(in crate::ui) use preview_message::File as PreviewFile;
@@ -851,7 +859,7 @@ pub(in crate::ui) fn anonymised_name(name: &str, choice: Option<bool>) -> Option
     if crate::plugins::bypassed() {
         return None;
     }
-    let now = chrono::Local::now();
+    let now = dc_state::local_time::local_now();
     crate::plugins::with(|state| {
         anonymised_name_in(state, name, choice, now, |count| {
             rand::random_range(0..count.max(1))
@@ -1326,12 +1334,26 @@ pub(in crate::ui) fn list_row_error(
     row: &serde_json::Value,
 ) -> Option<String> {
     match (id, key) {
+        ("HideUserPresence", "hiddenUsers") => hide_user_presence::id_error(row),
         ("TextReplace", "regexRules") => text_replace::regex_rule_error(row),
         _ => None,
     }
 }
 
 impl super::Root {
+    pub(in crate::ui) fn plugin_list_row_title(
+        &self,
+        id: &str,
+        key: &str,
+        row: &serde_json::Value,
+        empty: bool,
+    ) -> Option<String> {
+        match (id, key) {
+            ("HideUserPresence", "hiddenUsers") => Some(self.hidden_presence_title(row, empty)),
+            _ => None,
+        }
+    }
+
     /// A loaded page of a channel's messages before the stores see it (`LOAD_MESSAGES_SUCCESS`): KeywordNotify marks
     /// its matches, MessageLoggerEnhanced puts its logged deleted messages back. `start`: the page reaches the
     /// channel's newest message; `end`: its first.
@@ -1461,7 +1483,6 @@ pub(in crate::ui) fn batch_d_editors() -> Vec<gpui::Entity<crate::editor::Editor
     out.extend(review_db::editors());
     out.extend(favorite_anything::editors());
     out.extend(more_stickers::editors());
-    out.extend(sidebar_chat::editors());
     out.extend(login_with_qr::editors());
     out.extend(sekai_stickers::editors());
     out.extend(song_spotlight::editors());

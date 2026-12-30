@@ -717,6 +717,7 @@ impl Root {
                 .gap(px(16.))
                 .child(
                     div()
+                        .min_w_0()
                         .flex_1()
                         .text_size(px(14.))
                         .line_height(px(18.))
@@ -787,6 +788,7 @@ impl Root {
                 .justify_between()
                 .child(
                     div()
+                        .min_w_0()
                         .flex_1()
                         .mr(px(16.))
                         .text_size(px(14.))
@@ -825,6 +827,7 @@ impl Root {
         });
         own.flags |= OPT_IN_ENABLED;
         let flags = own.flags;
+        self.data_revision += 1;
         let _ = self.requests.send(Request::GuildSettings {
             body: json!({"guilds": {guild.to_string(): {"channel_overrides": {channel.to_string(): {"flags": flags}}}}}),
         });
@@ -1434,6 +1437,7 @@ impl Root {
                         .child(super::server_onboarding::checkbox(checked, false))
                         .child(
                             div()
+                                .min_w_0()
                                 .text_size(px(16.))
                                 .line_height(px(20.))
                                 .text_color(super::color("--text-strong"))
@@ -1555,6 +1559,7 @@ impl Root {
                                     .child(super::server_onboarding::checkbox(checked, false))
                                     .child(
                                         div()
+                                            .min_w_0()
                                             .text_size(px(16.))
                                             .line_height(px(20.))
                                             .text_color(super::color("--text-strong"))
@@ -1998,6 +2003,7 @@ impl Root {
                             )
                             .child(
                                 div()
+                                    .min_w_0()
                                     .ml(px(12.))
                                     .text_size(px(16.))
                                     .line_height(px(20.))

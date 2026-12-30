@@ -1330,10 +1330,13 @@ impl Root {
                                         .justify_between()
                                         .child(
                                             text(20., 600., "--text-strong")
+                                                .min_w_0()
+                                                .truncate()
                                                 .child(dc_intl::tr("New! Custom Themes")),
                                         )
                                         .child(
                                             div()
+                                                .flex_none()
                                                 .id("custom-theme-close")
                                                 .size(px(32.))
                                                 .flex()
@@ -1423,15 +1426,34 @@ impl Root {
                                             )
                                             .child(
                                                 div()
+                                                    .id("custom-theme-eyedropper")
                                                     .size(px(32.))
+                                                    .rounded(px(4.))
                                                     .flex()
                                                     .items_center()
                                                     .justify_center()
+                                                    .cursor_pointer()
+                                                    .hover(|s| {
+                                                        s.bg(color(
+                                                            "--interactive-background-hover",
+                                                        ))
+                                                    })
                                                     .child(mask_icon(
                                                         "theme_editor_eyedropper",
                                                         16.,
                                                         "--interactive-text-default",
-                                                    )),
+                                                    ))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.pick_screen_colour(
+                                                            cx,
+                                                            |this, rgb, cx| {
+                                                                this.custom_theme_set_colour(
+                                                                    rgb, false, cx,
+                                                                );
+                                                                this.custom_theme_write_fields(cx);
+                                                            },
+                                                        );
+                                                    })),
                                             )
                                             .children(remove),
                                     )

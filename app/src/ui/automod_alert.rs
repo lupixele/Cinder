@@ -19,6 +19,7 @@
 //!   then the resolved reason (`Oj` of module 233444, Mark as resolved while none), which opens "What happened?"
 //!   (module 580812).
 //!
+use dc_state::local_time::ToLocal as _;
 use super::chat_notices::{Alert, AlertButton, Content, Then};
 use super::modal::Tone;
 use super::{Root, color, icon};
@@ -384,7 +385,7 @@ impl Root {
         let content = fields.raid_datetime.map(|at| {
             // `toLocaleString(currentLocale, yc)` with `yc` of module 903093: `{month: "numeric", day: "numeric",
             // hour: "numeric", minute: "2-digit"}`, in en-US "11/19, 2:51 AM".
-            let local = at.with_timezone(&chrono::Local);
+            let local = at.to_local();
             let date_time = local.format("%-m/%-d, %-I:%M %p").to_string();
             div()
                 .text_size(px(16.))
@@ -509,6 +510,7 @@ impl Root {
                                     ))
                                     .child(
                                         div()
+                                            .min_w_0()
                                             .text_size(px(16.))
                                             .line_height(px(20.))
                                             .font_weight(FontWeight(600.))
@@ -615,7 +617,7 @@ impl Root {
         let nick = self.profile_trigger(
             format!("automod-author-{id}"),
             author,
-            self.author_name(format!("automod-name-{id}"), &message.author),
+            self.author_name(format!("automod-name-{id}"), &message.author, false),
             cx,
         );
         let mut body = div()
@@ -659,7 +661,7 @@ impl Root {
             original = original
                 .cursor_pointer()
                 .hover(|s| s.bg(color("--background-mod-subtle")))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(self.on_row(cx, move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.jump_to_message_in(guild, channel, original_id, true, None);
                     cx.notify();
@@ -724,7 +726,8 @@ impl Root {
             if let Some(channel) = channel {
                 footer = footer
                     .child(dot())
-                    .child(button("automod-jump", "jtkj06").on_click(cx.listener(
+                    .child(button("automod-jump", "jtkj06").on_click(self.on_row(
+                        cx,
                         move |this, _, _, cx| {
                             cx.stop_propagation();
                             // A blocked message has no id in the original channel. Its alert's
@@ -809,7 +812,7 @@ impl Root {
                     .font_weight(FontWeight(600.))
                     .text_color(color(tone))
                     .child(icon(glyph, 12., tone))
-                    .child(dc_intl::t(title)),
+                    .child(div().min_w_0().child(dc_intl::t(title))),
             );
         let mut sub = div()
             .mt(px(2.))
@@ -849,7 +852,11 @@ impl Root {
                                 .gap(px(2.))
                                 .text_color(self.guild_author_color(user.id, "--text-brand"))
                                 .child(self.automod_user_avatar(user, 12.))
-                                .child(format!("@{}", self.guild_display_name(user))),
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .child(format!("@{}", self.guild_display_name(user))),
+                                ),
                             cx,
                         ),
                     )
@@ -896,8 +903,8 @@ impl Root {
             .get(if animated { AVATAR_ANIMATED } else { AVATAR })
             .or_else(|| self.images.get(AVATAR))
             .cloned();
-        let local = message.timestamp.with_timezone(&chrono::Local);
-        let time = super::header_time(local, chrono::Local::now());
+        let local = message.timestamp.to_local();
+        let time = super::header_time(local, dc_state::local_time::local_now());
         let alert_msg_id = message.id;
         let alert_channel = message.channel_id;
         let alert_guild = self.guild_of_channel(alert_channel);

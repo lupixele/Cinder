@@ -473,6 +473,7 @@ impl Root {
                 .items_center()
                 .child(
                     div()
+                        .min_w_0()
                         .flex_1()
                         .text_size(px(12.))
                         .font_weight(FontWeight(600.))
@@ -668,6 +669,7 @@ fn switch_row(
         .child(
             div()
                 .flex_1()
+                .min_w_0()
                 .flex()
                 .flex_col()
                 .gap(px(4.))

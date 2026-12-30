@@ -1,6 +1,7 @@
 //! FriendCodes (`src/equicordplugins/friendCodes/index.tsx`, GPL-3.0-or-later):
 //! Friend Codes generator, listing, clipboard copy, and revoke panel inside the Add Friend view.
 
+use dc_state::local_time::ToLocal as _;
 use super::super::{Root, color};
 use crate::net::Request;
 use crate::plugins::State;
@@ -56,7 +57,7 @@ fn parse_invite(v: &Value) -> Option<FriendInvite> {
 pub(crate) fn format_invite_meta(inv: &FriendInvite) -> String {
     let exp = chrono::DateTime::parse_from_rfc3339(&inv.expires_at)
         .map(|dt| {
-            dt.with_timezone(&chrono::Local)
+            dt.to_local()
                 .format("%Y-%m-%d %H:%M")
                 .to_string()
         })

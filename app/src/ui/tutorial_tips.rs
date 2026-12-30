@@ -771,6 +771,7 @@ impl Root {
                     .sidebar_rows()
                     .into_iter()
                     .filter(|row| self.sidebar_can_view(guild, row))
+                    .filter(|row| self.followed_sidebar_row(guild, row))
                     .collect();
                 let first =
                     |kind: ChannelKind| rows.iter().find(|row| row.kind == kind).map(|row| row.id);
@@ -779,6 +780,13 @@ impl Root {
             _ => (None, None),
         };
         tips.firsts.set(firsts);
+    }
+
+    /// Whether a tip of the channel list hangs on `channel`'s row: the row is built wherever it is.
+    pub(super) fn tutorial_wants_row(&self, channel: Id) -> bool {
+        let (category, voice) = self.tutorial_tips.firsts.get();
+        self.tutorial_tips.should_show_any()
+            && (category == Some(channel) || voice == Some(channel))
     }
 
     /// The channel list's tip on `channel` (module 616740): `organize-by-topic` on the first named category,

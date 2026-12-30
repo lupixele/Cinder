@@ -90,36 +90,39 @@ impl SuspendedSafetyHub {
     }
 
     pub(crate) fn violation_title(v: &SafetyHubViolation) -> String {
-        match v.origin {
-            ViolationOrigin::OwnedGuild => dc_intl::format(
-                "Lb0HVv",
-                &[
-                    (
-                        "guildName",
-                        Arg::Str(Cow::Borrowed(v.guild_name.as_deref().unwrap_or("Server"))),
-                    ),
-                    ("description", Arg::Str(Cow::Borrowed(&v.description))),
-                ],
-            ),
-            ViolationOrigin::JoinedGuild => dc_intl::format(
-                "rmpEPD",
-                &[
-                    (
-                        "guildName",
-                        Arg::Str(Cow::Borrowed(v.guild_name.as_deref().unwrap_or("Server"))),
-                    ),
-                    (
-                        "classification_type",
-                        Arg::Str(Cow::Borrowed(&v.description)),
-                    ),
-                ],
-            ),
-            ViolationOrigin::User => dc_intl::format(
-                "QY4g5t",
-                &[("description", Arg::Str(Cow::Borrowed(&v.description)))],
-            ),
+        violation_text(v.origin, v.guild_name.as_deref(), &v.description).0
+    }
+}
+
+/// The sentence that names a violation (`o` in `J` of module 37380), and the parts of it its hooks draw bolder.
+pub(in crate::ui) fn violation_text(
+    origin: ViolationOrigin,
+    guild_name: Option<&str>,
+    description: &str,
+) -> (String, Vec<Range<usize>>) {
+    let guild = Arg::Str(Cow::Borrowed(guild_name.unwrap_or("Server")));
+    let described = Arg::Str(Cow::Borrowed(description));
+    let runs = match origin {
+        ViolationOrigin::OwnedGuild => dc_intl::format_runs(
+            "Lb0HVv",
+            &[("guildName", guild), ("description", described)],
+        ),
+        ViolationOrigin::JoinedGuild => dc_intl::format_runs(
+            "rmpEPD",
+            &[("guildName", guild), ("classification_type", described)],
+        ),
+        ViolationOrigin::User => dc_intl::format_runs("QY4g5t", &[("description", described)]),
+    };
+    let mut text = String::new();
+    let mut strong = Vec::new();
+    for (chunk, hook) in runs {
+        let from = text.len();
+        text.push_str(&chunk);
+        if hook.is_some() {
+            strong.push(from..text.len());
         }
     }
+    (text, strong)
 }
 
 /// Module 962877 (`40449.uv`): supported age verification methods (`1` selfie, `2` ID, `9` Google Wallet).
@@ -234,19 +237,19 @@ fn age_copy(key: &str, fallback: &str) -> String {
     fallback.to_owned()
 }
 
-enum BannerKind {
+pub(in crate::ui) enum BannerKind {
     Info,
     Success,
     Critical,
 }
 
-type BannerAction = (
+pub(in crate::ui) type BannerAction = (
     &'static str,
     String,
     Box<dyn Fn(&mut Root, &mut Context<Root>)>,
 );
 
-fn status_banner(
+pub(in crate::ui) fn status_banner(
     id: &'static str,
     kind: BannerKind,
     body: AnyElement,
@@ -302,7 +305,7 @@ fn status_banner(
                 .text_size(px(13.))
                 .font_weight(FontWeight(500.))
                 .text_color(color("--control-primary-text-default"))
-                .child(label)
+                .child(div().min_w_0().truncate().child(label))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     handler(this, cx);
                 }))
@@ -394,6 +397,7 @@ pub(super) fn age_verification_modal_layout(
                         .justify_between()
                         .child(
                             div()
+                                .min_w_0()
                                 .text_size(px(18.))
                                 .line_height(px(24.))
                                 .font_weight(FontWeight(700.))
@@ -402,6 +406,7 @@ pub(super) fn age_verification_modal_layout(
                         )
                         .child(
                             div()
+                                .flex_none()
                                 .id("age-verify-close")
                                 .size(px(28.))
                                 .rounded(px(crate::ui::theme_radius(6.)))
@@ -521,6 +526,7 @@ impl Root {
             ViolationAppealState::Eligible
         };
         self.violation_detail_modal = Some(ViolationDetailModal {
+            id: violation.id.clone(),
             classification: violation.description.clone(),
             guild_name: violation.guild_name.clone(),
             origin: violation.origin,
@@ -528,6 +534,9 @@ impl Root {
             expiration_date: violation.expiration_date.clone(),
             explainer_url: violation.explainer_url.clone(),
             appeal,
+            appeal_here: true,
+            appeal_in_app: true,
+            is_dsa_eligible: true,
         });
         cx.notify();
     }
@@ -554,6 +563,7 @@ impl Root {
                 .gap(px(12.))
                 .child(
                     div()
+                        .min_w_0()
                         .text_size(px(14.))
                         .line_height(px(20.))
                         .font_weight(FontWeight(500.))
@@ -822,6 +832,7 @@ impl Root {
                                 })
                                 .child(
                                     div()
+                                        .min_w_0()
                                         .text_size(px(14.))
                                         .line_height(px(20.))
                                         .font_weight(FontWeight(600.))
@@ -867,6 +878,7 @@ impl Root {
                         .justify_between()
                         .child(
                             div()
+                                .min_w_0()
                                 .flex()
                                 .flex_col()
                                 .gap(px(2.))
@@ -977,6 +989,7 @@ impl Root {
                         .justify_between()
                         .child(
                             div()
+                                .min_w_0()
                                 .flex()
                                 .flex_col()
                                 .gap(px(2.))
@@ -1202,6 +1215,7 @@ impl Root {
                                 .gap(px(10.))
                                 .child(
                                     div()
+                                        .min_w_0()
                                         .flex_1()
                                         .flex()
                                         .flex_col()
@@ -1222,7 +1236,7 @@ impl Root {
                                         ),
                                 )
                                 .child(icon(
-                                    "chevron_right_20",
+                                    "plugin_chevron_right",
                                     16.,
                                     "--interactive-icon-default",
                                 ))
@@ -1257,8 +1271,10 @@ impl Root {
                     .children(top_notice)
                     .child(
                         div()
+                            .id("suspended-safety-hub-body")
                             .flex_1()
                             .min_h(px(0.))
+                            .overflow_y_scroll()
                             .flex()
                             .justify_center()
                             .p(px(24.))

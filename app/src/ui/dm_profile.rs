@@ -123,10 +123,10 @@ const MARKER_SPACE: f32 = 3.09375;
 /// The most blank lines a bio keeps in a row.
 const BIO_BLANK_LINES: usize = 2;
 
-/// Whether a line shows nothing: spaces, and the characters people use as blank text (Hangul fillers, the empty
-/// Braille cell, zero-width and other format characters, tags).
-fn blank_line(line: &str) -> bool {
-    line.chars().all(|ch| {
+/// Whether text shows nothing: spaces, and the characters people use as blank text (Hangul fillers, the empty
+/// Braille cell, zero-width and other format characters, the empty note head, tags).
+fn blank_text(text: &str) -> bool {
+    text.chars().all(|ch| {
         ch.is_whitespace()
             || matches!(
                 ch as u32,
@@ -145,8 +145,37 @@ fn blank_line(line: &str) -> bool {
                     | 0xfe00..=0xfe0f
                     | 0xfeff
                     | 0xffa0
+                    | 0xfff9..=0xfffb
+                    | 0x16fe4
+                    | 0x1bca0..=0x1bca3
+                    | 0x1d159
+                    | 0x1d173..=0x1d17a
                     | 0xe0000..=0xe0fff
             )
+    })
+}
+
+/// [`blank_text`] once the markdown is read: `_ _`, `** **` and a heading of a filler draw nothing either. Bullets,
+/// quote bars, spoilers, underlines and strikes do.
+fn draws_nothing(source: &str) -> bool {
+    use dc_markdown::{Block, Kind};
+    if blank_text(source) {
+        return true;
+    }
+    let marks = |ch: char| matches!(ch, '*' | '_' | '#' | '-');
+    if !source.split(marks).all(blank_text) {
+        return false;
+    }
+    dc_markdown::parse(source).iter().all(|block| match block {
+        Block::Paragraph(spans) | Block::Heading { spans, .. } | Block::Subtext(spans) => {
+            spans.iter().all(|span| {
+                let style = span.style;
+                span.kind == Kind::Text
+                    && !(style.underline || style.strike || style.code || style.spoiler)
+                    && blank_text(&span.text)
+            })
+        }
+        _ => false,
     })
 }
 
@@ -157,7 +186,7 @@ fn tidy_bio(bio: &str) -> String {
     let mut out: Vec<&str> = Vec::new();
     let mut blank = 0;
     for line in bio.split('\n') {
-        if blank_line(line) {
+        if draws_nothing(line) {
             blank += 1;
             continue;
         }
@@ -177,7 +206,8 @@ pub(super) fn shown_bio(user: Id, bio: Option<String>) -> Option<String> {
     if user != super::blocked::CHANGELOG_USER {
         return bio
             .map(|s| tidy_bio(&super::plugin_hooks::fake_profile_themes::visible_bio(&s)))
-            .filter(|bio| !bio.is_empty());
+            // Bold or italics around nothing may span the lines.
+            .filter(|bio| !draws_nothing(bio));
     }
     let mut catch_up = String::new();
     for (text, tag) in dc_intl::format_runs("RCYeBL", &[]) {
@@ -238,6 +268,25 @@ pub(super) struct Palette {
 }
 
 impl Palette {
+    /// The card's own colour round an avatar on the banner: `base` under the overlay in one fill. Two discs over each
+    /// other leave a lighter line on their edge, where the smoothing lets the lower one through.
+    pub(super) fn ring(&self, base: Rgba) -> Rgba {
+        let over: Rgba = self.overlay.into();
+        let alpha = over.a + base.a * (1. - over.a);
+        if alpha <= 0. {
+            return base;
+        }
+        let mix = |over_part: f32, base_part: f32| {
+            (over_part * over.a + base_part * base.a * (1. - over.a)) / alpha
+        };
+        Rgba {
+            r: mix(over.r, base.r),
+            g: mix(over.g, base.g),
+            b: mix(over.b, base.b),
+            a: alpha,
+        }
+    }
+
     /// A token inside the card: the profile theme's resolution, or the client's own.
     pub(super) fn token(&self, name: &str) -> Rgba {
         match &self.theme {
@@ -973,7 +1022,7 @@ impl Root {
     /// Whether `user`'s profile is open on `surface` (`crate::inline::PROFILE_MODAL` and the rest).
     pub(super) fn profile_surface_shown(&self, user: Id, surface: u32) -> bool {
         match surface {
-            crate::inline::PROFILE_MODAL | crate::inline::PROFILE_BOT => {
+            crate::inline::PROFILE_MODAL => {
                 self.full_profile.as_ref().is_some_and(|open| open.user == user)
             }
             crate::inline::PROFILE_POPOUT => {
@@ -1426,8 +1475,8 @@ impl Root {
 
     /// `displayNameRow` and `usernameAndPronounsRow` of module 465829, with the note button (module 243166) after the
     /// name in the sidebar and the bot popout (`note_visible`: shown while hovering; `None`: no note button). `large`
-    /// is `displayNameSize: "lg"` (`heading-xl/semibold`, the bot profile modal of module 148540, whose names open
-    /// nothing). With a guild the name is the member's (`getName(guild, channel, user)`).
+    /// is `displayNameSize: "lg"` (`heading-xl/semibold`, a bot's full profile, whose names open nothing). With a
+    /// guild the name is the member's (`getName(guild, channel, user)`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn profile_names(
         &self,
@@ -1523,7 +1572,7 @@ impl Root {
         let select = (
             user_id,
             match place {
-                "bot-modal" => crate::inline::PROFILE_BOT,
+                "full-profile" => crate::inline::PROFILE_MODAL,
                 "bot-popout" => crate::inline::PROFILE_POPOUT,
                 _ => crate::inline::PROFILE_DM,
             },
@@ -1803,6 +1852,7 @@ impl Root {
                         }))
                         .child(
                             div()
+                                .min_w_0()
                                 .text_size(px(13.))
                                 .font_weight(FontWeight(600.))
                                 .text_color(strong)
@@ -1911,6 +1961,7 @@ impl Root {
                         }))
                         .child(
                             div()
+                                .min_w_0()
                                 .text_size(px(13.))
                                 .font_weight(FontWeight(600.))
                                 .text_color(strong)
@@ -2527,11 +2578,11 @@ impl Root {
             .left(px(left - 6.))
             .top(px(top - 6.))
             .size(px(92.))
-            .rounded(px(crate::ui::theme_radius(9999.)))
-            .bg(palette.top)
-            .child(div().size_full().rounded(px(crate::ui::theme_radius(9999.))).bg(palette.overlay));
+            .rounded(px(crate::ui::theme_radius(999.)))
+            .bg(palette.ring(palette.top));
         let avatar = div()
             .id("dm-profile-avatar")
+            .map(super::plugin_hooks::over_banner)
             .parity("dm-profile-avatar")
             .absolute()
             .left(px(left))
@@ -2642,7 +2693,11 @@ impl Root {
         viewport_width: f32,
         viewport_height: f32,
     ) -> Option<f32> {
-        if viewport_width < 1132. || !self.show_dm_profile || self.dm_call_shown() {
+        if viewport_width < 1132.
+            || !self.show_dm_profile
+            || self.dm_call_shown()
+            || self.search_results_open()
+        {
             return None;
         }
         let channel = self.current_dm()?;
@@ -2859,7 +2914,12 @@ impl Root {
             cx,
         );
         let wishlist = self.wishlist_breadcrumb("dm-profile", user_id, palette, window, cx);
-        let requests = self.friend_request_notices(user, palette, cx);
+        let requests = self.friend_request_notices(
+            user,
+            super::relationship_write::location::USER_PROFILE_SIDEBAR,
+            palette,
+            cx,
+        );
         let game_friends = self.game_friends_section(user_id, palette);
         let commands = self.profile_commands_section(user_id, palette, cx);
         SidebarParts {
@@ -2936,12 +2996,15 @@ impl Root {
                             .rounded_t(px(crate::ui::theme_radius(6.)))
                             .object_fit(gpui::ObjectFit::Cover)
                     }))
-                    .children(self.live_banner(user_id, 300., 105., cx)),
+                    .children(self.live_banner(user_id, 300., 105., cx))
+                    // Not in the pinned client: ViewIcons opens the picture (`plugin_hooks/view_icons.rs`).
+                    .children(self.view_icons_banner("dm-profile-banner", user_id, self.guild, cx)),
             )
             .child(self.sidebar_avatar(user, &palette, left, top, cx))
             .children(self.sidebar_status_bubble(user, &palette, 105., window, cx));
         // `wrapper_xpwejc`: 8px from the top and the end, above the profile effect.
         let banner_buttons = div()
+            .map(super::plugin_hooks::over_banner)
             .absolute()
             .top(px(8.))
             .right(px(8.))
@@ -3202,11 +3265,14 @@ impl Root {
                             .rounded_t(px(crate::ui::theme_radius(6.)))
                             .object_fit(gpui::ObjectFit::Cover)
                     }))
-                    .children(self.live_banner(user_id, 340., 120., cx)),
+                    .children(self.live_banner(user_id, 340., 120., cx))
+                    // Not in the pinned client: ViewIcons opens the picture (`plugin_hooks/view_icons.rs`).
+                    .children(self.view_icons_banner("dm-profile-banner", user_id, self.guild, cx)),
             )
             .child(self.sidebar_avatar(user, &palette, 16., 72., cx))
             .children(self.sidebar_status_bubble(user, &palette, 120., window, cx));
         let banner_buttons = div()
+            .map(super::plugin_hooks::over_banner)
             .absolute()
             .top(px(8.))
             .right(px(8.))
@@ -3710,6 +3776,27 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn the_ring_round_an_avatar_is_the_card_in_one_fill() {
+        let palette = |overlay: Rgba| Palette {
+            theme: None,
+            top: Rgba { r: 0., g: 1., b: 0.8, a: 1. },
+            bottom: Rgba { r: 0., g: 0., b: 0., a: 1. },
+            overlay: overlay.into(),
+            text: Hsla::default(),
+            subtle: Hsla::default(),
+            themed: true,
+        };
+        let dark = palette(Rgba { r: 0., g: 0., b: 0., a: 0.6 });
+        let ring = dark.ring(dark.top);
+        assert!(ring.r.abs() < 0.01 && (ring.g - 0.4).abs() < 0.01 && (ring.b - 0.32).abs() < 0.01);
+        assert_eq!(ring.a, 1.);
+        // Without an overlay it is the card's colour, see-through where the card is.
+        let plain = palette(Rgba { r: 0., g: 0., b: 0., a: 0. });
+        let glass = plain.ring(Rgba { a: 0.5, ..plain.top });
+        assert!((glass.g - 1.).abs() < 0.01 && (glass.a - 0.5).abs() < 0.01);
+    }
+
+    #[test]
     fn a_games_record_names_its_icon_in_media_only() {
         // The shape `GET /games` answers with (TRAFFIC/game-fortnite.json): `icon_hash` and `media.icon`, no top-level
         // `icon`. Module 744700 reads `media.icon` alone.
@@ -4020,7 +4107,24 @@ mod tests {
         assert_eq!(shown_bio(7, None), None);
         // Nothing but blank lines, plain or made of invisible characters, is no bio.
         assert_eq!(shown_bio(7, Some("\n".repeat(190))), None);
-        assert_eq!(shown_bio(7, Some("\u{3164}\n\u{2800} \n\u{200b}".to_owned())), None);
+        for nothing in [
+            "\u{3164}\n\u{2800} \n\u{200b}",
+            "\u{1d159}\n\n\n\u{1d159}",
+            "_ _\n\n\n_ _",
+            "** **\n\n\n** **",
+            "# \u{3164}\n-# \u{2800}",
+            "** \n\n\n **",
+        ] {
+            assert_eq!(shown_bio(7, Some(nothing.to_owned())), None, "{nothing:?}");
+        }
+        // What a person can see stays: separators, a bullet, a quote bar, a spoiler, an underline.
+        for seen in ["____", "---", "***", "- \u{3164}", "> \u{3164}", "||\u{3164}||", "__ __"] {
+            assert_eq!(shown_bio(7, Some(seen.to_owned())).as_deref(), Some(seen));
+        }
+        assert_eq!(
+            shown_bio(7, Some("one\n_ _\n_ _\n_ _\n_ _\ntwo".to_owned())).as_deref(),
+            Some("one\n\n\ntwo"),
+        );
         assert_eq!(
             shown_bio(7, Some(format!("\n\n one\n\ntwo{}three  \n\n", "\n".repeat(100)))).as_deref(),
             Some(" one\n\ntwo\n\n\nthree  "),

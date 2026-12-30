@@ -307,6 +307,24 @@ fn party_status_text(listening: bool, size: u32, max: Option<u32>) -> String {
     }
 }
 
+/// A Listen Along invite is a message. Its lifetime follows the party, even if
+/// the sender's presence is hidden in the member list.
+fn listen_along_host(
+    presence: &dc_state::presence::PresenceStore,
+    author: Id,
+    party: Option<&str>,
+) -> Option<(Id, serde_json::Value)> {
+    let host = party
+        .and_then(|id| id.strip_prefix(dc_state::spotify::PARTY_PREFIX))
+        .and_then(|id| id.parse().ok());
+    [Some(author), host].into_iter().flatten().find_map(|user| {
+        let (_, act) = presence.spotify_activity_for_sync(user)?;
+        party
+            .is_none_or(|id| act["party"]["id"].as_str() == Some(id))
+            .then(|| (user, act.clone()))
+    })
+}
+
 impl Root {
     /// Renders an activity invite / listening party / request-to-stream embed inside chat
     /// message accessories (`app/src/ui.rs` `Root::accessories`, module 584283).
@@ -336,22 +354,9 @@ impl Root {
         let variant = match activity_kind {
             ACTIVITY_LISTEN => {
                 let invite_party = message.extra.activity_party_id.as_deref();
-                let party_host = invite_party
-                    .and_then(|pid| pid.strip_prefix(dc_state::spotify::PARTY_PREFIX))
-                    .and_then(|raw| raw.parse::<Id>().ok());
-                let resolved = [Some(message.author.id), party_host]
-                    .into_iter()
-                    .flatten()
-                    .find_map(|candidate| {
-                        let (_, act) = self.stores.presence.spotify_activity_merged(candidate)?;
-                        let act_party = act["party"]["id"].as_str();
-                        if invite_party.is_none_or(|pid| act_party == Some(pid)) {
-                            Some((candidate, act.clone()))
-                        } else {
-                            None
-                        }
-                    });
-                if let Some((host_id, act)) = resolved {
+                if let Some((host_id, act)) =
+                    listen_along_host(&self.stores.presence, message.author.id, invite_party)
+                {
                     let track = act["details"]
                         .as_str()
                         .filter(|s| !s.is_empty())
@@ -639,6 +644,7 @@ impl Root {
                                 .child(
                                     details().child(title_text(track.clone())).child(
                                         div()
+                                            .min_w_0()
                                             .mt(px(2.))
                                             .font_weight(FontWeight(500.))
                                             .child(dc_intl::t("84qx9r")),
@@ -1083,11 +1089,13 @@ impl Root {
                             .py(px(10.))
                             .bg(rgba(0x00000033))
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .justify_between()
                             .gap(px(10.))
                             .child(
                                 div()
+                                    .min_w_0()
                                     .text_size(px(12.))
                                     .text_color(color("--text-muted"))
                                     .child(if *expired {
@@ -1099,6 +1107,8 @@ impl Root {
                             .child(
                                 div()
                                     .flex()
+                                    .flex_wrap()
+                                    .min_w_0()
                                     .items_center()
                                     .gap(px(8.))
                                     .when(*expired && *can_cloud_try, |row| {
@@ -1151,7 +1161,7 @@ impl Root {
                                             .text_size(px(13.))
                                             .font_weight(FontWeight(600.))
                                             .text_color(color("--control-primary-text-default"))
-                                            .child(label)
+                                            .child(div().min_w_0().truncate().child(label))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.put_app_toast(label.to_owned(), true, cx);
                                             }))
@@ -1757,7 +1767,8 @@ impl Root {
                     div()
                         .id(format!("activity-invite-btn-{prefix}-{idx}"))
                         .flex_none()
-                        .w(px(72.))
+                        .min_w(px(72.))
+                        .px(px(8.))
                         .h(px(32.))
                         .rounded(px(crate::ui::theme_radius(6.)))
                         .border_1()
@@ -1980,6 +1991,31 @@ impl Root {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hidden_hosts_listen_along_invite_stays_live_until_the_party_ends() {
+        let mut presence = dc_state::presence::PresenceStore::default();
+        presence.set_hidden_users(std::sync::Arc::new([2].into()));
+        presence.dispatch(
+            "PRESENCE_UPDATE",
+            &json!({"user":{"id":"2"},"status":"online","activities":[
+                {"type":2,"name":"Spotify","party":{"id":"spotify:2"},"sync_id":"track"}
+            ]}),
+        );
+        let party = Some("spotify:2");
+        assert!(presence.spotify_activity_merged(2).is_none());
+        for author in [2, 3] {
+            let (host, act) = listen_along_host(&presence, author, party).unwrap();
+            assert_eq!(host, 2);
+            assert_eq!(act["sync_id"], "track");
+        }
+        assert!(listen_along_host(&presence, 2, Some("spotify:9")).is_none());
+        presence.dispatch(
+            "PRESENCE_UPDATE",
+            &json!({"user":{"id":"2"},"status":"online","activities":[]}),
+        );
+        assert!(listen_along_host(&presence, 2, party).is_none());
+    }
 
     #[test]
     fn spotify_gradient_runs_between_the_two_leading_cover_colours() {

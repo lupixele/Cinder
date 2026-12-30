@@ -7,6 +7,7 @@
 //! Communities cards do. Not here yet: the skeleton while the answer is out (`tE`, shown only when the game has a
 //! website), the scroller's edge fade, the card's 4px lift on hover, smooth scrolling, and the way back to the
 //! profile when the channel is left (`setGameProfilePendingReturn`).
+use dc_state::local_time::ToLocal as _;
 use super::{Root, color};
 use dc_state::Id;
 use gpui::{AnyElement, Context, FontWeight, IntoElement, div, img, prelude::*, px};
@@ -289,7 +290,7 @@ fn aspect(media: &Picture) -> f64 {
 fn long_date(timestamp: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(timestamp)
         .map(|time| {
-            time.with_timezone(&chrono::Local)
+            time.to_local()
                 .format("%B %-d, %Y")
                 .to_string()
         })
@@ -704,6 +705,7 @@ impl Root {
                         .gap(px(4.))
                         .children(source.author_icon.as_ref().map(|_| {
                             div()
+                                .flex_none()
                                 .size(px(20.))
                                 .rounded(px(crate::ui::theme_radius(9999.)))
                                 .overflow_hidden()
@@ -711,6 +713,7 @@ impl Root {
                         }))
                         .child(
                             div()
+                                .min_w_0()
                                 .text_size(px(12.))
                                 .line_height(px(16.))
                                 .font_weight(FontWeight(600.))
@@ -877,6 +880,7 @@ impl Root {
                         .gap(px(8.))
                         .child(
                             div()
+                                .min_w_0()
                                 .text_size(px(20.))
                                 .line_height(px(24.))
                                 .font_weight(FontWeight(500.))

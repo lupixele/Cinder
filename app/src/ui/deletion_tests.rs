@@ -330,6 +330,46 @@ fn the_cross_on_a_group_row_asks_before_leaving() {
     });
 }
 
+/// The row that slides under a resting pointer when the one above it goes away is hovered at once, and so has its
+/// cross; it is let go when the pointer leaves it.
+#[test]
+fn the_row_that_slides_under_a_resting_pointer_is_hovered() {
+    const FIRST: Id = 210;
+    const NEXT: Id = 211;
+    run(|app| {
+        let (root, _queue, cx) = windowed(app);
+        cx.simulate_resize(gpui::size(px(1280.), px(720.)));
+        for (id, last) in [(FIRST, 9_u64 << 22), (NEXT, 8 << 22)] {
+            gw(
+                &root,
+                cx,
+                "CHANNEL_CREATE",
+                json!({"id": id.to_string(), "type": 3, "name": "group", "last_message_id": last.to_string(),
+                    "owner_id": OTHER.to_string(),
+                    "recipients": [{"id": OTHER.to_string(), "username": "other"}]}),
+            );
+        }
+        root.update(cx, |root, cx| {
+            root.hovered_dm = Some(FIRST);
+            super::regions::wake(cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let cross = cx.debug_bounds("group-leave-cross").expect("the cross of the hovered row");
+        cx.simulate_mouse_move(cross.center(), None, gpui::Modifiers::none());
+        cx.run_until_parked();
+        root.read_with(cx, |root, _| assert_eq!(root.hovered_dm, Some(FIRST)));
+
+        gw(&root, cx, "CHANNEL_DELETE", json!({"id": FIRST.to_string(), "type": 3}));
+        cx.run_until_parked();
+        root.read_with(cx, |root, _| assert_eq!(root.hovered_dm, Some(NEXT)));
+
+        cx.simulate_mouse_move(point(px(1000.), px(400.)), None, gpui::Modifiers::none());
+        cx.run_until_parked();
+        root.read_with(cx, |root, _| assert_eq!(root.hovered_dm, None));
+    });
+}
+
 /// ChannelSectionStore (module 799704) `THREAD_DELETE`: the sidebar showing the deleted thread closes.
 #[test]
 fn the_thread_beside_closes_when_its_thread_is_deleted() {
@@ -471,6 +511,28 @@ fn channel_settings_close_when_their_server_goes() {
         );
         root.read_with(cx, |root, _| assert!(root.channel_settings.is_some()));
         gw(&root, cx, "GUILD_DELETE", json!({"id": GUILD.to_string()}));
+        root.read_with(cx, |root, _| assert!(root.channel_settings.is_none()));
+    });
+}
+
+/// "Edit Thread" (module 200273) opens the same settings for a thread, which close with it.
+#[test]
+fn a_thread_has_settings_which_close_when_it_is_deleted() {
+    run(|app| {
+        let (root, _queue, cx) = windowed(app);
+        root.update_in(cx, |root, window, cx| {
+            root.select(GUILD, Some(SECOND));
+            root.open_channel_settings(THREAD, window, cx);
+            assert!(root.channel_settings.as_ref().is_some_and(|open| open.channel == THREAD));
+            assert!(root.channel_settings_layer(cx).is_some());
+        });
+        gw(
+            &root,
+            cx,
+            "THREAD_DELETE",
+            json!({"id": THREAD.to_string(), "guild_id": GUILD.to_string(),
+                "parent_id": SECOND.to_string(), "type": 11}),
+        );
         root.read_with(cx, |root, _| assert!(root.channel_settings.is_none()));
     });
 }

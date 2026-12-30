@@ -45,8 +45,11 @@ pub(in crate::ui) fn nitro_ribbon_icon() -> Arc<gpui::Image> {
 }
 /// The official Linux client's picker: the desktop's own picker (the ScreenCast portal) chooses the screen or window,
 /// so the Applications tab offers "Share entire screen" and "Share a window" instead of a grid of sources, and there is
-/// no Entire Screen tab. The stream's sound is chosen per application in the options menu instead.
-const PORTAL_PICKER: bool = cfg!(target_os = "linux");
+/// no Entire Screen tab. The stream's sound is chosen per application in the options menu instead. An X11 desktop
+/// without that portal gets the grid, as Windows does; that is known once the first list has arrived.
+fn portal_picker() -> bool {
+    screen::desktop_picks()
+}
 /// Where the per-application sound choice is kept (not in the pinned client, which has none).
 const AUDIO_STORE_KEY: &str = "GravecordStreamAudio";
 
@@ -835,7 +838,8 @@ pub(super) fn prepare_picker_sources(
 
 /// Resolves a picked window against detected running games (`startStreamWithSource`, module 474834): when a picked
 /// window belongs to a detected game eligible for application following, returns its [`StreamDirector`] and the
-/// resolved target window (which redirects a launcher pick to the running game window when one exists).
+/// resolved target window (which redirects a launcher pick to the running game window when one exists). Of a process
+/// with more than one window the picked one is shared.
 #[cfg(any(test, all(windows, not(feature = "capture"))))]
 pub(super) fn resolve_picked_window_share(
     source_id: SourceId,
@@ -855,7 +859,14 @@ pub(super) fn resolve_picked_window_share(
     if !dc_state::running_games::should_follow_game(matched.application_id.as_deref()) {
         return None;
     }
-    dc_state::running_games::StreamDirector::begin(apps, matched.pid)
+    let pid = matched.pid;
+    let mut apps = apps.to_vec();
+    if picked_pid == Some(pid) {
+        for app in apps.iter_mut().filter(|app| app.pid == pid) {
+            app.window_handle = Some(hwnd);
+        }
+    }
+    dc_state::running_games::StreamDirector::begin(&apps, pid)
 }
 
 /// The last listing, kept between opens so the picker paints at once: sources, thumbnails and icons.
@@ -903,7 +914,7 @@ static FAKE_DEVICES: std::sync::Mutex<Vec<dc_media::camera::CameraDevice>> =
 #[cfg(feature = "capture")]
 static FAKE_INPUT_DEVICES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-/// Where the Go Live modal is, on a platform whose desktop picks the source ([`screen::DESKTOP_PICKS`]).
+/// Where the Go Live modal is, on a desktop that picks the source itself ([`screen::desktop_picks`]).
 #[derive(Clone, Debug, Default)]
 pub(super) enum Step {
     /// Choosing what kind of source to share.
@@ -1433,6 +1444,10 @@ impl Root {
         let account = self.stream_account();
         self.go_live = Some(State::new(generation, account));
         self.go_live_refresh(generation, cx);
+        // The start of the stream waits for this answer; it is ready long before a source is chosen.
+        #[cfg(not(any(test, feature = "capture")))]
+        cx.background_spawn(async { dc_media::check_hardware_encoders() })
+            .detach();
         cx.notify();
     }
 
@@ -2275,14 +2290,15 @@ impl Root {
         let fit_width = 960f32.min((f32::from(viewport.width) - 48.).max(0.));
         let fit_height = 608f32.min((f32::from(viewport.height) - 112.).max(0.));
         let choose_channel = state.game.as_ref().is_some_and(|game| game.choose_channel);
+        let portal_picker = portal_picker();
 
         let tab = |tab: Tab, label: &'static str, glyph: &'static str, cx: &mut Context<Root>| {
             let selected = state.tab == tab;
             div()
                 .id(SharedString::from(format!("golive-tab-{glyph}")))
                 .debug_selector(move || format!("golive-tab-{glyph}"))
-                .when(PORTAL_PICKER, |this| this.flex_1())
-                .when(!PORTAL_PICKER, |this| this.w(px(298.)))
+                .when(portal_picker, |this| this.flex_1())
+                .when(!portal_picker, |this| this.w(px(298.)))
                 .h(px(32.))
                 .rounded(px(crate::ui::theme_radius(8.)))
                 .flex()
@@ -2336,7 +2352,7 @@ impl Root {
                 "golive_tab_apps",
                 cx,
             ))
-            .when(!PORTAL_PICKER, |this| {
+            .when(!portal_picker, |this| {
                 this.child(tab(
                     Tab::Screen,
                     dc_intl::tr("Entire Screen"),
@@ -2526,7 +2542,7 @@ impl Root {
                         color("--interactive-text-default")
                     })
                 })
-                .child(label)
+                .child(div().min_w_0().truncate().child(label))
         };
         // `tI`: shown while HD is out of reach. It always reads SD; HD opens the upsell, and closing that closes the
         // picker.
@@ -2720,22 +2736,21 @@ impl Root {
                     .child(super::login::wandering_cubes())
                     .into_any_element(),
                 Content::NoDevices => self.go_live_no_devices(cx),
-                Content::Cards if PORTAL_PICKER && state.tab == Tab::Applications => {
+                Content::Cards if portal_picker && state.tab == Tab::Applications => {
                     match &state.step {
                         Step::Choose => self.go_live_portal_choices(cx),
                         Step::Picking { window } => go_live_picking(*window),
                         Step::Chosen(_) => self.go_live_chosen(state, (fit_width, fit_height), cx),
                     }
                 }
-                Content::Cards => div()
-                    .w_full()
-                    .flex()
-                    .flex_wrap()
-                    .content_start()
-                    .gap_x(px(16.))
-                    .gap_y(px(24.))
-                    .children(cards)
-                    .into_any_element(),
+                Content::Cards => {
+                    // Less the border, `content_oszuaw`'s padding and the gutter.
+                    let columns = super::tile_rows::columns_in(fit_width - 66., 439., 16.);
+                    super::tile_rows::tile_rows(columns, 16., cards)
+                        .w_full()
+                        .gap(px(24.))
+                        .into_any_element()
+                }
             }
         };
 
@@ -3000,7 +3015,7 @@ impl Root {
                                         20.,
                                         "--interactive-icon-default",
                                     ))
-                                    .child(source.name.clone()),
+                                    .child(div().min_w_0().child(source.name.clone())),
                             )
                             .child(
                                 div()
@@ -4334,10 +4349,12 @@ fn item_label(label: AnyElement, subtext: Option<String>, tint: Tint) -> gpui::D
     div()
         .flex_grow(1.)
         .flex_shrink(1.)
+        .min_w_0()
         .flex()
         .flex_col()
         .child(
             div()
+                .truncate()
                 .text_size(px(14.))
                 .line_height(px(18.))
                 .font_weight(FontWeight(500.))
@@ -4362,7 +4379,7 @@ pub(super) fn premium_label(text: String) -> AnyElement {
         .items_center()
         .gap(px(4.))
         .mr(px(32.))
-        .child(text)
+        .child(div().min_w_0().child(text))
         .child(
             svg()
                 .path("icons/nitro_wheel.svg")
@@ -4470,8 +4487,9 @@ pub(super) fn icon_row(
         )
         .child(
             div()
-                .flex_1()
-                .whitespace_nowrap()
+                .flex_auto()
+                .min_w_0()
+                .truncate()
                 .text_size(px(14.))
                 .line_height(px(18.))
                 .font_weight(FontWeight(500.))
@@ -4490,9 +4508,23 @@ pub(super) fn caret_row(
     cx: &mut Context<Root>,
     run: impl Fn(&mut Root, bool, &mut Context<Root>) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
+    caret_row_with(id, label, None, open, tint, cx, run)
+}
+
+/// [`caret_row`] with a subtext under its label: 52px, more when the subtext wraps (`white-space: normal`).
+pub(super) fn caret_row_with(
+    id: impl Into<gpui::ElementId>,
+    label: &str,
+    subtext: Option<String>,
+    open: bool,
+    tint: Tint,
+    cx: &mut Context<Root>,
+    run: impl Fn(&mut Root, bool, &mut Context<Root>) + 'static,
+) -> gpui::Stateful<gpui::Div> {
     let run = std::rc::Rc::new(run);
     let hovered = run.clone();
     item(id, 36., tint)
+        .when(subtext.is_some(), |this| this.h_auto().min_h(px(52.)))
         .when(open, |this| {
             this.bg(tint("--interactive-background-hover"))
                 .rounded(px(crate::ui::theme_radius(4.)))
@@ -4511,7 +4543,7 @@ pub(super) fn caret_row(
                 .whitespace_nowrap()
                 .child(SharedString::from(label.to_owned()))
                 .into_any_element(),
-            None,
+            subtext,
             tint,
         ))
         .child(
@@ -5219,6 +5251,30 @@ mod tests {
         assert!(resolve_picked_window_share(SourceId::Window(0x9999), Some(1111), &apps).is_none());
         // Picking a display does not engage game following.
         assert!(resolve_picked_window_share(SourceId::Display(1), None, &apps).is_none());
+    }
+
+    #[test]
+    fn the_picked_window_of_a_game_with_a_log_window_is_shared() {
+        use dc_state::running_games::StreamApp;
+        let (game, log) = (0x20, 0x10);
+        // Minimized behind the client, the game was not the process's main window.
+        for main in [game, log] {
+            let apps = vec![StreamApp {
+                application_id: Some("1".to_owned()),
+                name: "Game".to_owned(),
+                pid: 7,
+                pid_path: vec![7],
+                window_handle: Some(main),
+                exe_name: "game.exe".to_owned(),
+                is_launcher: false,
+            }];
+            for picked in [game, log] {
+                let (director, target) =
+                    resolve_picked_window_share(SourceId::Window(picked), Some(7), &apps).unwrap();
+                assert_eq!(target.window_handle, Some(picked));
+                assert_eq!(director.current().window_handle, Some(picked));
+            }
+        }
     }
 
     #[test]

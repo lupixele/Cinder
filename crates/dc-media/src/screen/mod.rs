@@ -4,7 +4,7 @@
 //! Capture is Windows Graphics Capture over the `windows` crate, the encoder is Media Foundation hardware H.264 with
 //! openh264 as the fallback, and the audio is WASAPI process loopback: the shared window's process tree only, or for a
 //! display everything but this process tree. On Linux the ScreenCast portal picks the source and GStreamer reads its
-//! PipeWire stream, encoded with openh264. Other platforms compile to stubs that return
+//! PipeWire stream, encoded with openh264; on X11 without that portal the X server is read directly. Other platforms compile to stubs that return
 //! [`crate::Error::Unsupported`].
 
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
@@ -17,6 +17,8 @@ mod settings;
 #[cfg(windows)]
 mod soundshare;
 mod sources;
+
+mod eyedropper;
 
 #[cfg(windows)]
 mod black_frame;
@@ -37,6 +39,10 @@ mod enumerate;
 mod exclusive;
 #[cfg(windows)]
 mod gdi;
+#[cfg(windows)]
+mod keep_shown;
+#[cfg(windows)]
+mod last_look;
 #[cfg(target_os = "linux")]
 #[path = "enumerate_linux.rs"]
 mod enumerate;
@@ -44,6 +50,8 @@ mod enumerate;
 mod portal;
 #[cfg(any(windows, target_os = "linux"))]
 mod worker;
+#[cfg(any(target_os = "linux", test))]
+mod x11;
 
 use crate::convert::{PixelOrder, Raw, downscale_rgba};
 use crate::{Error, Picture, Result};
@@ -53,6 +61,7 @@ pub use audio::{
     AudioApplication, AudioCapture, AudioChunk, AudioMode, AudioSelection, CHOOSES_APPLICATIONS,
     audio_applications, describe_application, set_audio_selection,
 };
+pub use eyedropper::pick_colour;
 pub use settings::{
     BITRATE_HIGH, BITRATE_MIN, BITRATE_OVERRIDE_MAX, BITRATE_OVERRIDE_MIN, BITRATE_STANDARD,
     FRAME_RATES, MAX_FPS, MAX_HEIGHT, MAX_WIDTH, Overrides, Resolution, Settings, SourceId,
@@ -79,15 +88,19 @@ pub struct Source {
     pub icon: Option<Picture>,
 }
 
-/// The displays and then the titled windows that can be shared, without this process's own windows.
+/// The displays and then the titled windows that can be shared, this process's own after the others.
 #[cfg(windows)]
 pub fn sources() -> Result<Vec<Source>> {
     enumerate::sources()
 }
 
-/// The desktop's picker chooses on Linux: one card for a window and one for a screen.
+/// Where the desktop's picker chooses, one card for a window and one for a screen; on X11 without one, the monitors and
+/// windows. The first call asks the desktop which it is, so never on the UI thread.
 #[cfg(target_os = "linux")]
 pub fn sources() -> Result<Vec<Source>> {
+    if x11::in_use() {
+        return x11::sources();
+    }
     Ok(enumerate::sources())
 }
 
@@ -118,6 +131,16 @@ pub fn window_source_fallback(_hwnd: u64, _fallback_name: &str) -> Option<Source
     None
 }
 
+/// Keeps a small picture of the game that fills the screen in front, for [`thumbnail`] once its window is minimized.
+/// Called every few seconds with the processes of the running games, and the one in front if it fills the screen.
+#[cfg(windows)]
+pub fn watch_fullscreen_game(running: &[u32], in_front: Option<u32>) {
+    last_look::watch(running, in_front);
+}
+
+#[cfg(not(windows))]
+pub fn watch_fullscreen_game(_running: &[u32], _in_front: Option<u32>) {}
+
 /// One picture of `source`, scaled down (never up) to fit `max_width` x `max_height`, RGBA.
 #[cfg(windows)]
 pub fn thumbnail(source: &SourceId, max_width: u32, max_height: u32) -> Result<Picture> {
@@ -127,11 +150,15 @@ pub fn thumbnail(source: &SourceId, max_width: u32, max_height: u32) -> Result<P
     worker::thumbnail(*source, max_width, max_height)
 }
 
-/// On Linux only a source the desktop's picker already chose ([`pick`]) has a picture; the cards have none.
+/// A source the desktop's picker already chose ([`pick`]) has a picture, and so has a monitor or window of the X
+/// server; the desktop picker's cards have none.
 #[cfg(target_os = "linux")]
 pub fn thumbnail(source: &SourceId, max_width: u32, max_height: u32) -> Result<Picture> {
     if max_width == 0 || max_height == 0 {
         return Err(Error::invalid("thumbnail size must be nonzero"));
+    }
+    if capture::read_directly(*source) {
+        return x11::thumbnail(*source, max_width, max_height);
     }
     if !capture::is_picked(*source) {
         return Err(Error::Unsupported("screen thumbnails before a pick"));
@@ -144,8 +171,26 @@ pub fn thumbnail(_source: &SourceId, _max_width: u32, _max_height: u32) -> Resul
     Err(Error::Unsupported("screen thumbnails"))
 }
 
-/// Whether the desktop's own picker chooses what is shared ([`pick`]), rather than a list this app makes.
-pub const DESKTOP_PICKS: bool = cfg!(target_os = "linux");
+/// Whether the desktop's own picker chooses what is shared ([`pick`]), rather than a list this app makes. On Linux it
+/// does until the first [`sources`] has found that it cannot. Never waits.
+pub fn desktop_picks() -> bool {
+    #[cfg(target_os = "linux")]
+    return !x11::known_in_use();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+/// Whether a running share of `source` sends only the sound of the window it shows, so the choice of applications
+/// ([`set_audio_selection`]) has no part in it.
+pub fn hears_own_window(source: SourceId) -> bool {
+    #[cfg(target_os = "linux")]
+    return x11::hears_window(source);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = source;
+        false
+    }
+}
 
 /// Opens the desktop's picker for a window (or a screen) and keeps what the user chose, for [`thumbnail`] and a
 /// share's [`Settings`]; returns the source that names it. Blocks until the user answers; `cancel` closes it.

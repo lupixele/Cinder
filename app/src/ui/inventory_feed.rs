@@ -326,7 +326,7 @@ impl Root {
                     20.,
                     "--text-muted",
                 )))
-                .child(text)
+                .child(div().min_w_0().truncate().child(text))
         };
         let text = |text: &'static str| {
             div()
@@ -536,7 +536,8 @@ impl Root {
         let entries = feed.entries.clone();
         let mut members = Vec::new();
         for entry in &entries {
-            if self.stores.members.get(guild_id, entry.author).is_none()
+            if self.shows_presence(entry.author)
+                && self.stores.members.get(guild_id, entry.author).is_none()
                 && self
                     .inventory
                     .requested_members
@@ -617,6 +618,7 @@ impl Root {
         };
         feed.entries
             .iter()
+            .filter(|entry| self.shows_presence(entry.author))
             .filter(|entry| entry.is_live() || !capped.contains(&entry.id))
             .filter(|entry| {
                 let presence = self.stores.presence.get(entry.author, None);
@@ -749,6 +751,7 @@ impl Root {
                 .child(icon(glyph, 12., tint))
                 .child(
                     div()
+                        .min_w_0()
                         .text_size(px(12.))
                         .line_height(px(16.))
                         .text_color(color("--text-subtle"))
@@ -769,6 +772,7 @@ impl Root {
                 .child(icon(glyph, 12., tint))
                 .child(
                     div()
+                        .min_w_0()
                         .font_features(super::voice_message::tnum())
                         .text_size(px(12.))
                         .line_height(px(16.))

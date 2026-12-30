@@ -11,6 +11,7 @@
 // have no caller where those paths are not built.
 #![cfg_attr(not(windows), allow(dead_code, unused_imports))]
 
+pub mod aac;
 pub mod av1_obu;
 pub mod background;
 pub mod boxes;
@@ -85,6 +86,13 @@ pub fn video_capabilities() -> VideoCapabilities {
             decode: dec.av1,
         },
     }
+}
+
+/// Opens each HEVC and AV1 hardware encoder of this machine once and takes the ones that do not open out of
+/// [`video_capabilities`]: a driver registers encoders its GPU does not have. Blocks for up to a second the first time;
+/// later calls return at once.
+pub fn check_hardware_encoders() {
+    encode::check_hardware_encoders();
 }
 
 /// One encoded video access unit (Annex B for H.264/HEVC, raw OBU temporal unit for AV1), as the encoders hand it over.

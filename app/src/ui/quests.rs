@@ -14,6 +14,7 @@
 //! experiment is off), `sD` (the All Quests list with its sort and filter popouts), `sM` (its empty states), `sZ`/`sX`
 //! (Claimed Quests) and `H` of module 863705 (the balance pill).
 
+use dc_state::local_time::ToLocal as _;
 use super::discover::{gutter_scrollbar, text};
 use super::motion::{PopKind, PopSide, Popout as _};
 use super::quest_bar::{QuestBarState, progress_badge_with_media};
@@ -1522,20 +1523,18 @@ impl Root {
             .min(460.)
             .max(avail.min(320.));
         vec![
-            div()
-                .mt(px(24.))
-                .w_full()
-                .flex_none()
-                .flex()
-                .flex_wrap()
-                .gap(px(20.))
-                .children(
-                    quests
-                        .iter()
-                        .enumerate()
-                        .map(|(idx, quest)| self.quest_tile(quest, idx == 0, card_w, cx)),
-                )
-                .into_any_element(),
+            super::tile_rows::tile_rows(
+                super::tile_rows::columns_in(avail, card_w, 20.),
+                20.,
+                quests
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, quest)| self.quest_tile(quest, idx == 0, card_w, cx)),
+            )
+            .mt(px(24.))
+            .w_full()
+            .flex_none()
+            .into_any_element(),
         ]
     }
 
@@ -3613,7 +3612,7 @@ impl Root {
             .and_then(|s| s.claimed_at.as_deref())
             .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
             .map(|at| {
-                let at = at.with_timezone(&chrono::Local);
+                let at = at.to_local();
                 format!(
                     "{}/{}",
                     chrono::Datelike::month(&at),
@@ -3724,8 +3723,8 @@ impl Root {
             .map_or(0., |layout| layout.gap * 3. + layout.border_width * 2.);
         let width = (self.viewport.0 - self.combined_sidebar_width() - chrome_inset - 40. - GUTTER)
             .max(230.);
-        let columns = ((width + 24.) / (230. + 24.)).floor().max(1.);
-        let side = ((width - (columns - 1.) * 24.) / columns).min(330.);
+        let columns = super::tile_rows::columns_in(width, 230., 24.);
+        let side = ((width - (columns - 1) as f32 * 24.) / columns as f32).min(330.);
         let cards: Vec<AnyElement> = claimed
             .iter()
             .map(|quest| self.claimed_card(quest, side, cx))
@@ -3739,12 +3738,7 @@ impl Root {
             .items_center()
             .when(!cards.is_empty(), |this| {
                 this.child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(24.))
-                        .children(cards),
+                    super::tile_rows::tile_rows(columns, 24., cards).w_full(),
                 )
             })
             .when(empty, |this| {
@@ -4423,6 +4417,8 @@ impl Root {
             })
             .child(
                 div()
+                    .min_w_0()
+                    .truncate()
                     .text_size(px(13.))
                     .font_weight(gpui::FontWeight(600.))
                     .text_color(color("--text-strong"))
@@ -4686,6 +4682,7 @@ impl Root {
                         }))
                         .child(
                             div()
+                                .min_w_0()
                                 .flex()
                                 .flex_col()
                                 .gap(px(4.))
@@ -5241,7 +5238,7 @@ impl Root {
                             .text_size(px(13.))
                             .font_weight(gpui::FontWeight(600.))
                             .text_color(color("--control-primary-text-default"))
-                            .child(modal.cta_label.clone())
+                            .child(div().min_w_0().truncate().child(modal.cta_label.clone()))
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 if !cta_link_footer.is_empty() {
                                     cx.open_url(&cta_link_footer);
@@ -5578,7 +5575,7 @@ impl Root {
                                 .child(quest_reward_learn_more_text())
                                 .into_any_element(),
                             QuestRewardLearnMore::Icon => {
-                                icon("info_circle", 16., "--text-1").into_any_element()
+                                icon("circle_info", 16., "--white").into_any_element()
                             }
                         }),
                 )

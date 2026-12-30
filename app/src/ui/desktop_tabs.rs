@@ -32,7 +32,7 @@ pub(crate) struct ChannelTabsState {
 
 pub(super) struct Tab {
     pub(super) id: u64,
-    route: Route,
+    pub(super) route: Route,
     pub(super) pinned: bool,
     // The selected tab lends its history to Root. A pinned tab also keeps
     // a snapshot, in case a navigation forks it before the next render.
@@ -349,6 +349,17 @@ impl Root {
         cx.notify();
     }
 
+    /// ChannelTabs was turned on while "Desktop tabs" was off, which hides the plugin's bar too.
+    pub(super) fn show_tabs_for_plugin(&mut self) {
+        if self.desktop_tabs_enabled {
+            return;
+        }
+        self.desktop_tabs_enabled = true;
+        if !cfg!(test) && !crate::storage::settings_writes_blocked() {
+            crate::storage::set(ENABLED_KEY, serde_json::Value::Bool(true));
+        }
+    }
+
     pub(super) fn native_tabs_enabled(&self) -> bool {
         self.desktop_tabs_enabled && self.ready
             // A start-cache snapshot can be missing a DM or a server. Do
@@ -493,6 +504,36 @@ impl Root {
         }
     }
 
+    /// Makes the middle button on `row` open its channel in a tab behind the open one (`onAuxClick` of the channel, DM,
+    /// thread and server rows, module 753502, as Ctrl+Click does). A press held or dragged there autoscrolls the list
+    /// instead (`autoscroll::arm`).
+    pub(super) fn middle_click_tab<E: gpui::StatefulInteractiveElement>(
+        row: E,
+        guild: Option<Id>,
+        channel: Option<Id>,
+        cx: &Context<Self>,
+    ) -> E {
+        row.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(Self::keep_input_for_background_tab),
+        )
+        .on_mouse_down(
+            MouseButton::Middle,
+            cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                if this.native_tabs_enabled() {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    super::autoscroll::arm(&this.autoscroll, event.position, window, cx);
+                }
+            }),
+        )
+        .on_aux_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+            if event.is_middle_click() && !super::autoscroll::press_taken() {
+                this.background_tab(guild, channel, cx);
+            }
+        }))
+    }
+
     pub(super) fn background_tab(
         &mut self,
         guild: Option<Id>,
@@ -606,6 +647,23 @@ impl gpui::Render for DragLabel {
     }
 }
 
+/// The glyph of a channel's type, a thread's or a post's for one of those.
+pub(super) fn channel_glyph(guild: &dc_state::Guild, channel: Id) -> &'static str {
+    use dc_state::ChannelKind;
+    if guild.threads.iter().any(|thread| thread.id == channel) {
+        return "cp_thread";
+    }
+    let found = guild.channels.iter().find(|known| known.id == channel);
+    match found.map(|known| known.kind) {
+        Some(ChannelKind::Voice) => "clips_voice_on",
+        Some(ChannelKind::Other(5)) => "announcement_channel",
+        Some(ChannelKind::Other(13)) => "stage_channel",
+        Some(ChannelKind::Other(15)) => "forum_channel",
+        Some(ChannelKind::Other(16)) => "media_channel",
+        _ => "header_hash",
+    }
+}
+
 fn duration_text(seconds: u64) -> String {
     if seconds >= 3600 {
         format!(
@@ -672,17 +730,10 @@ impl Root {
                 }
                 let type_icon = if thread.is_some() {
                     "cp_thread"
-                } else if in_voice || found.is_some_and(|c| c.kind == dc_state::ChannelKind::Voice)
-                {
+                } else if in_voice || found.is_some_and(|c| c.kind == dc_state::ChannelKind::Voice) {
                     tab_voice_glyph(in_voice, has_stream)
                 } else {
-                    match found.map(|c| c.kind) {
-                        Some(dc_state::ChannelKind::Other(5)) => "announcement_channel",
-                        Some(dc_state::ChannelKind::Other(13)) => "stage_channel",
-                        Some(dc_state::ChannelKind::Other(15)) => "forum_channel",
-                        Some(dc_state::ChannelKind::Other(16)) => "media_channel",
-                        _ => "header_hash",
-                    }
+                    channel_glyph(g, channel)
                 };
                 let glyph = icon(
                     type_icon,

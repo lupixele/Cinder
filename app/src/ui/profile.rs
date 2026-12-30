@@ -31,6 +31,20 @@ pub(super) fn profile_key(user: Id) -> String {
     format!("profile:{user}")
 }
 
+/// `USER_PROFILE_FETCH_SUCCESS` of module 851767: of the mutual servers in a profile's answer only those in the server
+/// list are kept, in its order. The answer can name one the account does not see.
+pub(super) fn keep_known_servers(body: &mut serde_json::Value, guilds: &[dc_state::Guild]) {
+    let Some(servers) = body.get_mut("mutual_guilds").and_then(|list| list.as_array_mut()) else {
+        return;
+    };
+    let place = |server: &serde_json::Value| {
+        let id = server["id"].as_str()?.parse::<Id>().ok()?;
+        guilds.iter().position(|guild| guild.id == id)
+    };
+    servers.retain(|server| place(server).is_some());
+    servers.sort_by_key(place);
+}
+
 /// `getBadges` of the display profile (module 527212): the account's badges, then the server profile's
 /// (`guild_badges`, which module 851767 keeps with the guild member profile) when that server is the one in view.
 pub(super) fn display_badges(
@@ -75,7 +89,21 @@ impl Root {
         left: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let anchors = self.tip_anchors.clone();
+        self.mention_trigger(key, user, target, left, None, cx)
+    }
+
+    /// A profile trigger whose Shift+click mentions the person in the composer of `mention` instead (`S` of module
+    /// 21299 for the names in messages, the rows of module 408593 for the member list).
+    pub(super) fn mention_trigger(
+        &self,
+        key: String,
+        user: Id,
+        target: impl IntoElement,
+        left: bool,
+        mention: Option<Id>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let anchors = self.keeps_anchor().then(|| self.tip_anchors.clone());
         let stored = SharedString::from(key.clone());
         let lookup = stored.clone();
         let trigger = div()
@@ -103,7 +131,7 @@ impl Root {
         trigger
             .on_mouse_up(
                 gpui::MouseButton::Right,
-                cx.listener(move |this, event: &gpui::MouseUpEvent, _, cx| {
+                self.on_row(cx, move |this, event: &gpui::MouseUpEvent, _, cx| {
                     let guild = this.guild;
                     this.open_context_menu(
                         super::context_menu::Target::User { user, guild },
@@ -117,7 +145,9 @@ impl Root {
             .child(
                 canvas(
                     move |bounds, _, _| {
-                        anchors.borrow_mut().insert(stored.clone(), bounds);
+                        if let Some(anchors) = &anchors {
+                            anchors.borrow_mut().insert(stored.clone(), bounds);
+                        }
                     },
                     |_, _, _, _| {},
                 )
@@ -130,8 +160,14 @@ impl Root {
                 gpui::MouseButton::Left,
                 cx.listener(move |this, _, _, _| this.press_profile(user)),
             )
-            .on_click(cx.listener(move |this, _, window, cx| {
+            .on_click(self.on_row(cx, move |this, event: &gpui::ClickEvent, window, cx| {
                 cx.stop_propagation();
+                if event.modifiers().shift
+                    && let Some(channel) = mention
+                {
+                    this.mention_in(channel, user, window, cx);
+                    return;
+                }
                 let anchor = this.tip_anchors.borrow().get(&lookup).copied();
                 if let Some(anchor) = anchor {
                     this.open_profile(user, anchor, left, cx);
@@ -502,7 +538,14 @@ impl Root {
                             .rounded_t(px((crate::ui::theme_radius(8.) - 2.).max(0.)))
                             .object_fit(gpui::ObjectFit::Cover)
                     }))
-                    .children(live_banner),
+                    .children(live_banner)
+                    // Not in the pinned client: ViewIcons opens the picture (`plugin_hooks/view_icons.rs`).
+                    .children(self.view_icons_banner(
+                        "self-popout-banner",
+                        user.id,
+                        self.guild,
+                        cx,
+                    )),
             )
             // `avatar_WRLIGC`: 80px, ringed by 6px of the card, its status dot at the lower right.
             .child(
@@ -512,12 +555,10 @@ impl Root {
                     .top(px(53.))
                     .size(px(92.))
                     .rounded(px(crate::ui::theme_radii().avatar_or(46.)))
-                    .bg(palette.top)
+                    .bg(palette.ring(palette.top))
                     .child(
                         div()
                             .size(px(92.))
-                            .rounded(px(crate::ui::theme_radii().avatar_or(46.)))
-                            .bg(palette.overlay)
                             .flex()
                             .items_center()
                             .justify_center()
@@ -529,6 +570,7 @@ impl Root {
                                 ),
                                 div()
                                     .id("self-popout-avatar")
+                                    .map(super::plugin_hooks::over_banner)
                                     .group("self-popout-avatar")
                                     .relative()
                                     .size(px(80.))
@@ -537,7 +579,7 @@ impl Root {
                                     .child(self.profile_avatar_hoverable(
                                         &user,
                                         self.guild,
-                                        &self.stores.status,
+                                        self.live_status(),
                                         "self-popout-avatar",
                                         cx,
                                     ))
@@ -561,6 +603,7 @@ impl Root {
             });
         // The button on the banner is on the top layer, above the profile effect, so it is drawn after it.
         let more = div()
+            .map(super::plugin_hooks::over_banner)
             .absolute()
             .top(px(8.))
             .right(px(12.))
@@ -775,7 +818,7 @@ impl Root {
             .children(self.checkpoint_user_profile_popout_card(&palette, cx))
             .children(
                 self.guild
-                    .and_then(|guild| self.popout_roles(guild, user.id, cx)),
+                    .and_then(|guild| self.profile_role_chips_for(guild, user.id, palette.text, cx)),
             )
             .children(self.song_spotlight_profile_section(user.id, false, cx))
             .children(self.last_activity_profile_section(
@@ -1050,8 +1093,8 @@ fn upsell(premium: bool, modal: bool, cx: &mut Context<Root>) -> impl IntoElemen
             div()
                 .id(id)
                 .cursor_pointer()
-                .when(!modal, |button| button.flex_1())
-                .when(modal, |button| button.flex_none().px(px(11.)))
+                .when(!modal, |button| button.flex_1().min_w_0().px(px(4.)))
+                .when(modal, |button| button.flex_none().max_w_full().px(px(11.)))
                 .h(px(32.))
                 .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
@@ -1066,7 +1109,7 @@ fn upsell(premium: bool, modal: bool, cx: &mut Context<Root>) -> impl IntoElemen
                 .font_weight(FontWeight(500.))
                 .text_color(color("--control-secondary-text-default"))
                 .child(icon(icon_name, 20., "--control-secondary-text-default"))
-                .child(label)
+                .child(div().min_w_0().truncate().child(label))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.status_popout = None;
                     this.profile = None;
@@ -1093,12 +1136,13 @@ fn upsell(premium: bool, modal: bool, cx: &mut Context<Root>) -> impl IntoElemen
         .child(
             div()
                 .mb(px(12.))
-                .h(px(18.))
+                .min_h(px(18.))
                 .flex()
                 .items_center()
                 .justify_between()
                 .child(
                     div()
+                        .min_w_0()
                         .text_size(px(14.))
                         .line_height(px(18.))
                         .text_color(color("--text-strong"))
@@ -1120,6 +1164,7 @@ fn upsell(premium: bool, modal: bool, cx: &mut Context<Root>) -> impl IntoElemen
         .child(
             div()
                 .flex()
+                .when(modal, |row| row.flex_wrap())
                 .gap(px(8.))
                 .child({
                     let (icon_name, label) = upsell_first_button(premium);

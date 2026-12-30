@@ -1,6 +1,7 @@
 //! The leaderboard widget (`LEADERBOARD` of module 220744, stylesheets 219047, 870087, 189043, 515746, 848966 and
 //! 460614): the podium, the ranking, the current user's own row and the widget in full.
 
+use dc_state::local_time::ToLocal as _;
 use super::super::modal::{self, Tone};
 use super::super::tooltip::{Body, Side, Tip};
 use super::super::{Root, color, full_profile, icon, motion, settings, threads, timestamps};
@@ -236,7 +237,7 @@ fn badge(week_start: i64, now: i64) -> (i64, bool, String) {
 }
 
 fn local(millis: i64) -> Option<DateTime<Local>> {
-    DateTime::<Utc>::from_timestamp_millis(millis).map(|time| time.with_timezone(&Local))
+    DateTime::<Utc>::from_timestamp_millis(millis).map(|time| time.to_local())
 }
 
 /// `endDate`: in the calendar's words while it is less than two days away.
@@ -514,7 +515,7 @@ impl Root {
         in_modal: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let now = Local::now();
+        let now = dc_state::local_time::local_now();
         let (end, ended, label) = badge(board.week_start, now.timestamp_millis());
         let when = local(end).map_or_else(String::new, |end| end_words(end, now));
         let (name, question) = stat_copy(board.stat);
@@ -684,6 +685,7 @@ impl Root {
                 table.list_key()
             )))
             .max_h(px(most))
+            .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&scroll)
             .px(px(LIST_PADDING))
@@ -699,6 +701,7 @@ impl Root {
         });
         let area = div()
             .relative()
+            .when(in_modal, |area| area.min_h_0().flex().flex_col())
             .child(list)
             .children(shade)
             .children(floating)
@@ -707,6 +710,7 @@ impl Root {
         div()
             .flex()
             .flex_col()
+            .when(in_modal, |body| body.min_h_0())
             .child(area)
             .child(self.leaderboard_footer(place, board, in_modal, cx))
             .into_any_element()
@@ -1131,6 +1135,8 @@ impl Root {
                     .relative()
                     .p(px(8.))
                     .flex()
+                    .flex_wrap()
+                    .justify_end()
                     .items_center()
                     .gap(px(8.))
                     .child(
@@ -1146,7 +1152,7 @@ impl Root {
                     .child(
                         div()
                             .flex_1()
-                            .min_w(px(0.))
+                            .min_w(px(80.))
                             .flex()
                             .flex_col()
                             .child(self.hub_colored_name(guild, me, name, 14.))
@@ -1185,10 +1191,14 @@ impl Root {
             .items_center()
             .gap(px(4.))
             .child(icon("mod_refresh", 12., "--icon-subtle"))
-            .child(text(12., 500., "--text-subtle").child(dc_intl::t("/nma+a")));
+            .child(
+                text(12., 500., "--text-subtle")
+                    .min_w_0()
+                    .child(dc_intl::t("/nma+a")),
+            );
         let content = match board.computed_at.and_then(local) {
             Some(computed) => {
-                let when = timestamps::calendar_time(computed, Local::now(), false).to_lowercase();
+                let when = timestamps::calendar_time(computed, dc_state::local_time::local_now(), false).to_lowercase();
                 self.with_tip(
                     place.id(if in_modal { "updated-modal" } else { "updated" }),
                     Tip::body(
@@ -1204,6 +1214,7 @@ impl Root {
             None => content.into_any_element(),
         };
         div()
+            .flex_none()
             .border_t_1()
             .border_color(color("--border-subtle"))
             .when(in_modal, |footer| footer.pt(px(4.)))
@@ -1451,6 +1462,7 @@ impl Root {
             cx.notify();
         };
         let header = div()
+            .flex_none()
             .border_b_1()
             .border_color(color("--border-subtle"))
             .pt(px(8.))

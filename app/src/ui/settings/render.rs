@@ -25,8 +25,61 @@ fn description_max_width(window: &mut Window) -> Pixels {
     measure(window, "0", 14., 400.) * 70.
 }
 
-pub(super) fn measure_text(window: &mut Window, text: &str, size: f32, weight: f32) -> Pixels {
+pub(in crate::ui) fn measure_text(
+    window: &mut Window,
+    text: &str,
+    size: f32,
+    weight: f32,
+) -> Pixels {
     measure(window, text, size, weight)
+}
+
+/// The rows `text` takes in a box `width` wide. The text system breaks the lines itself, so a long word and a script
+/// without spaces count as they are drawn.
+pub(in crate::ui) fn wrapped_rows(
+    window: &mut Window,
+    text: &str,
+    size: f32,
+    weight: f32,
+    width: f32,
+) -> usize {
+    if !text.contains('\n') && measure(window, text, size, weight) <= px(width) {
+        return 1;
+    }
+    window
+        .text_system()
+        .shape_text(
+            SharedString::from(text.to_owned()),
+            px(size),
+            &[text_run(text, weight)],
+            Some(px(width)),
+            None,
+        )
+        .map(|lines| {
+            lines
+                .iter()
+                .map(|line| line.wrap_boundaries().len() + 1)
+                .sum::<usize>()
+        })
+        .unwrap_or(1)
+        .max(1)
+}
+
+fn text_run(text: &str, weight: f32) -> TextRun {
+    let mut run_font: Font = font(crate::ui::ui_font());
+    run_font.weight = FontWeight(weight);
+    run_font.features = kerning();
+    run_font.letter_spacing = crate::ui::ui_letter_spacing();
+    // The families the root's text style falls back to: letters gg sans has not are as wide as they are drawn.
+    run_font.fallbacks = Some(crate::intl::font_fallbacks());
+    TextRun {
+        len: text.len(),
+        font: run_font,
+        color: gpui::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    }
 }
 
 /// The widest line of `text`; a line break ends a line as it does in the page.
@@ -69,21 +122,14 @@ fn measure(window: &mut Window, text: &str, size: f32, weight: f32) -> Pixels {
     if let Some(width) = hit {
         return width;
     }
-    let mut run_font: Font = font(crate::ui::ui_font());
-    run_font.weight = FontWeight(weight);
-    run_font.features = kerning();
-    run_font.letter_spacing = crate::ui::ui_letter_spacing();
-    let run = TextRun {
-        len: text.len(),
-        font: run_font,
-        color: gpui::black(),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
     let width = window
         .text_system()
-        .shape_line(SharedString::from(text.to_owned()), px(size), &[run], None)
+        .shape_line(
+            SharedString::from(text.to_owned()),
+            px(size),
+            &[text_run(text, weight)],
+            None,
+        )
         .width;
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
@@ -105,6 +151,15 @@ fn measure(window: &mut Window, text: &str, size: f32, weight: f32) -> Pixels {
     width
 }
 
+/// The widest piece of `text` that has no place to break. Chinese and Japanese break between any two characters.
+pub(super) fn longest_word(window: &mut Window, text: &str, size: f32, weight: f32) -> Pixels {
+    text.split(|c: char| {
+        c.is_whitespace() || matches!(c, '\u{2e80}'..='\u{9fff}' | '\u{ff00}'..='\u{ffef}')
+    })
+    .map(|word| measure(window, word, size, weight))
+    .fold(px(0.), Pixels::max)
+}
+
 /// Max-content and min-content widths of a label column: the title line and the description as one line,
 /// and the widest single word of either.
 pub(super) fn label_extent(
@@ -124,13 +179,9 @@ pub(super) fn label_extent(
     let widest = measure(window, label, 16., 500.)
         .max(measure(window, &text, 14., 400.).min(description_cap));
     let max_content = (measure(window, label, 16., 500.) + badge_width).max(widest);
-    let mut min_content = badge_width;
-    for word in label.split_whitespace() {
-        min_content = min_content.max(measure(window, word, 16., 500.));
-    }
-    for word in text.split_whitespace() {
-        min_content = min_content.max(measure(window, word, 14., 400.));
-    }
+    let min_content = badge_width
+        .max(longest_word(window, label, 16., 500.))
+        .max(longest_word(window, &text, 14., 400.));
     (max_content, min_content)
 }
 
@@ -305,6 +356,7 @@ fn label_block_with(
         .gap(px(8.))
         .child(
             div()
+                .min_w_0()
                 .text_size(px(16.))
                 .line_height(px(20.))
                 .font_weight(FontWeight(500.))
@@ -571,6 +623,16 @@ pub(in crate::ui) fn plain_switch_with(
 /// `radioIndicator_oJuRbG`: a 20px ring, 2px stroke, with a fill and an 8px dot that grow in and out (the
 /// `fillIn`, `dotIn`, `fillOut` and `dotOut` keyframes, in `motion::controls`).
 pub(crate) fn radio_dot(selected: bool) -> impl IntoElement {
+    radio_indicator(selected, 2., None)
+}
+
+/// The indicator of a row that is the hover group `row`: it takes its hover colours, chosen or not, from the pointer
+/// anywhere on the row, and its ring is 1px (a stroke of 2 in a 40 unit box drawn 20px wide, module 771871).
+pub(crate) fn row_radio_dot(selected: bool, row: SharedString) -> impl IntoElement {
+    radio_indicator(selected, 1., Some(row))
+}
+
+fn radio_indicator(selected: bool, line: f32, row: Option<SharedString>) -> impl IntoElement {
     use gpui::InteractiveElement as _;
     let ring_border = color("--radio-border-selected-default");
     let ring_background = color("--radio-background-selected-default");
@@ -579,17 +641,22 @@ pub(crate) fn radio_dot(selected: bool) -> impl IntoElement {
         .relative()
         .flex_none()
         .size(px(20.))
-        .rounded(px(crate::ui::theme_radius(9999.)))
-        .border_2()
+        .rounded(px(crate::ui::theme_radius(999.)))
+        .border(px(line))
         .border_color(color("--radio-border-default"))
         .bg(color("--radio-background-default"))
-        // `.radioGroupOption:not([data-selected]):hover .outerRadioBase` (311913), read on the indicator itself.
+        // `.radioGroupOption:not([data-selected]):hover .outerRadioBase` (311913), read on the row, or on the
+        // indicator itself when it has none.
         .when(!selected, |this| {
-            this.hover(|style| {
+            let hovered = |style: gpui::StyleRefinement| {
                 style
                     .bg(color("--radio-background-hover"))
                     .border_color(color("--radio-border-hover"))
-            })
+            };
+            match row.clone() {
+                Some(row) => this.group_hover(row, hovered),
+                None => this.hover(hovered),
+            }
         })
         .flex()
         .items_center()
@@ -606,13 +673,20 @@ pub(crate) fn radio_dot(selected: bool) -> impl IntoElement {
             div()
                 .id("radio-fill")
                 .absolute()
-                .left(px(-2.))
-                .top(px(-2.))
+                .left(px(-line))
+                .top(px(-line))
                 .size(px(20.))
-                .rounded(px(crate::ui::theme_radius(9999.)))
-                .border_2()
+                .rounded(px(crate::ui::theme_radius(999.)))
+                .border(px(line))
                 .border_color(ring_border)
                 .bg(ring_background)
+                .when_some(row, |this, row| {
+                    this.group_hover(row, |style| {
+                        style
+                            .bg(color("--radio-background-selected-hover"))
+                            .border_color(color("--radio-border-selected-hover"))
+                    })
+                })
                 .style_transition(move |style, id, _, _| {
                     style.opacity = Some(motion::controls::radio_fill(id, selected).opacity);
                 })
@@ -1959,6 +2033,7 @@ impl Root {
         let (uploading, spent) = self.upload_state();
         let busy = uploading || spent;
         div()
+            .flex_wrap()
             .flex()
             .gap(px(8.))
             .child(

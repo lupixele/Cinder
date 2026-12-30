@@ -954,6 +954,7 @@ impl Root {
                                         .justify_between()
                                         .child(
                                             div()
+                                                .min_w_0()
                                                 .text_size(px(18.))
                                                 .line_height(px(22.))
                                                 .font_weight(FontWeight(700.))
@@ -962,6 +963,7 @@ impl Root {
                                         )
                                         .child(
                                             div()
+                                                .flex_none()
                                                 .id("quest-disclosure-close-x")
                                                 .size(px(24.))
                                                 .flex()
@@ -1012,6 +1014,7 @@ impl Root {
                                                         .child(icon(ic, 16., "--icon-subtle"))
                                                         .child(
                                                             div()
+                                                                .min_w_0()
                                                                 .text_size(px(14.))
                                                                 .font_weight(FontWeight(500.))
                                                                 .text_color(color("--text-strong"))

@@ -651,6 +651,10 @@ fn edges(bounds: gpui::Bounds<gpui::Pixels>) -> (f32, f32, f32, f32) {
 }
 
 impl Video {
+    pub(super) fn sends_or_watches_a_stream(&self) -> bool {
+        !self.streams.is_empty()
+    }
+
     /// The owners of the streams this client sends or watches (plus any recently ended server-side).
     pub(super) fn held_owners(&self) -> Vec<u64> {
         let mut owners: Vec<u64> = self.streams.keys().map(|key| key.owner()).collect();
@@ -1171,14 +1175,19 @@ impl Root {
         // the self stream's video then). Additionally, when the main window is minimized, hidden, or covered at least
         // 95% by an opaque foreground window on the same monitor and neither the call popout nor the overlay video
         // window is showing video, pause all tile conversions/uploads; never pause merely because a smaller or
-        // translucent window took focus over fullscreen.
+        // translucent window took focus over fullscreen. Several windows can cover it completely together too: nothing
+        // of it is presented then (`memory_release`).
         let me = self.stores.current_user.as_ref().map(|me| me.id);
         let client_inactive = client_unfocused(cx);
-        let pause_own = client_inactive && pause_own_preview_unfocused();
+        // Not in the pinned client: NeverPausePreviews keeps the account's own preview playing.
+        let pause_own = client_inactive
+            && pause_own_preview_unfocused()
+            && !crate::plugin_on!("NeverPausePreviews");
         let overlay_keys = self.overlay_video_keys();
         let pause_all = !self.call_popped_out()
             && overlay_keys.is_empty()
             && (main_window_iconic(self.video.main_hwnd)
+                || !super::memory_release::effective_shown()
                 || (client_inactive && main_window_video_occluded(self.video.main_hwnd)));
         let was_paused = self.video.was_paused;
         self.video.was_paused = pause_all || pause_own;
@@ -1610,6 +1619,7 @@ impl Root {
         use super::video_tiles::Shown;
         let scale = self.video.scale.get().max(1.);
         let shown = match shown {
+            Shown::Overlay => Shown::Overlay,
             _ if self.call_popped_out() => Shown::Whole,
             Shown::Contain(w, h) => Shown::Contain(w * scale, h * scale),
             Shown::Cover(w, h) => Shown::Cover(w * scale, h * scale),
@@ -2682,7 +2692,7 @@ impl Root {
 
     /// The call is left: every stream watched or sent in it ends, and no watch waits for it any more.
     pub(crate) fn streams_stop_all(&mut self, cx: &mut Context<Self>) {
-        if dc_media::screen::DESKTOP_PICKS && self.go_live.is_some() {
+        if dc_media::screen::desktop_picks() && self.go_live.is_some() {
             self.close_go_live(cx);
         }
         self.video.pending_watch = None;
@@ -3434,6 +3444,7 @@ impl Root {
         let expected_current = director.current().clone();
         let running: Vec<dc_state::running_games::Game> =
             self.detect.store.running_games().to_vec();
+        let (shared_pid, shared) = (expected_current.pid, expected_current.window_handle);
         cx.spawn(async move |this, cx| {
             let switched = cx
                 .background_executor()
@@ -3441,7 +3452,10 @@ impl Root {
                     let apps: Vec<StreamApp> = running
                         .iter()
                         .filter_map(|game| {
-                            let hwnd = game.pid.and_then(dc_detect::main_window);
+                            let hwnd = game.pid.and_then(|pid| {
+                                let shared = shared.filter(|_| pid == shared_pid);
+                                dc_detect::window_to_follow(pid, shared)
+                            });
                             StreamApp::from_game(game, hwnd)
                         })
                         .collect();

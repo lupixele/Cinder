@@ -239,9 +239,19 @@ impl<'a> VideoTrack<'a> {
             .map(|(w, h)| self.transform.display_dimensions(w, h))
     }
 
+    /// What the decoder learns about the stream before the first sample: the `av1C` box, or the HEVC parameter sets as
+    /// Annex B.
     pub(crate) fn extra_data(&self) -> Vec<u8> {
         match &self.params {
             CodecParams::Av1 { av1c, .. } => av1c.clone(),
+            CodecParams::Hevc { param_sets, .. } => {
+                let mut out = Vec::new();
+                for set in param_sets {
+                    out.extend_from_slice(&[0, 0, 0, 1]);
+                    out.extend_from_slice(set);
+                }
+                out
+            }
             _ => Vec::new(),
         }
     }
@@ -1174,6 +1184,38 @@ fn parse_mp4_track<'a>(file: &'a [u8], file_len: usize) -> Result<VideoTrack<'a>
         samples,
         total_100ns,
         reorder_depth,
+    })
+}
+
+/// The samples of a track that is not the picture.
+pub(crate) struct TrakSamples {
+    /// The offset and the length of each in the file.
+    pub(crate) located: Vec<(usize, usize)>,
+    /// When each plays as the track's time table alone says.
+    pub(crate) times: Vec<VodSample>,
+    pub(crate) length_100ns: i64,
+}
+
+/// The samples of the track at `trak_index` (0-based, in `moov` order) of an MP4 without fragments. `file` holds the
+/// `moov` box of a file of `file_len` bytes.
+pub(crate) fn trak_samples(
+    file: &[u8],
+    file_len: usize,
+    trak_index: usize,
+) -> Option<TrakSamples> {
+    let trak = boxes(child(file, b"moov")?)
+        .into_iter()
+        .filter(|entry| &entry.kind == b"trak")
+        .nth(trak_index)?;
+    let scale = mp4_timescale(path(trak.payload, &[b"mdia", b"mdhd"])?)?;
+    let stbl = path(trak.payload, &[b"mdia", b"minf", b"stbl"])?;
+    let located = mp4_samples(stbl, file_len)?;
+    let (times, length_100ns, _) =
+        mp4_vod_timing(child(stbl, b"stts")?, None, scale, &vec![true; located.len()])?;
+    Some(TrakSamples {
+        located,
+        times,
+        length_100ns,
     })
 }
 
@@ -2480,6 +2522,8 @@ mod tests {
         assert_eq!(htrack.codec(), VideoCodec::Hevc);
         assert_eq!(htrack.dimensions(), Some((64, 48)));
         assert_eq!(htrack.len(), 6);
+        // The decoder gets the parameter sets when it opens, so a stream it cannot decode fails right there.
+        assert!(dc_media::hevc::has_parameter_sets(&htrack.extra_data()));
     }
 
     #[test]

@@ -17,6 +17,8 @@
 
 use super::Keystroke;
 use crate::ui::Root;
+use crate::ui::chat_view::message_list_of;
+use crate::ui::thread_side::SideKind;
 use gpui::{
     App, BoxShadow, Context, FocusHandle, InteractiveElement, Styled, Window, point, px, rgba,
 };
@@ -225,6 +227,11 @@ impl Stops {
             .map(|(key, _)| key.clone())
     }
 
+    /// The key of the stop that had focus when the frame started.
+    pub(in crate::ui) fn focused_key(&self) -> Option<String> {
+        self.key_of(self.focused.borrow().as_ref()?)
+    }
+
     /// Whether `handle` is a stop of the group `name` as the last frame laid it out.
     pub(in crate::ui) fn in_group(&self, name: &str, handle: &FocusHandle) -> bool {
         self.groups
@@ -238,9 +245,13 @@ impl Stops {
     }
 
     /// The message a Tab into the list lands on: the first one at or below `first` row, or the newest.
-    pub(super) fn entry_message(&self, first: Option<usize>) -> Option<(FocusHandle, usize)> {
+    pub(super) fn entry_message(
+        &self,
+        list: &str,
+        first: Option<usize>,
+    ) -> Option<(FocusHandle, usize)> {
         let groups = self.groups.borrow();
-        let group = groups.iter().find(|group| group.name == "messages")?;
+        let group = groups.iter().find(|group| group.name == list)?;
         let pick = first
             .and_then(|first| {
                 group
@@ -252,15 +263,28 @@ impl Stops {
         Some((pick.handle.clone(), pick.row?))
     }
 
-    /// The id of the message that has focus, for the shortcuts that act on it.
-    pub(super) fn focused_message(&self, focused: &FocusHandle) -> Option<u64> {
+    /// The chat and the id of the message that has focus, for the shortcuts that act on it.
+    pub(super) fn focused_message(&self, focused: &FocusHandle) -> Option<(Option<SideKind>, u64)> {
         let groups = self.groups.borrow();
-        let group = groups.iter().find(|group| group.name == "messages")?;
-        group
-            .items
+        groups.iter().find_map(|group| {
+            let view = message_list_of(group.name)?;
+            let member = group
+                .items
+                .iter()
+                .find(|member| member.handle == *focused)?;
+            Some((view, member.id?))
+        })
+    }
+
+    /// How many stops the group `name` holds.
+    #[cfg(all(test, feature = "capture"))]
+    pub(in crate::ui) fn count(&self, name: &str) -> usize {
+        self.groups
+            .borrow()
             .iter()
-            .find(|member| member.handle == *focused)?
-            .id
+            .filter(|group| group.name == name)
+            .map(|group| group.items.len())
+            .sum()
     }
 
     /// The group name and key of the focused stop, for the harness.
@@ -417,7 +441,7 @@ impl Root {
         key: &str,
         cx: &mut App,
     ) -> E {
-        let handle = self.stop(&format!("tool-{key}"), cx);
+        let handle = self.stop(&self.view_name(format!("tool-{key}").into()), cx);
         let ringed = self.keyboard_mode() && self.keys.stops.has_focus(&handle);
         // These controls have no background, so the ring is a hollow frame, not a shadow.
         let element = tab_stop(
@@ -500,8 +524,10 @@ impl Root {
                 .focused(cx)
                 .is_some_and(|handle| crate::editor::is_field(&handle));
             if !typing {
-                // The primary button when the dialog has one (Enter confirms), else the first control.
-                match crate::ui::modal::dialog_primary() {
+                // The primary button when the dialog has one (Enter confirms), else the first control. The buttons of
+                // a bot's form do not ask for the focus (`autoFocus: false`, module 121338).
+                let form = self.interaction_ui.form.is_some();
+                match crate::ui::modal::dialog_primary().filter(|_| !form) {
                     Some(primary) => window.focus(&primary, cx),
                     None => window.focus_next(cx),
                 }
@@ -628,7 +654,7 @@ impl Root {
         let Some(focused) = focused else {
             return false;
         };
-        let landing = {
+        let (landing, view) = {
             let groups = self.keys.stops.groups.borrow();
             let Some(group) = groups
                 .iter()
@@ -641,7 +667,8 @@ impl Root {
             };
             let at = group.position(&focused).unwrap_or(0);
             let to = target(group.nav, step, at, group.items.len());
-            if to.is_none() && group.name == "messages" && keystroke.key == "down" {
+            let list = message_list_of(group.name);
+            let landing = if to.is_none() && list.is_some() && keystroke.key == "down" {
                 // Down from the last message goes to the text area (`onNavigateNextAtEnd`, 891522).
                 (None, true)
             } else {
@@ -652,17 +679,18 @@ impl Root {
                     }),
                     false,
                 )
-            }
+            };
+            (landing, list.flatten())
         };
         let (landing, to_composer) = landing;
         if to_composer {
-            self.focus_composer(window, cx);
+            self.in_view(view, |this| this.focus_composer(window, cx));
         }
         if let Some((handle, row)) = landing {
             window.focus(&handle, cx);
             self.reveal_settings_nav(&handle);
             if let Some(row) = row {
-                self.list.scroll_to_reveal_item(row);
+                self.in_view(view, |this| this.list.scroll_to_reveal_item(row));
             }
         }
         self.keys.set_modality(true);

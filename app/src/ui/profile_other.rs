@@ -13,7 +13,7 @@ use dc_state::Id;
 use gpui::{
     AnyElement, BoxShadow, Context, Entity, Focusable, FontWeight, Hsla, IntoElement, MouseButton,
     MouseDownEvent, Pixels, Point, ScrollHandle, Subscription, anchored, deferred, div, hsla, img,
-    linear_color_stop, linear_gradient, point, prelude::*, px, rgb,
+    linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -75,6 +75,44 @@ fn ordered_roles(guild: &dc_state::Guild, member: &dc_state::members::Member) ->
     ordered_role_ids(guild, &member.roles)
 }
 
+/// The colours of a role's chip on a profile (module 166005 `Y` and `$`, styles 434367), beside those of the role.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ChipPaint {
+    /// `.role_xL50-d`, and its override under `.custom-user-profile-theme`.
+    border: gpui::Rgba,
+    /// `.dotBorderBase_7RsUnm`: the circle under the dot of "Next to names".
+    dot_base: gpui::Rgba,
+    /// `.connectionRoleIcon_xL50-d`.
+    link: gpui::Rgba,
+    /// `.removeButton_xL50-d`, whatever the role's colour.
+    remove: gpui::Rgba,
+    remove_hover: gpui::Rgba,
+}
+
+impl ChipPaint {
+    fn of(palette: &super::dm_profile::Palette) -> Self {
+        Self {
+            border: palette.token(if palette.themed {
+                "--user-profile-border"
+            } else {
+                "--border-subtle"
+            }),
+            dot_base: palette.token("--text-strong"),
+            link: palette.token("--icon-default"),
+            remove: palette.token("--icon-subtle"),
+            remove_hover: palette.token("--icon-strong"),
+        }
+    }
+}
+
+/// A 12px icon of a role's chip, in the text colour around it.
+fn chip_icon(name: &str) -> gpui::Svg {
+    gpui::svg()
+        .path(format!("icons/{name}.svg"))
+        .size(px(12.))
+        .flex_none()
+}
+
 impl Root {
     pub(super) fn profile_role_chips(
         &self,
@@ -101,8 +139,9 @@ impl Root {
         user: Id,
         strong: Hsla,
         palette: &super::dm_profile::Palette,
+        cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        self.profile_role_chip_list(guild, user, strong, Some(palette), None)
+        self.profile_role_chip_list(guild, user, strong, Some(palette), Some(cx))
     }
 
     fn profile_role_chip_list(
@@ -146,12 +185,7 @@ impl Root {
                 &owned_palette
             }
         };
-        let border = palette.token(if palette.themed {
-            "--user-profile-border"
-        } else {
-            "--border-subtle"
-        });
-        let dot_halo = palette.token("--background-base-lowest");
+        let paint = ChipPaint::of(palette);
         // Not in the pinned client: BetterRoleDot can draw them with dots (`plugin_hooks/better_role_dot.rs`).
         let role_dot_style = self.popout_role_dots();
         let guild_shows_icons = guild.features.iter().any(|feature| feature == "ROLE_ICONS");
@@ -167,38 +201,18 @@ impl Root {
                     let tint = if role.color == 0 {
                         color("--primary-300")
                     } else {
-                        rgb(role.color)
+                        self.custom_color(role.color)
                     };
                     let indicator = match (role_dot_style, guild.role_colors_of(id)) {
-                        // `roleDot` (`m.W` of 545442): 12px halo with a 10px inner dot.
-                        (true, Some(colors)) => div()
+                        // `roleDot` (`W` of 545442 without its background).
+                        (true, Some(colors)) => {
+                            super::role_dot::dot_gradient_on(&colors, paint.dot_base)
+                                .mx(px(4.))
+                                .flex_none()
+                        }
+                        (true, None) => super::role_dot::dot_on(tint, paint.dot_base)
                             .mx(px(4.))
-                            .size(px(12.))
-                            .flex_none()
-                            .rounded(px(super::theme_radii().round_or(6.)))
-                            .bg(dot_halo)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                gpui::img(super::role_gradient::circle(&colors, 10, 1.))
-                                    .size(px(10.)),
-                            ),
-                        (true, None) => div()
-                            .mx(px(4.))
-                            .size(px(12.))
-                            .flex_none()
-                            .rounded(px(super::theme_radii().round_or(6.)))
-                            .bg(dot_halo)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                div()
-                                    .size(px(10.))
-                                    .rounded(px(super::theme_radii().round_or(5.)))
-                                    .bg(tint),
-                            ),
+                            .flex_none(),
                         // `roleCircle` (`m.R` of 545442): the gradient or solid tint on the 12px circle.
                         (false, Some(colors)) => div().mx(px(4.)).size(px(12.)).flex_none().child(
                             gpui::img(super::role_gradient::circle(&colors, 12, 1.)).size(px(12.)),
@@ -229,6 +243,7 @@ impl Root {
                     let weak_remove = self.weak.clone();
                     let me = self.stores.current_user.as_ref().map(|u| u.id);
                     let removable = can_add
+                        && self.stores.members.get(guild.id, user).is_some()
                         && !role.guild_connection
                         && !role.managed
                         && me.is_some_and(|me| {
@@ -246,7 +261,7 @@ impl Root {
                         .pl(px(2.))
                         .pr(px(if removable { 0. } else { 8. }))
                         .border_1()
-                        .border_color(border)
+                        .border_color(paint.border)
                         .rounded(px(super::theme_radii().sm_or(8.)))
                         .flex()
                         .items_center()
@@ -285,7 +300,7 @@ impl Root {
                             _ => indicator.into_any_element(),
                         })
                         .when(role.guild_connection, |this| {
-                            this.child(icon("share_link", 12., "--text-default"))
+                            this.child(chip_icon("share_link").mr(px(4.)).text_color(paint.link))
                         })
                         .child(
                             div()
@@ -319,15 +334,10 @@ impl Root {
                                     .items_center()
                                     .justify_center()
                                     .cursor_pointer()
-                                    .child(icon(
-                                        "sb_close",
-                                        12.,
-                                        if super::popout_roles::remove_icon_is_dark(role.color) {
-                                            "--primary-630"
-                                        } else {
-                                            "--interactive-icon-default"
-                                        },
-                                    ))
+                                    .text_color(paint.remove)
+                                    .hover(move |style| style.text_color(paint.remove_hover))
+                                    .child(chip_icon("sb_close"))
+                                    .on_mouse_up(gpui::MouseButton::Left, |_, _, app| app.stop_propagation())
                                     .on_click(move |_, _, app| {
                                         app.stop_propagation();
                                         let _ = weak_remove.update(app, |this, cx| {
@@ -519,7 +529,9 @@ impl Root {
                             .rounded_t(px((crate::ui::theme_radius(8.) - 2.).max(0.)))
                             .object_fit(gpui::ObjectFit::Cover)
                     }))
-                    .children(self.live_banner(id, 300., 105., cx)),
+                    .children(self.live_banner(id, 300., 105., cx))
+                    // Not in the pinned client: ViewIcons opens the picture (`plugin_hooks/view_icons.rs`).
+                    .children(self.view_icons_banner("popout-banner", id, self.guild, cx)),
             )
             .child(
                 // `avatar_WRLIGC clickable`: "View Full Profile".
@@ -529,12 +541,10 @@ impl Root {
                     .top(px(53.))
                     .size(px(92.))
                     .rounded(px(crate::ui::theme_radii().avatar_or(46.)))
-                    .bg(palette.top)
+                    .bg(palette.ring(palette.top))
                     .child(
                         div()
                             .size(px(92.))
-                            .rounded(px(crate::ui::theme_radii().avatar_or(46.)))
-                            .bg(palette.overlay)
                             .flex()
                             .items_center()
                             .justify_center()
@@ -547,6 +557,7 @@ impl Root {
                                     ),
                                     div()
                                         .id("popout-avatar")
+                                        .map(super::plugin_hooks::over_banner)
                                         .group("other-popout-avatar")
                                         .relative()
                                         .size(px(80.))
@@ -590,6 +601,7 @@ impl Root {
             // 476897's banner holds only the bot overflow menu (module 630891).
             div()
                 .parity("profile-actions")
+                .map(super::plugin_hooks::over_banner)
                 .absolute()
                 .top(px(14.))
                 .right(px(10.))
@@ -599,6 +611,7 @@ impl Root {
         } else {
             div()
                 .parity("profile-actions")
+                .map(super::plugin_hooks::over_banner)
                 .absolute()
                 .top(px(if private { 46. } else { 14. }))
                 .right(px(10.))
@@ -813,6 +826,12 @@ impl Root {
             .gap(px(12.))
             .children(self.profile_fetch_warning(id))
             .child(names)
+            .children(self.friend_request_notices(
+                &user,
+                super::relationship_write::location::USER_PROFILE_POPOUT,
+                &palette,
+                cx,
+            ))
             .when(!bot, |this| {
                 this.children(self.profile_mutuals("popout", id, &palette, cx))
             })
@@ -1167,13 +1186,20 @@ impl Root {
         )
     }
 
+    /// The server whose Mod View the popout of `user` offers.
+    pub(super) fn profile_mod_view_guild(&self, user: Id) -> Option<Id> {
+        // Not in the pinned client: ShowHiddenThings' showModView offers it on your own popout too
+        // (`plugin_hooks/show_hidden_things.rs`).
+        let own = self.stores.me().is_some_and(|me| me.id == user)
+            && !super::plugin_hooks::show_hidden_mod_view();
+        self.guild
+            .filter(|guild| !own && self.can_open_mod_view(*guild))
+    }
+
     /// Module 348434 `Z`: "Open in Mod View" first on the banner of a member of the server shown, for an account that
     /// may moderate it (985925 `q`), not on its own popout. It closes the popout.
     fn profile_mod_view_button(&self, user: Id, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let own = self.stores.me().is_some_and(|me| me.id == user);
-        let guild = self
-            .guild
-            .filter(|guild| !own && self.can_open_mod_view(*guild))?;
+        let guild = self.profile_mod_view_guild(user)?;
         let palette = self.profile_palette(user, self.guild, false);
         let light = palette
             .theme
@@ -1298,6 +1324,40 @@ mod tests {
         assert_eq!(message_border(true, true), None);
         assert_eq!(message_border(false, true), Some("--border-subtle"));
         assert_eq!(message_border(false, false), Some("--input-border-default"));
+    }
+
+    #[test]
+    fn a_role_chip_takes_the_colours_of_its_profile() {
+        let theme = super::super::profile_theme::ProfileTheme::new(
+            (0xffffff, 0xffffff),
+            None,
+            dc_tokens::Theme::Darker,
+            false,
+        );
+        assert!(theme.light());
+        let palette = |theme: Option<super::super::profile_theme::ProfileTheme>| {
+            super::super::dm_profile::Palette {
+                themed: theme.is_some(),
+                theme,
+                top: gpui::rgba(0),
+                bottom: gpui::rgba(0),
+                overlay: hsla(0., 0., 0., 0.),
+                text: hsla(0., 0., 0., 0.),
+                subtle: hsla(0., 0., 0., 0.),
+            }
+        };
+        // `.custom-user-profile-theme.theme-light`: `--user-profile-border` is black at 8%, the icons are dark ones.
+        let light = ChipPaint::of(&palette(Some(theme)));
+        assert!(light.border.r < 0.01 && (light.border.a - 0.078).abs() < 0.001);
+        for dark in [light.dot_base, light.link, light.remove, light.remove_hover] {
+            assert!(dark.r < 0.5, "{dark:?}");
+        }
+        let plain = ChipPaint::of(&palette(None));
+        assert_eq!(plain.border, color("--border-subtle"));
+        assert_eq!(plain.dot_base, color("--text-strong"));
+        assert_eq!(plain.link, color("--icon-default"));
+        assert_eq!(plain.remove, color("--icon-subtle"));
+        assert_eq!(plain.remove_hover, color("--icon-strong"));
     }
 
     #[test]

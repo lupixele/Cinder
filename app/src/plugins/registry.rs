@@ -825,6 +825,21 @@ const CUSTOM_SOUNDPACKS: &[(&str, Lit)] = &[
 /// by the code (a test checks both ways), so a setting can never sit in the page doing nothing unnoticed.
 pub(crate) const IDLE_SETTINGS: &[(&str, &str, &str)] = &[
     (
+        "FakeNitro",
+        "enableClipsBypass",
+        "Clips are open to every account here, so there is no Nitro check to pass",
+    ),
+    (
+        "EquiTweaks",
+        "disableAdoptTagPrompt",
+        "the app never shows the prompt to adopt a server's tag, so there is nothing to take away",
+    ),
+    (
+        "EquiTweaks",
+        "hideVoiceIndicatorForMutedChannels",
+        "the server list's voice badge and tooltip already leave out muted channels, your own call excepted",
+    ),
+    (
         "Questify",
         "disableFriendsListPromo",
         "the Friends Active Now column does not draw game Quest promotion cards in the main app yet",
@@ -860,16 +875,6 @@ pub(crate) const IDLE_SETTINGS: &[(&str, &str, &str)] = &[
         "it lists pinned group DMs in the friends sidebar's pinned sections, and the app has no friends sidebar yet",
     ),
     (
-        "SuperReactionTweaks",
-        "unlimitedSuperReactionPlaying",
-        "it lifts the cap on super reaction effects playing at once, and the app plays no super reaction effects yet",
-    ),
-    (
-        "SuperReactionTweaks",
-        "superReactionPlayingLimit",
-        "it caps the super reaction effects playing at once, and the app plays no super reaction effects yet",
-    ),
-    (
         "AlwaysAnimate",
         "statusEmojis",
         "the app draws every custom status emoji as a still picture (the pinned client's member list plays an \
@@ -886,22 +891,10 @@ pub(crate) const IDLE_SETTINGS: &[(&str, &str, &str)] = &[
         "the app does not show the pinned client's \"Potentially Dangerous Download\" dialog yet (module 432518, opened from module 889558), so there is no dialog to remove",
     ),
     (
-        "GameActivityToggle",
-        "location",
-        "the original only reads it while EquicordToolbox is on, which is not ported; the button stays next to \
-         Mute/Deafen as with the default",
-    ),
-    (
         "CallTimer",
         "watchLargeGuilds",
         "the original subscribes to every server's events for it (`GUILD_SUBSCRIPTIONS_FLUSH`); plugin code sends \
          nothing, so times come from the voice states the app already receives",
-    ),
-    (
-        "ShowConnections",
-        "showGithubOrgs",
-        "the original asks api.github.com for the organisations of a GitHub account; plugin code sends nothing, so \
-         only the accounts Discord lists show",
     ),
     (
         "ShowBadgesInChat",
@@ -947,6 +940,11 @@ pub(crate) const IDLE_SETTINGS: &[(&str, &str, &str)] = &[
         "ChannelTabs",
         "animationQuestsActive",
         "no animated gradient is drawn on Quests tabs in this client",
+    ),
+    (
+        "ShowMeYourName",
+        "triggerNameRerender",
+        "the original flips it to have its names built again, and the app builds them again on every change of a setting",
     ),
 ];
 
@@ -1480,6 +1478,36 @@ pub(crate) const DEFS: &[Def] = &[
         authors: &["Lumap"],
         default_on: false,
         settings: &[],
+    },
+    Def {
+        id: "AdvancedPermissions",
+        name: "AdvancedPermissions",
+        description: "Show advanced permissions card by default.",
+        origin: Origin::Equicord,
+        source: "src/equicordplugins/advancedPermissions/index.tsx",
+        authors: &["bastih18"],
+        default_on: false,
+        settings: &[
+            Setting {
+                key: "simplifiedCard",
+                label: "Simplified Card",
+                description: "What to do with Discord's simplified permissions card",
+                kind: Kind::Select {
+                    options: &[
+                        ("Hide it", Lit::Str("hide")),
+                        ("Make it collapsible", Lit::Str("collapse")),
+                        ("Leave it visible", Lit::Str("show")),
+                    ],
+                    default: 0,
+                },
+            },
+            Setting {
+                key: "collapsedByDefault",
+                label: "Collapsed By Default",
+                description: "Start the simplified permissions collapsed.",
+                kind: Kind::Switch { default: false },
+            },
+        ],
     },
     Def {
         id: "AltKrispSwitch",
@@ -2643,6 +2671,12 @@ pub(crate) const DEFS: &[Def] = &[
                 description: "Track users in large servers.",
                 kind: Kind::Switch { default: false },
             },
+            Setting {
+                key: "showInHoverCard",
+                label: "Show in hover card",
+                description: "Show how long a user has been connected when hovering over them in a voice channel.",
+                kind: Kind::Switch { default: true },
+            },
         ],
     },
     Def {
@@ -3395,6 +3429,13 @@ pub(crate) const DEFS: &[Def] = &[
                     max: 20.,
                     step: 1.,
                 },
+            },
+            // Not in Equicord, which has no pinned tabs.
+            Setting {
+                key: "pinnedTabsAsIcons",
+                label: "Pinned Tabs as Icons",
+                description: "Show a pinned tab as only its server icon or avatar, without a name.",
+                kind: Kind::Switch { default: false },
             },
         ],
     },
@@ -4419,6 +4460,12 @@ pub(crate) const DEFS: &[Def] = &[
                 kind: Kind::Switch { default: false },
             },
             Setting {
+                key: "removeServerCallIcons",
+                label: "Remove Call Icons on Servers",
+                description: "Remove the voice, stream and event icons from the server list, except for your own call.",
+                kind: Kind::Switch { default: false },
+            },
+            Setting {
                 key: "removeUnavailableEmojiPicker",
                 label: "Remove Unavailable Emojis",
                 description: "Remove unavailable categories from the emoji picker.",
@@ -4829,115 +4876,115 @@ pub(crate) const DEFS: &[Def] = &[
             Setting {
                 key: "noMirroredCamera",
                 label: "No Mirrored Camera",
-                description: "Keep your own camera preview unmirrored instead of flipping horizontally.",
+                description: "Prevents the camera from being mirrored on your screen",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "removeActivitySection",
                 label: "Remove Activity Section",
-                description: "Hide the Active Now activity feed from Friends Home and voice cards.",
+                description: "Removes the activity section above member list",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "showYourOwnActivityButtons",
                 label: "Show Own Activity Buttons",
-                description: "Render interactive buttons on your own RPC activity card.",
+                description: "Discord hides your own activity buttons for some reason",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "refreshSlashCommands",
                 label: "Refresh Slash Commands",
-                description: "Expose a quick action to refresh cached application slash commands.",
+                description: "Refreshes Slash Commands to show newly added commands without restarting your client.",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "forceRoleIcon",
                 label: "Force Role Icons",
-                description: "Display role icons beside names even in compact message display mode.",
+                description: "Forces role icons to display next to messages in compact mode",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "accountStandingButton",
                 label: "Account Standing Button",
-                description: "Show a quick Account Standing shortcut button in Account settings.",
+                description: "Show an account standing button in the header bar",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "restoreFileDownloadButton",
                 label: "Restore File Download Button",
-                description: "Keep the direct attachment download button permanently visible on file cards.",
+                description: "Adds back the Download button at the top right corner of files",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "noBulletPoints",
                 label: "No Bullet Points",
-                description: "Render markdown list items without visual bullet markers.",
+                description: "Stops you from typing markdown bullet points (stinky)",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "noModalAnimation",
                 label: "No Modal Animation",
-                description: "Disable scale and opacity animations on full-window layers and modals.",
+                description: "Remove the 300ms long animation when opening or closing modals",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "disableAdoptTagPrompt",
                 label: "Disable Adopt Tag Prompt",
-                description: "Hide prompts inviting you to adopt server tags.",
+                description: "Disable the prompt to adopt tags",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "disableHolidayNotifications",
                 label: "Disable Holiday Notifications",
-                description: "Disable seasonal holiday soundpack overrides and holiday alerts.",
+                description: "Always use Discord's default notification sounds",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "jsonGateway",
                 label: "JSON Gateway Mode",
-                description: "Prefer JSON-formatted gateway inspection/compatibility mode where applicable.",
+                description: "Forces JSON on gateway reconnect",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "hideVoiceIndicatorForMutedChannels",
                 label: "Hide Muted Voice Indicators",
-                description: "Hide voice activity badges for muted channels and servers.",
+                description: "Hide voice indicator in server list when only active channels are muted",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "noOnboarding",
                 label: "Bypass Member Onboarding",
-                description: "Do not block server channels behind incomplete member onboarding prompts.",
+                description: "Skips the server onboarding by gaslighting it",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "removeChannelSuggestions",
                 label: "Remove Channel Suggestions",
-                description: "Hide server suggested/recommended channel prompts in the sidebar.",
+                description: "Removes the Suggested channels category from the server sidebar",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "showAllBadges",
                 label: "Show All Badges",
-                description: "Display all user profile badges without collapsing into an overflow pill.",
+                description: "Shows every profile badge instead of collapsing the rest behind +n",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "gifPickerTyping",
                 label: "GIF Picker Typing",
-                description: "Preserve typing state cues while browsing in the GIF picker.",
+                description: "Shows you as typing while the GIF picker is open",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "enableAutoCorrect",
                 label: "Enable Auto Correct",
-                description: "Allow spellcheck auto-correction of misspelled words in the message composer.",
+                description: "Adds a chat box context menu toggle for native autocorrection and text replacements",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "autoCorrect",
                 label: "Auto Correct on Word Boundary",
-                description: "Automatically replace misspelled words with the top dictionary suggestion on Space/Enter.",
+                description: "Use native autocorrection and text replacements in message editors",
                 kind: Kind::Switch { default: false },
             },
         ],
@@ -5103,6 +5150,12 @@ pub(crate) const DEFS: &[Def] = &[
                 key: "enableStreamQualityBypass",
                 label: "Stream quality bypass",
                 description: "Every Go Live resolution and frame rate, Source and 1440p 60 included, whatever the account and the server's boosts.",
+                kind: Kind::Switch { default: true },
+            },
+            Setting {
+                key: "enableClipsBypass",
+                label: "Clips bypass",
+                description: "Allow using Clips without Nitro",
                 kind: Kind::Switch { default: true },
             },
             Setting {
@@ -6382,6 +6435,43 @@ pub(crate) const DEFS: &[Def] = &[
         }],
     },
     Def {
+        id: "HideUserPresence",
+        name: "HideUserPresence",
+        description: "Show selected users as offline and hide their activities on your device. Right-click a user to hide or show their presence.",
+        origin: Origin::Gravecord,
+        source: "",
+        authors: &["Saicooh"],
+        default_on: false,
+        settings: &[
+            Setting {
+                key: "showPresenceButton",
+                label: "Show Presence Button",
+                description: "Display \"Show Presence\" when you right-click a hidden user or their DM. You can always remove them from Hidden Users.",
+                kind: Kind::Switch { default: true },
+            },
+            Setting {
+                key: "hiddenUsers",
+                label: "Hidden Users",
+                description: "Choose Hide Presence from a user's menu or paste a Discord user ID below. Remove a row to see their status again. This only affects your view.",
+                kind: Kind::List {
+                    fields: &[ListField {
+                        key: "userId",
+                        label: "User ID",
+                        description: "",
+                        kind: ListFieldKind::Text {
+                            default: "",
+                            max_len: 64,
+                            placeholder: "Paste a Discord user ID",
+                        },
+                    }],
+                    defaults: &[],
+                    trailing_empty: true,
+                    object_key: None,
+                },
+            },
+        ],
+    },
+    Def {
         id: "HomeTyping",
         name: "HomeTyping",
         description: "Changes the home button to a typing indicator if someone in your dms is typing",
@@ -6559,6 +6649,16 @@ pub(crate) const DEFS: &[Def] = &[
                 max_len: 4000,
             },
         }],
+    },
+    Def {
+        id: "ILoveSpam",
+        name: "ILoveSpam",
+        description: "Do not hide messages from 'likely spammers'",
+        origin: Origin::Vencord,
+        source: "src/plugins/iLoveSpam/index.ts",
+        authors: &["botato", "nyako"],
+        default_on: false,
+        settings: &[],
     },
     Def {
         id: "ImageFilename",
@@ -8218,6 +8318,12 @@ pub(crate) const DEFS: &[Def] = &[
                 kind: Kind::Switch { default: false },
             },
             Setting {
+                key: "uwuButton",
+                label: "Uwu Button",
+                description: "Show a button in the chat bar that turns Uwu Every Message on and off",
+                kind: Kind::Switch { default: false },
+            },
+            Setting {
                 key: "uwuEverything",
                 label: "Uwu Everything",
                 description: "Makes *all* text uwuified - really bad idea",
@@ -8710,6 +8816,16 @@ pub(crate) const DEFS: &[Def] = &[
         settings: &[],
     },
     Def {
+        id: "NeverPausePreviews",
+        name: "NeverPausePreviews",
+        description: "Prevents in-call/PiP previews (screenshare, streams, etc) from pausing even if the client loses focus",
+        origin: Origin::Equicord,
+        source: "src/equicordplugins/neverPausePreviews/index.tsx",
+        authors: &["vappstar"],
+        default_on: false,
+        settings: &[],
+    },
+    Def {
         id: "NewGuildSettings",
         name: "NewGuildSettings",
         description: "Automatically mute new servers and change various other settings upon joining",
@@ -8878,6 +8994,16 @@ pub(crate) const DEFS: &[Def] = &[
         settings: &[],
     },
     Def {
+        id: "NoOnboardingDelay",
+        name: "NoOnboardingDelay",
+        description: "Skips the slow and annoying onboarding delay",
+        origin: Origin::Vencord,
+        source: "src/plugins/noOnboardingDelay/index.ts",
+        authors: &["nekohaxx"],
+        default_on: false,
+        settings: &[],
+    },
+    Def {
         id: "NoPendingCount",
         name: "NoPendingCount",
         description: "Removes the ping count of incoming friend requests, message requests, and Nitro offers.",
@@ -8913,6 +9039,16 @@ pub(crate) const DEFS: &[Def] = &[
         origin: Origin::Vencord,
         source: "src/plugins/noProfileThemes/index.ts",
         authors: &["TheKodeToad"],
+        default_on: false,
+        settings: &[],
+    },
+    Def {
+        id: "NoPushToTalk",
+        name: "NoPushToTalk",
+        description: "Bypasses the push-to-talk requirement for voice activity in channels that enforce it.",
+        origin: Origin::Equicord,
+        source: "src/equicordplugins/noPushToTalk/index.ts",
+        authors: &["omaw"],
         default_on: false,
         settings: &[],
     },
@@ -9058,6 +9194,16 @@ pub(crate) const DEFS: &[Def] = &[
         origin: Origin::Vencord,
         source: "src/plugins/noTypingAnimation/index.ts",
         authors: &["AutumnVN"],
+        default_on: false,
+        settings: &[],
+    },
+    Def {
+        id: "NoUnblockToJump",
+        name: "NoUnblockToJump",
+        description: "Allows you to jump to messages of blocked or ignored users and likely spammers without unblocking them",
+        origin: Origin::Vencord,
+        source: "src/plugins/noUnblockToJump/index.ts",
+        authors: &["rini"],
         default_on: false,
         settings: &[],
     },
@@ -10455,6 +10601,12 @@ pub(crate) const DEFS: &[Def] = &[
                 description: "Notify when removed from a group chat",
                 kind: Kind::Switch { default: true },
             },
+            Setting {
+                key: "roles",
+                label: "Roles",
+                description: "Notify when a role is removed from you",
+                kind: Kind::Switch { default: true },
+            },
         ],
     },
     Def {
@@ -10855,6 +11007,15 @@ pub(crate) const DEFS: &[Def] = &[
                 kind: Kind::Text {
                     default: "",
                     max_len: 256,
+                },
+            },
+            Setting {
+                key: "jf_omdbApiKey",
+                label: "Jellyfin OMDb API Key (Optional)",
+                description: "OMDb API key for public movie and TV poster art while watching on Jellyfin. Leave empty to use Jellyfin artwork.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 128,
                 },
             },
             Setting {
@@ -11899,6 +12060,13 @@ pub(crate) const DEFS: &[Def] = &[
                 description: "Add a glow to animated user gradients.",
                 kind: Kind::Switch { default: true },
             },
+            // The original keeps the effects out of servers.
+            Setting {
+                key: "effectsInServers",
+                label: "Effects in Servers",
+                description: "Show display name effects in server chats and member lists too, in place of the role color.",
+                kind: Kind::Switch { default: false },
+            },
             Setting {
                 key: "nameSeparator",
                 label: "Name Separator",
@@ -11981,6 +12149,16 @@ pub(crate) const DEFS: &[Def] = &[
                 kind: Kind::Switch { default: false },
             },
         ],
+    },
+    Def {
+        id: "ShowResourceChannels",
+        name: "ShowResourceChannels",
+        description: "Shows the channels hidden behind the server resources in the channel list.",
+        origin: Origin::Equicord,
+        source: "src/equicordplugins/showResourceChannels/index.ts",
+        authors: &["VillainsRule"],
+        default_on: false,
+        settings: &[],
     },
     Def {
         id: "ShowRolesInChat",
@@ -12710,6 +12888,16 @@ pub(crate) const DEFS: &[Def] = &[
         origin: Origin::Vencord,
         source: "src/plugins/stickerPaste/index.ts",
         authors: &["ImBanana"],
+        default_on: false,
+        settings: &[],
+    },
+    Def {
+        id: "StopAutoUnread",
+        name: "StopAutoUnread",
+        description: "Stops Discord from automatically bumping a channel's notification setting to All Messages.",
+        origin: Origin::Equicord,
+        source: "src/equicordplugins/stopAutoUnread/index.ts",
+        authors: &["sobakintech"],
         default_on: false,
         settings: &[],
     },
@@ -14118,49 +14306,49 @@ pub(crate) const DEFS: &[Def] = &[
             Setting {
                 key: "logJoinLeave",
                 label: "Log Joins and Leaves",
-                description: "Record users joining, moving between, and leaving voice channels",
+                description: "Log when users join, leave, or move between voice channels.",
                 kind: Kind::Switch { default: true },
             },
             Setting {
                 key: "logSoundboard",
                 label: "Log Soundboard",
-                description: "Record soundboard effects played in voice channels",
+                description: "Log when users play soundboard sounds.",
                 kind: Kind::Switch { default: true },
             },
             Setting {
                 key: "logMuteDeafen",
                 label: "Log Mute and Deafen",
-                description: "Record self and server mute or deafen changes",
+                description: "Log when users are server muted or deafened.",
                 kind: Kind::Switch { default: true },
             },
             Setting {
                 key: "logVideo",
                 label: "Log Camera",
-                description: "Record camera on/off changes",
+                description: "Log when users turn their camera on or off.",
                 kind: Kind::Switch { default: true },
             },
             Setting {
                 key: "logStream",
                 label: "Log Screenshare",
-                description: "Record Go Live screenshare start and stop changes",
+                description: "Log when users start or stop screensharing.",
                 kind: Kind::Switch { default: true },
             },
             Setting {
                 key: "logActivity",
                 label: "Log Activity",
-                description: "Record stage requests and voice status changes",
+                description: "Log when users start embedded activities.",
                 kind: Kind::Switch { default: true },
             },
             Setting {
                 key: "ignoreBlockedUsers",
                 label: "Ignore Blocked Users",
-                description: "Do not record events from blocked users",
+                description: "Do not log blocked users.",
                 kind: Kind::Switch { default: false },
             },
             Setting {
                 key: "soundboardFileType",
                 label: "Soundboard File Type",
-                description: "Audio file extension used when downloading soundboard sounds",
+                description: "File format for downloading soundboard sounds.",
                 kind: Kind::Select {
                     options: VOICE_LOG_AUDIO_TYPES,
                     default: 0,
@@ -14169,7 +14357,7 @@ pub(crate) const DEFS: &[Def] = &[
             Setting {
                 key: "soundboardVolume",
                 label: "Soundboard Volume",
-                description: "Playback volume for soundboard previews in the log modal",
+                description: "Preview volume for soundboard sounds (0 to disable).",
                 kind: Kind::Number {
                     default: 0.5,
                     min: 0.,

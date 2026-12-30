@@ -1346,6 +1346,8 @@ pub(super) struct State {
     /// This client's command uses by key (module 26909's `pendingUsages`, added up), for the account in `uses_for`.
     pub uses: Vec<(String, dc_state::frecency::Usage)>,
     pub uses_for: Option<Id>,
+    /// The uses the open launcher's app page orders its Recents by ([`Root::count_launcher_uses`]).
+    pub launcher_uses: Option<slash_rank::Frecency>,
     /// A reason the last Enter did not run the command.
     pub notice: Option<String>,
     /// `/gif` ran: the key handler opens the picker on its GIF tab, which needs the window.
@@ -1355,6 +1357,18 @@ pub(super) struct State {
     pub autocomplete_choices: Vec<Choice>,
     /// How many commands were opened, for [`Pending::serial`].
     opened: u64,
+}
+
+impl State {
+    /// Exchanges what belongs to one composer (`Root::in_view`). The commands used, their counts and the numbering of
+    /// the opened ones are the client's.
+    pub(super) fn swap_view(&mut self, other: &mut Self) {
+        std::mem::swap(self, other);
+        std::mem::swap(&mut self.recents, &mut other.recents);
+        std::mem::swap(&mut self.uses, &mut other.uses);
+        std::mem::swap(&mut self.uses_for, &mut other.uses_for);
+        std::mem::swap(&mut self.opened, &mut other.opened);
+    }
 }
 
 /// Whether leaving an empty composer should skip `opt` (true only for non-required options).
@@ -1549,6 +1563,12 @@ impl Root {
             &[]
         };
         slash_rank::Frecency::new(synced, own, super::elapsed::now_ms())
+    }
+
+    /// Counts the command uses for the launcher's app page: as it opens, and when the synced ones arrive.
+    pub(super) fn count_launcher_uses(&mut self) {
+        self.load_command_uses();
+        self.slash.launcher_uses = Some(self.command_frecency());
     }
 
     /// Rebuilds the `/` list for what is typed. Called by the autocomplete refresh with the text after the slash.
@@ -2422,7 +2442,11 @@ impl Root {
             "enter" if !keys.modifiers.shift => {
                 self.submit_pending(cx);
                 if std::mem::take(&mut self.slash.open_gif) {
-                    let anchor = self.tip_anchors.borrow().get("composer-box").copied();
+                    let anchor = self
+                        .tip_anchors
+                        .borrow()
+                        .get(self.view_key("composer-box"))
+                        .copied();
                     if let Some(bounds) = anchor {
                         self.open_picker_tab(
                             super::picker::Tab::Gifs,
@@ -2600,32 +2624,33 @@ impl Root {
         }
         let search = cx.new(|cx| {
             let mut editor = Editor::new(editor_style(), cx);
+            editor.set_keeps_text(true);
             editor.set_scrolling_single_line();
             editor.set_placeholder("Search Apps & Commands".to_owned());
             editor
         });
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
-        cx.subscribe(&search, |this, _, event, cx| match event {
-            EditorEvent::Submit(_) => {
-                let query = this
-                    .slash
-                    .launcher
-                    .as_ref()
-                    .map(|launcher| launcher.search.read(cx).text().to_owned())
-                    .unwrap_or_default();
-                if let Some(first) = matching(&expand_subcommands(this.all_commands()), &query)
-                    .into_iter()
-                    .next()
-                {
-                    this.slash.launcher = None;
-                    this.begin_command(first, "", cx);
+        let view = self.view();
+        cx.subscribe(&search, move |this, _, event, cx| {
+            this.in_view(view, |this| match event {
+                EditorEvent::Submit(_) => {
+                    let query = this
+                        .slash
+                        .launcher
+                        .as_ref()
+                        .map(|launcher| launcher.search.read(cx).text().to_owned())
+                        .unwrap_or_default();
+                    if let Some(first) = matching(&this.all_commands(), &query).into_iter().next() {
+                        this.slash.launcher = None;
+                        this.begin_command(first, "", cx);
+                    }
                 }
-            }
-            EditorEvent::Cancel => {
-                this.slash.launcher = None;
-                cx.notify();
-            }
-            EditorEvent::Edited => {}
+                EditorEvent::Cancel => {
+                    this.slash.launcher = None;
+                    cx.notify();
+                }
+                EditorEvent::Edited => {}
+            });
         })
         .detach();
         window.focus(&search.read(cx).focus_handle(cx), cx);
@@ -2642,13 +2667,15 @@ impl Root {
     pub(super) fn command_index_fetched(&mut self, cx: &mut Context<Self>) {
         self.command_mentions.get_mut().clear();
         cx.notify();
-        self.refresh_autocomplete(true, cx);
-        if self.slash.launcher.is_some() {
-            for command in &self.all_commands() {
-                self.request_command_icon(command);
+        self.each_chat(|this| {
+            this.refresh_autocomplete(true, cx);
+            if this.slash.launcher.is_some() {
+                for command in &this.all_commands() {
+                    this.request_command_icon(command);
+                }
+                cx.notify();
             }
-            cx.notify();
-        }
+        });
     }
 }
 
@@ -2888,7 +2915,7 @@ impl Root {
                         })
                         .child(self.rail_icon(section, command, marked, group)),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(self.on_view(cx, move |this, _, _, cx| {
                     this.press_rail_section(&app, cx);
                 }));
             // The section's name, to the right (`X.m` with `text: i.name, position: "right"`).
@@ -2931,6 +2958,7 @@ impl Root {
                         .child(self.header_icon(section, command))
                         .child(
                             div()
+                                .min_w_0()
                                 .text_size(px(14.))
                                 .line_height(px(18.))
                                 .font_weight(FontWeight(600.))
@@ -2995,7 +3023,7 @@ impl Root {
                     )
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
+                        self.on_view(cx, move |this, _, window, cx| {
                             this.accept_command(index, window, cx);
                             cx.stop_propagation();
                         }),
@@ -3173,7 +3201,7 @@ impl Root {
                             })
                             .child(content),
                     )
-                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                    .on_mouse_move(self.on_view(cx, move |this, _, _, cx| {
                         if let Some(list) = this.slash.list.as_mut()
                             && list.selected != index
                         {
@@ -3183,7 +3211,7 @@ impl Root {
                     }))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
+                        self.on_view(cx, move |this, _, window, cx| {
                             this.accept_command(index, window, cx);
                             cx.stop_propagation();
                         }),
@@ -3286,7 +3314,7 @@ impl Root {
                     chip.bg(color("--background-mod-subtle"))
                         .text_color(color("--text-default"))
                 })
-                .child(text)
+                .child(div().min_w_0().truncate().child(text))
         };
         let mut chips = vec![
             div()
@@ -3328,7 +3356,8 @@ impl Root {
                     .bg(color("--background-base-low"))
                     .child(
                         div()
-                            .mr(px(6.))
+                            .min_w_0()
+                            .mr(px(4.))
                             .text_size(px(14.))
                             .text_color(color("--text-muted"))
                             .child(step.opt.name.clone()),
@@ -3448,7 +3477,14 @@ impl Root {
         let pending = self.slash.pending.as_ref()?;
         let opt = current_option(&pending.cmd, &pending.filled)?;
         let choices = self.option_choices(&opt, self.composer.read(cx).text());
-        if choices.is_empty() {
+        let hint = if self.slash.notice.is_some() {
+            self.slash.notice.clone()
+        } else if opt.description.is_empty() {
+            None
+        } else {
+            Some(opt.description.clone())
+        };
+        if choices.is_empty() && hint.is_none() {
             return None;
         }
         let rows: Vec<AnyElement> = choices
@@ -3467,33 +3503,13 @@ impl Root {
                     .items_center()
                     .cursor_pointer()
                     .text_size(px(14.))
-                    .text_color(color(if selected {
-                        "--interactive-text-active"
-                    } else {
-                        "--text-default"
-                    }))
-                    .when(selected, |row| {
-                        row.bg(color("--interactive-background-hover"))
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .truncate()
-                            .child(choice.label),
-                    )
-                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                        if let Some(pending) = this.slash.pending.as_mut()
-                            && pending.selected != index
-                        {
-                            pending.selected = index;
-                            pending.navigated = true;
-                            this.redraw_composer(cx);
-                        }
-                    }))
+                    .text_color(color("--text-default"))
+                    .when(selected, |row| row.bg(color("--background-mod-subtle")))
+                    .hover(|row| row.bg(color("--background-mod-subtle")))
+                    .child(div().min_w_0().truncate().child(choice.label))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
+                        self.on_view(cx, move |this, _, _, cx| {
                             this.fill_option(value.clone(), shown.clone(), false, cx);
                             cx.stop_propagation();
                         }),
@@ -3525,6 +3541,15 @@ impl Root {
                         .px(px(8.))
                         .flex()
                         .items_center()
+                        .text_size(px(14.))
+                        .font_weight(FontWeight(600.))
+                        .text_color(color("--text-default"))
+                        .child(div().min_w_0().truncate().child(opt.name.clone())),
+                )
+                .children(hint.map(|hint| {
+                    div()
+                        .px(px(8.))
+                        .pb(px(8.))
                         .text_size(px(12.))
                         .font_weight(FontWeight(600.))
                         // `error_AqTeBa`.
@@ -3533,8 +3558,8 @@ impl Root {
                         } else {
                             "--text-muted"
                         }))
-                        .child("Options"),
-                )
+                        .child(hint)
+                }))
                 .child(
                     div()
                         .relative()
@@ -3657,7 +3682,7 @@ impl Root {
                                         )),
                                 ),
                         )
-                        .on_click(cx.listener(move |this, _, window, cx| {
+                        .on_click(self.on_view(cx, move |this, _, window, cx| {
                             this.slash.launcher = None;
                             this.composer
                                 .update(cx, |composer, _| composer.set_text("/"));
@@ -3707,7 +3732,7 @@ impl Root {
                                 .text_color(color("--text-muted"))
                                 .child(format!("{} - {}", command.app_name, command.description)),
                         )
-                        .on_click(cx.listener(move |this, _, window, cx| {
+                        .on_click(self.on_view(cx, move |this, _, window, cx| {
                             this.slash.launcher = None;
                             this.begin_command(target.clone(), "", cx);
                             window.focus(&this.composer.read(cx).focus_handle(cx), cx);
@@ -3784,7 +3809,7 @@ impl Root {
                 .bg(crate::ui::settings::client_theme::solid("--background-base-lower"))
                 // `contentWrapper_Z0Mo0M`: a 1px ring outside the box (a shadow, no border), over `--shadow-high`.
                 .shadow(vec![super::shadow_border(), super::shadow_high()])
-                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                .on_mouse_down_out(self.on_view(cx, |this, _, _, cx| {
                     this.slash.launcher = None;
                     cx.notify();
                 }))
@@ -4901,10 +4926,14 @@ mod window_tests {
         run_on_big_stack(|cx| {
             let (root, _rx, cx) = setup(cx);
             open_slash(&root, rail_index(), cx);
-            // The frames the opening asked for run first, so the one after the press is the frame it asked for.
-            let settled = (0..10).any(|_| {
+            // The frames the opening asked for run first, so the one after the press is the frame it asked for. Its
+            // entrance takes every frame of the display for as long as it lasts.
+            let settled = (0..200).any(|_| {
                 let ran = cx.update(|window, cx| window.simulate_next_frame(cx));
                 cx.run_until_parked();
+                if ran > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
                 ran == 0
             });
             assert!(settled, "the opening's frames come to an end");
@@ -5402,6 +5431,81 @@ mod window_tests {
             root.refresh_autocomplete(true, cx);
         });
         cx.run_until_parked();
+    }
+
+    /// Module 621377 `eA`: an app's page lists its commands used last, then all of them, by popularity while any has a
+    /// rank and by name when asked to.
+    #[test]
+    fn an_apps_page_has_its_recents_and_an_order_to_choose() {
+        fn order(cx: &mut VisualTestContext, names: [&'static str; 3]) -> Vec<&'static str> {
+            let mut at: Vec<(f32, &str)> = names
+                .into_iter()
+                .filter_map(|name| {
+                    let id: &'static str =
+                        Box::leak(format!("launcher-app-commands-{name}").into_boxed_str());
+                    Some((f32::from(cx.debug_bounds(id)?.top()), name))
+                })
+                .collect();
+            at.sort_by(|a, b| a.0.total_cmp(&b.0));
+            at.into_iter().map(|(_, name)| name).collect()
+        }
+        run_on_big_stack(|cx| {
+            let (root, _rx, cx) = setup(cx);
+            let names = ["lockdown", "slowmode", "unlockdown"];
+            let mut index = down_index();
+            for (command, rank) in [(3, 2), (4, 1)] {
+                index["application_commands"][command]["global_popularity_rank"] = json!(rank);
+            }
+            root.update_in(cx, |root, window, cx| {
+                root.fetched
+                    .insert(format!("command-index:guild:{GUILD}"), index);
+                root.fetched.insert(
+                    super::super::launcher_home::COLLECTIONS_KEY.to_owned(),
+                    json!([{"application_directory_collection_items": [
+                        {"application": {"id": "702", "name": "Sentinel"}},
+                    ]}]),
+                );
+                root.open_launcher(window, cx);
+                root.open_launcher_app("702".to_owned(), cx);
+            });
+            cx.run_until_parked();
+            assert_eq!(order(cx, names), ["slowmode", "unlockdown", "lockdown"]);
+            assert!(cx.debug_bounds("launcher-app-recents-lockdown").is_none());
+
+            // The other app's command is not this page's.
+            deliver_frecency(&root, &[("803", 5), ("805", 2), ("801", 9)], cx);
+            root.update(cx, |_, cx| cx.notify());
+            cx.run_until_parked();
+            let top = |cx: &mut VisualTestContext, id: &'static str| {
+                f32::from(cx.debug_bounds(id).unwrap_or_else(|| panic!("no {id}")).top())
+            };
+            let recent = top(cx, "launcher-app-recents-lockdown");
+            assert!(recent < top(cx, "launcher-app-recents-slowmode"));
+            assert!(top(cx, "launcher-app-recents-slowmode") < top(cx, "launcher-app-sort"));
+            assert!(cx.debug_bounds("launcher-app-recents-unlockdown").is_none());
+
+            let sort = cx.debug_bounds("launcher-app-sort").unwrap().center();
+            cx.simulate_click(sort, gpui::Modifiers::none());
+            cx.run_until_parked();
+            root.update_in(cx, |root, window, cx| {
+                use super::super::context_menu::{Act, Target};
+                assert_eq!(
+                    root.context.open.as_ref().map(|menu| menu.target),
+                    Some(Target::LauncherSort(None))
+                );
+                assert!(root.slash.launcher.is_some());
+                root.close_context_menu(cx);
+                root.run_context(
+                    Act::SortLauncher { alphabetical: true },
+                    Target::LauncherSort(None),
+                    window,
+                    cx,
+                );
+                cx.notify();
+            });
+            cx.run_until_parked();
+            assert_eq!(order(cx, names), names);
+        });
     }
 
     /// #302 and module 131057: `/down` lists the command named by the prefix first, then the names that hold it, as one

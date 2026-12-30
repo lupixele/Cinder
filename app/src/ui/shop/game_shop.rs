@@ -1083,13 +1083,9 @@ impl Root {
         }
         let height = rows as f32 * SMALL_HEIGHT + rows.saturating_sub(1) as f32 * PAD;
         (
-            div()
+            crate::ui::tile_rows::tile_rows(columns, PAD, cards)
                 .parity("shop-game-grid")
                 .w_full()
-                .flex()
-                .flex_wrap()
-                .gap(px(PAD))
-                .children(cards)
                 .into_any_element(),
             height,
         )

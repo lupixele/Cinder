@@ -333,8 +333,7 @@ impl Root {
                 .line_height(px(22.))
                 .font_weight(FontWeight(500.))
                 .text_color(self.guild_author_color(message.author.id, "--text-strong"))
-                .hover(|style| style.underline())
-                .child(self.guild_display_name(&message.author)),
+                .child(self.author_name(format!("pin-name-{}", message.id), &message.author, false)),
             cx,
         );
         let prev_media_width = self.media_width_override.replace(Some(314.));
@@ -395,7 +394,7 @@ impl Root {
                                     .text_size(px(12.))
                                     .font_weight(FontWeight(500.))
                                     .text_color(color("--text-muted"))
-                                    .child(header_time(message.local_time(), chrono::Local::now())),
+                                    .child(header_time(message.local_time(), dc_state::local_time::local_now())),
                             ),
                     )
                     .children(body)
@@ -673,6 +672,7 @@ impl Root {
                             .child(icon("pin", 24., "--interactive-text-default"))
                             .child(
                                 div()
+                                    .min_w_0()
                                     .text_size(px(20.))
                                     .line_height(px(24.))
                                     .font_weight(FontWeight(600.))

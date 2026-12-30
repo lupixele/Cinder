@@ -5,6 +5,25 @@ use std::net::TcpListener;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
+/// While a game runs four connections together stay under the rate; without one nothing waits.
+#[tokio::test]
+async fn a_running_game_slows_the_download() {
+    let pace = Pace::new();
+    let started = std::time::Instant::now();
+    pace.read(100 * GAME_RATE as usize).await;
+    assert!(started.elapsed() < Duration::from_millis(100));
+    pace.game.store(true, AtomicOrdering::Relaxed);
+    let read = async || {
+        for _ in 0..4 {
+            pace.read(GAME_RATE as usize / 40).await;
+        }
+    };
+    let started = std::time::Instant::now();
+    tokio::join!(read(), read(), read(), read());
+    // Sixteen parts of 25 ms.
+    assert!(started.elapsed() >= Duration::from_millis(390));
+}
+
 #[cfg(windows)]
 #[test]
 fn a_setup_started_from_the_background_runs_at_normal_priority() {
@@ -494,9 +513,13 @@ fn sweeping_keeps_only_the_wanted_files() {
 enum Route {
     /// Answers 200 with everything, whatever range was asked.
     Body(Vec<u8>),
+    /// [`Self::Body`] with an `ETag`.
+    Tagged(Vec<u8>),
     /// Serves the body and honours `Range: bytes=N-`.
     Ranged(Vec<u8>),
     Redirect(String),
+    /// Answers 403 without a body.
+    Refused,
     /// Announces the whole body, sends the first `.1` bytes and closes the connection.
     Truncated(Vec<u8>, usize),
     /// Answers nothing for this long, then closes the connection.
@@ -592,6 +615,9 @@ fn handle(
             let extra = format!("Location: {to}\r\n");
             let _ = stream.write_all(head("302 Found", &extra, 0).as_bytes());
         }
+        Some(Route::Refused) => {
+            let _ = stream.write_all(head("403 Forbidden", "", 0).as_bytes());
+        }
         Some(Route::Stall(wait)) => {
             std::thread::sleep(*wait);
         }
@@ -608,6 +634,10 @@ fn handle(
         Some(Route::Truncated(body, sent)) => {
             let _ = stream.write_all(head("200 OK", "", body.len()).as_bytes());
             let _ = stream.write_all(&body[..*sent]);
+        }
+        Some(Route::Tagged(body)) => {
+            let _ = stream.write_all(head("200 OK", "ETag: \"a\"\r\n", body.len()).as_bytes());
+            let _ = stream.write_all(body);
         }
         Some(Route::Body(body)) => {
             let _ = stream.write_all(head("200 OK", "", body.len()).as_bytes());
@@ -773,6 +803,66 @@ async fn the_feed_offers_a_newer_version_and_ignores_an_older_one() {
             .unwrap(),
         Check::NoUpdate
     );
+}
+
+#[test]
+fn the_copy_of_the_feed_sits_among_the_release_files() {
+    let copy = |feed: &str| feed_copy(&Url::parse(feed).unwrap()).map(String::from);
+    assert_eq!(
+        copy(&Channel::Nightly.feed("https://github.com/o/r")).as_deref(),
+        Some("https://github.com/o/r/releases/download/nightly/feed.json")
+    );
+    assert_eq!(
+        copy(&Channel::Stable.feed("https://github.com/o/r")).as_deref(),
+        Some("https://github.com/o/r/releases/latest/download/feed.json")
+    );
+    assert_eq!(copy("https://example.com/update.json"), None);
+}
+
+#[tokio::test]
+async fn a_refused_feed_is_read_from_its_copy() {
+    const API: &str = "/repos/o/r/releases/tags/nightly";
+    let json = feed_json("0.5.0", "gravecord-setup.exe", b"setup");
+    let look = async |routes| {
+        let server = Server::start(HashMap::from_iter(routes));
+        let feed = server.url(API);
+        check(
+            &client_for(&feed),
+            &feed,
+            Policy::loopback_for_tests(),
+            &version("0.0.1"),
+        )
+        .await
+    };
+    let copy = Route::Body(json.into_bytes());
+    let found = look(vec![
+        (API, Route::Refused),
+        ("/o/r/releases/download/nightly/feed.json", copy),
+    ])
+    .await;
+    assert!(matches!(found, Ok(Check::Available(_))));
+    let error = look(vec![(API, Route::Refused)]).await.unwrap_err();
+    assert!(error.to_string().contains("no more requests"));
+}
+
+#[tokio::test]
+async fn a_feed_that_never_answers_is_read_from_its_copy() {
+    const API: &str = "/repos/o/r/releases/latest";
+    let json = feed_json("0.5.0", "gravecord-setup.exe", b"setup");
+    let server = Server::start(HashMap::from([
+        (API, Route::Truncated(json.clone().into_bytes(), 10)),
+        ("/o/r/releases/latest/download/feed.json", Route::Body(json.into_bytes())),
+    ]));
+    let feed = server.url(API);
+    let found = check(
+        &client_for(&feed),
+        &feed,
+        Policy::loopback_for_tests(),
+        &version("0.0.1"),
+    )
+    .await;
+    assert!(matches!(found, Ok(Check::Available(_))));
+    assert_eq!(server.requests().len(), FEED_TRIES + 1);
 }
 
 #[tokio::test]
@@ -2448,6 +2538,40 @@ mod at_launch {
     }
 
     #[tokio::test]
+    async fn the_background_check_takes_the_starts_answer_once() {
+        let json = feed_json("0.5.0", "gravecord-setup.exe", b"setup");
+        let server = Server::start(HashMap::from([(
+            "/update.json",
+            Route::Tagged(json.into_bytes()),
+        )]));
+        let feed = server.url("/update.json");
+        let client = client_for(&feed);
+        let current = version("0.4.0");
+        let ask = || check(&client, &feed, Policy::loopback_for_tests(), &current);
+        ask().await.unwrap();
+        answered_at_start(&feed);
+        assert!(matches!(ask().await.unwrap(), Check::Available(_)));
+        assert_eq!(server.requests().len(), 1);
+        ask().await.unwrap();
+        assert_eq!(server.requests().len(), 2, "only the first check after the start");
+    }
+
+    #[test]
+    fn the_first_start_after_an_update_does_not_ask_again() {
+        let folder = Folder::new("just-updated");
+        let dir = &folder.0;
+        assert!(!just_updated(dir, &version("0.5.0")));
+        std::fs::write(
+            dir.join(ATTEMPT_RECORD),
+            serde_json::to_vec(&tried("0.5.0", "0.4.0")).unwrap(),
+        )
+        .unwrap();
+        assert!(just_updated(dir, &version("0.5.0")));
+        // The install failed and the old version is back: it asks for something newer still.
+        assert!(!just_updated(dir, &version("0.4.0")));
+    }
+
+    #[tokio::test]
     async fn an_offline_feed_starts_normally() {
         let launch = Launch::new("check-offline");
         // A port nothing listens on.
@@ -2526,7 +2650,7 @@ mod at_launch {
     }
 
     #[test]
-    fn next_check_interval_polls_faster_on_nightly_and_when_staged() {
+    fn next_check_interval_is_shorter_on_nightly_and_when_staged() {
         assert_eq!(next_check_interval(Channel::Stable, false), CHECK_INTERVAL);
         assert_eq!(
             next_check_interval(Channel::Nightly, false),
@@ -2540,8 +2664,9 @@ mod at_launch {
             next_check_interval(Channel::Nightly, true),
             STAGED_CHECK_INTERVAL
         );
-        assert!(STAGED_CHECK_INTERVAL < NIGHTLY_CHECK_INTERVAL);
         assert!(NIGHTLY_CHECK_INTERVAL < CHECK_INTERVAL);
+        // Six an hour leave most of GitHub's sixty to the others behind the same address.
+        assert!(STAGED_CHECK_INTERVAL >= Duration::from_secs(10 * 60));
     }
 
     #[tokio::test]

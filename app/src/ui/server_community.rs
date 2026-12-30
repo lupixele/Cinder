@@ -513,18 +513,21 @@ impl Root {
             .into_iter()
             .map(|name| {
                 div()
-                    .w(px(179.))
+                    .flex_1()
+                    .min_w_0()
                     .h(px(18.))
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(div().size(px(6.)).rounded(px(crate::ui::theme_radius(9999.))).bg(if warning {
+                    .child(div().flex_none().size(px(6.)).rounded(px(crate::ui::theme_radius(999.))).bg(if warning {
                         gpui::rgb(0xfdb833)
                     } else {
                         color("--background-mod-muted")
                     }))
                     .child(
                         div()
+                            .min_w_0()
+                            .truncate()
                             .text_size(px(14.))
                             .line_height(px(18.))
                             .text_color(if warning {
@@ -552,12 +555,8 @@ impl Root {
                     .child(title),
             )
             .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_y(px(8.))
-                    .gap_x(px(32.))
-                    .children(rows),
+                // `permissionsTable_DvUIKH`: two equal columns 32px apart, the rows 8px apart.
+                super::tile_rows::tile_rows(2, 32., rows).gap(px(8.)),
             )
             .into_any_element()
     }
@@ -850,18 +849,23 @@ impl Root {
                 _ => {
                     let text = "By setting your server as a Community Server, you agree that your server complies with our Community Server Guidelines. Learn more about Community Servers.";
                     let accepted = wizard.accepted;
+                    let [guidelines, servers] = ["Community Server Guidelines", "Community Servers"]
+                        .map(|link| {
+                            let at = text.rfind(link).unwrap_or_default();
+                            at..at + link.len()
+                        });
                     let links = gpui::InteractiveText::new(
                         "community-guidelines",
                         gpui::StyledText::new(text).with_highlights([
                             (
-                                92..119,
+                                guidelines.clone(),
                                 gpui::HighlightStyle {
                                     color: Some(color("--text-link").into()),
                                     ..Default::default()
                                 },
                             ),
                             (
-                                136..153,
+                                servers.clone(),
                                 gpui::HighlightStyle {
                                     color: Some(color("--text-link").into()),
                                     ..Default::default()
@@ -869,7 +873,7 @@ impl Root {
                             ),
                         ]),
                     )
-                    .on_click(vec![92..119, 136..153], |at, _, cx| {
+                    .on_click(vec![guidelines, servers], |at, _, cx| {
                         cx.open_url(if at == 0 {
                             GUIDELINES_ARTICLE
                         } else {
@@ -1116,6 +1120,8 @@ impl Root {
                     .items_center()
                     .child(
                         div()
+                            .min_w_0()
+                            .truncate()
                             .flex_1()
                             .text_size(px(16.))
                             .line_height(px(20.))
@@ -1276,6 +1282,8 @@ impl Root {
                     )
                     .child(
                         div()
+                            .min_w_0()
+                            .truncate()
                             .text_size(px(12.))
                             .line_height(px(16.))
                             .font_weight(FontWeight(600.))
@@ -1954,7 +1962,7 @@ impl Root {
                 } else {
                     color("--control-secondary-text-default")
                 })
-                .child(text)
+                .child(div().min_w_0().truncate().child(text))
         };
         let go = |page: super::server_settings::Page| {
             cx.listener(move |this: &mut Root, _: &gpui::ClickEvent, _, cx| {
@@ -2319,6 +2327,8 @@ impl Root {
                     .items_center()
                     .child(
                         div()
+                            .min_w_0()
+                            .truncate()
                             .flex_1()
                             .text_size(px(16.))
                             .line_height(px(20.))

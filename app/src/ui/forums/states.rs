@@ -458,6 +458,8 @@ impl Root {
                         .text_color(color("--text-strong"))
                         .child(
                             div()
+                                .min_w_0()
+                                .truncate()
                                 .font_weight(FontWeight(600.))
                                 .child(dc_intl::t("LhlgY9")),
                         )
@@ -470,6 +472,7 @@ impl Root {
                         )
                         .child(
                             div()
+                                .min_w_0()
                                 .flex()
                                 .items_center()
                                 .gap(px(4.))
@@ -477,7 +480,7 @@ impl Root {
                                 .line_height(px(16.))
                                 .text_color(color("--text-default"))
                                 .child(icon("circle_info", 12., "--text-default"))
-                                .child(dc_intl::t("znhX2R")),
+                                .child(div().min_w_0().child(dc_intl::t("znhX2R"))),
                         )
                         .child(
                             header_button(
@@ -639,7 +642,7 @@ impl Root {
                 div()
                     .mt(px(10.))
                     .flex_none()
-                    .child(icon("chevron_right_20", 16., "--text-default")),
+                    .child(icon("plugin_chevron_right", 16., "--text-default")),
             )
             .on_click(cx.listener(move |this, _, window, cx| match kind {
                 StepKind::Permissions => this.open_forum_post_perms(guild_id, id, cx),
@@ -670,8 +673,8 @@ fn role_pill(guild: &Guild, role: Id) -> AnyElement {
         .gap(px(4.))
         .text_size(px(14.))
         .line_height(px(20.))
-        .child(div().size(px(8.)).rounded(px(crate::ui::theme_radius(9999.))).bg(role_dot(guild, role)))
-        .child(SharedString::from(name))
+        .child(div().flex_none().size(px(8.)).rounded(px(crate::ui::theme_radius(999.))).bg(role_dot(guild, role)))
+        .child(div().min_w_0().child(SharedString::from(name)))
         .into_any_element()
 }
 

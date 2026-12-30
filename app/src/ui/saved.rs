@@ -420,6 +420,7 @@ fn toast_pill_variant(
         )
         .child(
             div()
+                .min_w_0()
                 .text_size(px(16.))
                 .line_height(px(20.))
                 .text_color(color("--text-strong"))
@@ -532,7 +533,7 @@ impl Root {
             .saved_state(channel, message)
             .flatten()
             .and_then(|due| chrono::DateTime::parse_from_rfc3339(&due).ok());
-        let now = Local::now();
+        let now = dc_state::local_time::local_now();
         let label = |text: String| {
             div()
                 .min_h(px(32.))
@@ -666,7 +667,7 @@ impl Root {
                                 .gap(px(8.))
                                 .items_center()
                                 .child(
-                                    div().w(px(20.)).flex().justify_center().child(
+                                    div().flex_none().w(px(20.)).flex().justify_center().child(
                                         svg()
                                             .path(format!("icons/{icon_file}.svg"))
                                             .size(px(size))
@@ -675,6 +676,8 @@ impl Root {
                                 )
                                 .child(
                                     div()
+                                        .min_w_0()
+                                        .truncate()
                                         .whitespace_nowrap()
                                         .text_size(px(14.))
                                         .line_height(px(18.))

@@ -1,8 +1,8 @@
 //! Decor (Vencord `src/plugins/decor`, GPL-3.0-or-later): avatar decorations from the Decor service. Everyone's choice
 //! is read from the service's public list (`/users?ids=…`, no sign-in; at most once per person in four hours, again
 //! when their full profile opens) and drawn wherever the app draws avatar decorations (the member list, Active Now,
-//! the profile popout and the full profile), over the person's own decoration. The pictures are the service CDN's
-//! still PNG, fetched and decoded off the UI thread.
+//! the profile popout and the full profile), over the person's own decoration. The pictures are the service CDN's,
+//! fetched and decoded off the UI thread; an animated one plays where and when the app's own decorations do.
 //!
 //! Choosing your own needs the service's sign-in (`service_auth.rs`): "Change Decoration" on the plugin card or the
 //! Decor tile of the profile editor first opens the consent modal of Decor's application, then "Change Decoration":
@@ -11,11 +11,9 @@
 //! Discord Server, Log Out, Cancel and Apply. Create asks the guidelines once ("Hold on"), then the PNG or APNG file
 //! and its name, "Submit for Review". Not part of the pinned client.
 //!
-//! GAP: the avatar decoration of chat messages and of the account panel, which the app does not draw yet (when it
-//! does, `decor_decoration` is the hook); the presets' author avatars (`UserSummaryItem`); decorations play still
-//! (the app draws every decoration still).
+//! GAP: the presets' author avatars (`UserSummaryItem`); the tiles of the picker show their decorations still.
 
-use super::super::{Root, avatar_source, color, editor_style, icon, modal};
+use super::super::{Root, avatar_source, color, editor_style, gif_tiles, icon, modal, motion};
 use crate::editor::{Editor, EditorEvent};
 use crate::net::{Request, ServiceBody, ServicePart};
 use crate::plugins::decor::{self as api, Config, Decoration, Preset, Users};
@@ -105,13 +103,16 @@ fn config() -> Config {
     })
 }
 
-fn image_source(config: &Config, asset: &str) -> (String, String) {
+/// The key and address of an asset's moving picture, which the app shows still until it plays, or of its still one.
+fn image_source(config: &Config, asset: &str, animate: bool) -> (String, String) {
+    let shown = if animate {
+        asset
+    } else {
+        asset.strip_prefix("a_").unwrap_or(asset)
+    };
     (
-        format!(
-            "{IMAGE_PREFIX}{}",
-            asset.strip_prefix("a_").unwrap_or(asset)
-        ),
-        config.asset_url(asset, false),
+        format!("{IMAGE_PREFIX}{shown}"),
+        config.asset_url(asset, animate),
     )
 }
 
@@ -122,7 +123,7 @@ pub(in crate::ui) fn decor_decoration(user: Id) -> Option<(String, String)> {
         return None;
     }
     let asset = with(|state| state.users.asset(user).map(str::to_owned))?;
-    Some(image_source(&config(), &asset))
+    Some(image_source(&config(), &asset, true))
 }
 
 /// A stable number for a Decor picture's key, where the app keys a composed avatar by its decoration's SKU.
@@ -319,7 +320,11 @@ impl Root {
             }
             _ => {
                 with(|state| state.open_after_sign_in = false);
-                let why = body["body"].as_str().unwrap_or("Request not OK").to_owned();
+                let why = match (body["body"].as_str(), body["status"].as_u64()) {
+                    (Some(why), _) if !why.trim().is_empty() => why.to_owned(),
+                    (_, Some(status)) if status != 0 => format!("Decor answered {status}"),
+                    _ => "Decor could not be reached".to_owned(),
+                };
                 self.put_app_toast(format!("Failed to authorize: {why}"), false, cx);
             }
         }
@@ -666,7 +671,26 @@ impl Root {
             image
         };
         let avatar = picture(key, url, cx);
-        let art = art.and_then(|(key, url)| picture(key, url, cx));
+        let art = art.and_then(|(key, url)| Some((key.clone(), picture(key, url, cx)?)));
+        let ring = side * 1.2;
+        let pixels = (ring * self.ui_scale.get()).ceil() as u32;
+        let art = art.map(|(key, image)| {
+            if !motion::reduced() && gif_tiles::animated(image.bytes()) {
+                self.media_tile_weak(
+                    &format!("decor-preview-{pixels}-{key}"),
+                    image,
+                    gif_tiles::TileLook {
+                        pixels: (pixels, pixels),
+                        radius: 0.,
+                        cover: true,
+                        post: None,
+                        wanted: true,
+                    },
+                )
+            } else {
+                img(image).size(px(ring)).into_any_element()
+            }
+        });
         div()
             .relative()
             .size(px(side))
@@ -679,12 +703,13 @@ impl Root {
                     .bg(color("--background-mod-normal"))
                     .children(avatar.map(|image| img(image).size(px(side)).rounded(px(crate::ui::theme_radius(9999.))))),
             )
-            .children(art.map(|image| {
+            .children(art.map(|art| {
                 div()
                     .absolute()
                     .left(px(-side * 0.1))
                     .top(px(-side * 0.1))
-                    .child(img(image).size(px(side * 1.2)))
+                    .size(px(ring))
+                    .child(art)
             }))
     }
 
@@ -713,7 +738,7 @@ impl Root {
                         .text_color(color("--control-secondary-text-default"))
                         .hover(|style| style.bg(color("--control-secondary-background-hover")))
                 })
-                .child(label)
+                .child(div().min_w_0().truncate().child(label))
         };
         let started = on();
         div()
@@ -781,7 +806,7 @@ impl Root {
         let asset = with(|state| state.users.asset(me).map(str::to_owned));
         let can_remove = self.decor_authorized() && with(|state| state.selected.is_some());
         let config = config();
-        let art = asset.as_deref().map(|asset| image_source(&config, asset));
+        let art = asset.as_deref().map(|asset| image_source(&config, asset, true));
         let preview = if art.is_some() {
             self.decor_avatar(72., art, cx).into_any_element()
         } else {
@@ -916,7 +941,7 @@ impl Root {
                             })),
                     )
                     .into_any_element();
-                modal::render_small(
+                modal::render_small_over_popouts(
                     modal::Spec {
                         id: "decor-guidelines",
                         title: SharedString::from("Hold on"),
@@ -957,7 +982,7 @@ impl Root {
                 }
                 self.decor_create_modal(name, file, preview, submitting, error, cx)
             }
-            Shown::LogOut => modal::render_small(
+            Shown::LogOut => modal::render_small_over_popouts(
                 modal::Spec {
                     id: "decor-log-out",
                     title: SharedString::from("Log Out"),
@@ -996,7 +1021,7 @@ impl Root {
             ),
             Shown::Delete(decoration) => {
                 let alt = decoration.alt.clone().unwrap_or_default();
-                modal::render_small(
+                modal::render_small_over_popouts(
                     modal::Spec {
                         id: "decor-delete",
                         title: SharedString::from("Delete Decoration"),
@@ -1093,7 +1118,7 @@ impl Root {
                 .child(text.to_owned())
         };
         let decoration_tile = |decoration: &Decoration, cx: &mut Context<Self>| {
-            let (key, url) = image_source(&config, &decoration.asset());
+            let (key, url) = image_source(&config, &decoration.asset(), false);
             let picture = self.images.get(&key).cloned();
             if picture.is_none() {
                 self.want_image(key, url, cx);
@@ -1214,7 +1239,7 @@ impl Root {
         });
         let art = active
             .as_ref()
-            .map(|one| image_source(&config, &one.asset()));
+            .map(|one| image_source(&config, &one.asset(), true));
         let preview = div()
             .w(px(200.))
             .flex_none()
@@ -1311,7 +1336,7 @@ impl Root {
             .into_any_element();
         let can_apply = trying.is_some() && !applying;
         let apply = trying.clone().flatten();
-        modal::render_large(
+        modal::render_large_over_layers(
             modal::Spec {
                 id: "decor-change",
                 title: SharedString::from("Change Decoration"),
@@ -1513,7 +1538,7 @@ impl Root {
                     .child("\u{a0}and allow direct messages."),
             )
             .into_any_element();
-        modal::render_large(
+        modal::render_large_over_layers(
             modal::Spec {
                 id: "decor-create",
                 title: SharedString::from("Create Decoration"),
@@ -1575,5 +1600,34 @@ impl Root {
     #[cfg(feature = "capture")]
     pub(crate) fn decor_script_open(&mut self, cx: &mut Context<Self>) {
         self.decor_change(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `getDecorAvatarDecorationURL`: `a_` marks the moving file, and only that one can play.
+    #[test]
+    fn an_animated_decoration_keeps_its_moving_file() {
+        let config = Config::new("");
+        assert_eq!(
+            image_source(&config, "a_hash", true),
+            (
+                "decor:a_hash".to_owned(),
+                "https://ugc.decor.fieryflames.dev/a_hash.png".to_owned()
+            )
+        );
+        assert_eq!(
+            image_source(&config, "a_hash", false),
+            (
+                "decor:hash".to_owned(),
+                "https://ugc.decor.fieryflames.dev/hash.png".to_owned()
+            )
+        );
+        assert_eq!(
+            image_source(&config, "hash", true),
+            image_source(&config, "hash", false)
+        );
     }
 }

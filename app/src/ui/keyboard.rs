@@ -642,6 +642,40 @@ fn lookup_where(keystroke: &Keystroke, bound: impl Fn(&Entry, &Combo) -> bool) -
         })
 }
 
+/// The key press a web page reports, as gpui would tell it.
+pub(super) fn page_keystroke(press: &dc_webhost::KeyPress) -> Keystroke {
+    Keystroke {
+        modifiers: gpui::Modifiers {
+            control: press.ctrl,
+            alt: press.alt,
+            shift: press.shift,
+            ..Default::default()
+        },
+        key: press.key.clone(),
+        key_char: None,
+    }
+}
+
+/// Whether a web page that has the keyboard leaves this key to the app: a combination with Ctrl or Alt the app has a
+/// shortcut for. Ctrl+Enter sends in many pages, and the developer tools' shortcut does nothing here. What text fields
+/// use (Ctrl+A, C, V, X, Z, Y, words with the arrows) is in no bind of the table.
+pub(super) fn page_leaves(press: &dc_webhost::KeyPress) -> bool {
+    (press.ctrl || press.alt)
+        && press.key != "enter"
+        && lookup_where(&page_keystroke(press), |_, _| true)
+            .is_some_and(|hit| hit.entry.action != A::BrowserDevtools)
+}
+
+/// Whether the shortcut acts without anything to look at or to type in: the page it was pressed in stays in front.
+pub(super) fn page_stays_in_front(press: &dc_webhost::KeyPress) -> bool {
+    lookup_where(&page_keystroke(press), |_, _| true).is_some_and(|hit| {
+        matches!(
+            hit.entry.action,
+            A::ToggleMute | A::ToggleDeafen | A::ZoomIn | A::ZoomOut | A::ZoomReset
+        )
+    })
+}
+
 /// What the window knows when a key arrives, for `route`.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Facts {
@@ -772,6 +806,37 @@ mod tests {
 
     fn stroke(source: &'static str) -> Keystroke {
         Keystroke::parse(source).unwrap()
+    }
+
+    #[test]
+    fn a_page_keeps_its_keys_and_leaves_the_apps_shortcuts() {
+        let press = |source: &'static str| {
+            let stroke = stroke(source);
+            dc_webhost::KeyPress {
+                ctrl: stroke.modifiers.control,
+                alt: stroke.modifiers.alt,
+                shift: stroke.modifiers.shift,
+                key: stroke.key,
+            }
+        };
+        for key in [
+            "ctrl-k", "alt-up", "alt-down", "alt-left", "alt-shift-down", "ctrl-alt-up", "ctrl-tab",
+            "ctrl-shift-tab", "ctrl-1", "ctrl-shift-m", "ctrl-shift-d", "ctrl-=", "ctrl--", "ctrl-0",
+            "ctrl-,", "ctrl-/", "ctrl-r", "ctrl-shift-]",
+        ] {
+            assert!(page_leaves(&press(key)), "{key}");
+        }
+        for key in [
+            "a", "shift-a", "enter", "ctrl-enter", "escape", "shift-escape", "backspace",
+            "ctrl-backspace", "ctrl-a", "ctrl-c", "ctrl-v", "ctrl-shift-v", "ctrl-x", "ctrl-z",
+            "ctrl-shift-z", "ctrl-y", "up", "left", "ctrl-left", "ctrl-shift-right", "ctrl-home",
+            "pageup", "shift-pagedown", "space", "tab", "shift-tab", "f1", "f11", "alt-f4",
+            "ctrl-alt-i",
+        ] {
+            assert!(!page_leaves(&press(key)), "{key}");
+        }
+        assert!(page_stays_in_front(&press("ctrl-shift-m")));
+        assert!(!page_stays_in_front(&press("ctrl-k")));
     }
 
     #[test]

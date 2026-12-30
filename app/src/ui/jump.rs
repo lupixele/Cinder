@@ -6,6 +6,7 @@
 //! (module 891522: `scrollToMessage`, `getOffsetOrientationFromNode`, the `flash` wrapper `ts`). Scrolling a window
 //! that is not at the newest message loads `before` and `after` pages (`ScrollManager.loadMore`).
 
+use super::thread_side::SideKind;
 use super::{Root, Row, color, motion};
 use crate::net::Request;
 use dc_state::Id;
@@ -303,6 +304,26 @@ struct FirstPageAsk {
     watched: bool,
 }
 
+impl JumpUi {
+    /// Exchanges what belongs to one list (`Root::in_view`): its jump, flash and edge loading. The first pages asked
+    /// for are kept by channel, for every list at once.
+    pub(super) fn swap_view(&mut self, other: &mut Self) {
+        std::mem::swap(&mut self.pending, &mut other.pending);
+        std::mem::swap(&mut self.flash, &mut other.flash);
+        std::mem::swap(
+            &mut self.edge_recheck_frames,
+            &mut other.edge_recheck_frames,
+        );
+        std::mem::swap(&mut self.failed_at, &mut other.failed_at);
+    }
+}
+
+/// Where the list of a chat that shows a channel is: the chat (`None` for the main one), and the message at its top.
+struct Place {
+    view: Option<SideKind>,
+    anchor: Option<(Id, f32)>,
+}
+
 struct Pending {
     channel: Id,
     message: Id,
@@ -484,6 +505,27 @@ impl Root {
         }
     }
 
+    /// `fetchMessages` for a chat opened beside the main one, or for a call's chat (module 123363 `P`): `channel`'s
+    /// newest page is asked for unless it is there, kept current by the gateway, or on its way. A message the gateway
+    /// brought before any page is no page: a channel that has only those is still to be loaded.
+    pub(super) fn load_unless_ready(&mut self, channel: Id) {
+        let window = self.stores.windows.get(&channel);
+        if window.is_some_and(|window| window.loading_more || window.ready) {
+            return;
+        }
+        let failed = window.is_some_and(|window| window.error);
+        if !failed
+            && self.jump.first_page_asks.contains_key(&channel)
+            && self.first_page_pending(channel)
+        {
+            return;
+        }
+        if let Some(window) = self.stores.windows.get_mut(&channel) {
+            window.error = false;
+        }
+        self.load_newest_page(channel);
+    }
+
     /// `Request::LoadMessages`: `channel`'s newest page, watched while the channel has none yet.
     pub(super) fn load_newest_page(&mut self, channel: Id) {
         let _ = self.requests.send(Request::LoadMessages { channel });
@@ -652,6 +694,11 @@ impl Root {
         {
             self.jump.pending = None;
         }
+        for side in self.side_views_mut() {
+            side.jump
+                .pending
+                .take_if(|pending| pending.channel == channel);
+        }
     }
 
     /// `hasTrackedUnread` and `getTrackedAckMessageId` of module 218461 for a thread: the ack of an active (not
@@ -800,10 +847,14 @@ impl Root {
     /// Whether a jump to a message, not the landing on the NEW line of a channel just opened, is pending for
     /// `channel`: its window is the jump's, so a newest page arriving behind it is not loaded.
     pub(super) fn message_jump_pending_for(&self, channel: Id) -> bool {
+        let beside = self
+            .side_views()
+            .filter_map(|side| side.jump.pending.as_ref());
         self.jump
             .pending
-            .as_ref()
-            .is_some_and(|pending| pending.channel == channel && !pending.land_unread)
+            .iter()
+            .chain(beside)
+            .any(|pending| pending.channel == channel && !pending.land_unread)
     }
 
     /// A send that takes the open list to its bottom ends the landing on `channel`'s NEW line, which would otherwise
@@ -865,6 +916,12 @@ impl Root {
         flash: bool,
         return_to: Option<Id>,
     ) {
+        // Another channel opens in the chat, wherever it was asked for.
+        if self.channel != Some(channel) && self.rows_view().is_some() {
+            return self.in_main(|this| {
+                this.jump_to_message_in(guild_hint, channel, message, flash, return_to);
+            });
+        }
         if self.channel != Some(channel) {
             self.jump.route = Some((channel, message));
             match self.guild_containing(channel).or(guild_hint) {
@@ -953,7 +1010,8 @@ impl Root {
             let _ = self.requests.send(Request::FetchMessages { spec });
             self.note_first_page_ask(channel);
         } else {
-            self.after_window_change(channel, None);
+            let anchors = self.window_anchors(channel);
+            self.after_window_change(channel, anchors);
         }
     }
 
@@ -983,12 +1041,14 @@ impl Root {
         let page = self
             .plugins_loaded_page(channel, newest, first, &page)
             .unwrap_or(page);
-        let anchor = self.scroll_anchor();
+        let anchors = self.window_anchors(channel);
         if Some(channel) == self.channel {
             self.sync_window_scroll_state(channel);
             self.take_opening(channel);
         }
+        self.note_shown_twice(channel);
         self.stores.messages_loaded(&spec, &page);
+        self.message_logger_put_back(channel);
         // No jump sequence was counted, so the target is not scrolled to (module 730276).
         if spec.avoid_initial_scroll
             && let Some(window) = self.stores.windows.get_mut(&channel)
@@ -1006,23 +1066,64 @@ impl Root {
         self.message_peek_on_messages_loaded(channel);
         self.reinsert_local_sends(channel);
         self.send_pump();
-        self.after_window_change(channel, Some(anchor));
+        self.after_window_change(channel, anchors);
         cx.notify();
+    }
+
+    /// Every chat that shows `channel`, the main one and the views beside it, with the place its list is at.
+    fn window_anchors(&mut self, channel: Id) -> Vec<Place> {
+        let mut anchors = Vec::new();
+        let views = self.side_kinds().into_iter().map(Some);
+        for view in std::iter::once(None).chain(views) {
+            let shown = match view {
+                None => self.main_channel(),
+                Some(kind) => self.side_view(kind).map(|side| side.channel),
+            };
+            if shown == Some(channel)
+                && let Some(anchor) = self.in_view(view, |this| this.scroll_anchor())
+            {
+                anchors.push(Place { view, anchor });
+            }
+        }
+        anchors
+    }
+
+    /// `channel`'s window changed: every chat that shows it (`anchors`, from [`Self::window_anchors`]) follows.
+    fn after_window_change(&mut self, channel: Id, anchors: Vec<Place>) {
+        if anchors.is_empty() {
+            self.request_images();
+            return;
+        }
+        let window = self.stores.window(channel);
+        for Place { view, anchor } in anchors {
+            // A view that lands on its first unread message does so as its rows are built (`refresh_side_view`).
+            if let Some(kind) = view
+                && self.side_landing(kind)
+            {
+                if !window.jumped {
+                    continue;
+                }
+                self.end_side_landing(kind);
+            }
+            self.in_view(view, |this| {
+                this.window_changed_here(channel, &window, anchor);
+            });
+        }
     }
 
     /// Rebuilds what the window shows and starts the scroll it asks for: the jump target, the end for a jump to
     /// the present, or the place the view was at (`anchor`) after a page was added above or below it.
-    fn after_window_change(&mut self, channel: Id, anchor: Option<Option<(Id, f32)>>) {
-        if Some(channel) != self.channel {
-            self.request_images();
-            return;
-        }
-        let anchor = anchor.unwrap_or_else(|| self.scroll_anchor());
-        let window = self.stores.window(channel);
+    fn window_changed_here(
+        &mut self,
+        channel: Id,
+        window: &message_window::ChannelWindow,
+        anchor: Option<(Id, f32)>,
+    ) {
         // Reading a channel acks its newest message: not while the window is somewhere else, and only with the view
         // at the bottom (module 218461 `eP`, "Not at bottom"). A view held at a jump target or at the place it was
-        // keeps the channel unread until the bottom is reached (`finish_pending_live_read`).
-        if !window.has_more_after {
+        // keeps the channel unread until the bottom is reached (`finish_pending_live_read`). A view beside the chat is
+        // read as it is drawn (`read_side_view`).
+        if !window.has_more_after && self.view().is_none() {
             let follows_end = window.jumped_to_present
                 || (!(window.jumped && window.jump_target_id.is_some()) && anchor.is_none());
             if follows_end || self.read_wherever_shown(channel) {
@@ -1205,10 +1306,21 @@ impl Root {
     /// Called every frame, before the rows are built: moves a jump along, starts the loads the scroll position
     /// asks for, and tells the store whether the view is at the bottom.
     pub(super) fn pump_window(&mut self, window: &mut Window) {
+        self.pump_rows(true, window);
+    }
+
+    /// [`Self::pump_window`] for the chat standing in; `reports` when its scroll position is the channel's, which a
+    /// view of the channel the chat shows too leaves to the chat.
+    pub(super) fn pump_rows(&mut self, reports: bool, window: &mut Window) {
         let Some(channel) = self.channel else {
             return;
         };
-        self.sync_window_scroll_state(channel);
+        if self.view().is_some_and(|kind| self.side_landing(kind)) {
+            return;
+        }
+        if reports {
+            self.sync_window_scroll_state(channel);
+        }
         if self
             .jump
             .flash
@@ -1226,7 +1338,9 @@ impl Root {
             self.jump.edge_recheck_frames -= 1;
             window.request_animation_frame();
         }
-        self.better_backreading_on_pump(channel);
+        if self.view().is_none() {
+            self.better_backreading_on_pump(channel);
+        }
     }
 
     /// The scroll of a jump: first the target's row goes to the top of the list, which makes the list measure it,
@@ -1515,11 +1629,11 @@ impl Root {
             ..FetchSpec::default()
         };
         // Rows are added above or below the view: it keeps the message it shows.
-        let anchor = self.scroll_anchor();
+        let anchors = self.window_anchors(channel);
         if self.stores.fetch_messages(&spec) {
             let _ = self.requests.send(Request::FetchMessages { spec });
         } else {
-            self.after_window_change(channel, Some(anchor));
+            self.after_window_change(channel, anchors);
         }
         true
     }
@@ -1712,7 +1826,9 @@ impl Root {
     /// whose thumb keeps 4px clear on every side and is at least 40px tall, on a track that stops 36px above the
     /// scroller's bottom (`::-webkit-scrollbar-track { margin-bottom: 36px }`), transparent unless the pointer is over
     /// the scroller (`:not(:hover)::-webkit-scrollbar-thumb { background: transparent }`) or dragging. The track is
-    /// not drawn (frames channel/hover-message and channel/hoverbar: the thumb alone, `--scrollbar-auto-thumb`).
+    /// not drawn (frames channel/hover-message and channel/hoverbar: the thumb alone, `--scrollbar-auto-thumb`), but a
+    /// colour theme gives it a colour that stays without the pointer
+    /// (`.custom-theme-background .customTheme_tqapBM.auto_tqapBM::-webkit-scrollbar-track`).
     /// Dragging the thumb or clicking the 16px gutter scrolls the list through `ListState::set_offset_from_scrollbar`.
     pub(super) fn chat_thumb(&self) -> impl IntoElement {
         thread_local! {
@@ -1795,7 +1911,8 @@ impl Root {
                 {
                     let list = list.clone();
                     let hitbox = hitbox.clone();
-                    window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, _| {
+                    let view = window.current_view();
+                    window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, cx| {
                         if phase != gpui::DispatchPhase::Bubble {
                             return;
                         }
@@ -1820,7 +1937,7 @@ impl Root {
                             }
                             window.refresh();
                         } else if over(&hitbox, window) != inside {
-                            window.refresh();
+                            super::regions::wake_painted(cx, view);
                         }
                     });
                 }
@@ -1839,19 +1956,23 @@ impl Root {
                     });
                 }
 
+                let bar = |(top, height): (f32, f32), token: &str| {
+                    let area = gpui::Bounds::new(
+                        gpui::point(bounds.right() - px(12.), bounds.top() + px(top)),
+                        gpui::size(px(8.), px(height)),
+                    );
+                    gpui::fill(area, color(token)).corner_radii(px(4.))
+                };
+                if super::settings::client_theme::active().is_some() {
+                    window.paint_quad(bar(track_span(viewport), "--background-mod-muted"));
+                }
                 if !inside && !dragging {
                     return;
                 }
-                let Some((top, height)) = span else {
+                let Some(span) = span else {
                     return;
                 };
-                let area = gpui::Bounds::new(
-                    gpui::point(bounds.right() - px(12.), bounds.top() + px(top)),
-                    gpui::size(px(8.), px(height)),
-                );
-                window.paint_quad(
-                    gpui::fill(area, color("--scrollbar-auto-thumb")).corner_radii(px(4.)),
-                );
+                window.paint_quad(bar(span, "--scrollbar-auto-thumb"));
             },
         )
         .absolute()
@@ -1876,6 +1997,11 @@ fn thumb_span(viewport: f32, max: f32, scrolled: f32) -> Option<(f32, f32)> {
     let (track, thumb) = thumb_metrics(viewport, max)?;
     let top = (track - thumb) * (scrolled / max).clamp(0., 1.);
     Some((top + 4., (thumb - 8.).max(0.)))
+}
+
+/// Where the track is painted, as [`thumb_span`] gives the thumb: all of it but its 4px border.
+fn track_span(viewport: f32) -> (f32, f32) {
+    (4., (viewport - 36. - 8.).max(0.))
 }
 
 /// Scroll offset for a thumb dragged so its outer top sits at `desired_top` along the track.

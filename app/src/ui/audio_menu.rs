@@ -41,6 +41,52 @@ pub(crate) enum Sub {
     OutputDevices,
 }
 
+/// The backgrounds of a mute, deafen or chevron button of the user panel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ButtonFills {
+    /// With the pointer elsewhere.
+    pub rest: Option<gpui::Rgba>,
+    /// With the pointer on the other button of the pair.
+    pub pair: Option<gpui::Rgba>,
+    pub hover: gpui::Rgba,
+}
+
+/// Stylesheets 718878 and 484555. `plate` is the panel's nameplate: whether the theme is light, and its
+/// `--custom-nameplate`. Only the button under the pointer takes that colour (`.plated_Y-8oZW:hover`); the other one
+/// of the pair keeps `--background-mod-muted`. Muted over a nameplate (`.plateMuted_Y-8oZW`) both parts are
+/// `--custom-nameplate-neutral`, module 351952.
+pub(super) fn button_fills(
+    muted: bool,
+    open: bool,
+    chevron: bool,
+    plate: Option<(bool, gpui::Rgba)>,
+) -> ButtonFills {
+    if muted {
+        return match plate {
+            Some((light, _)) => {
+                let neutral = if light { 0xffffff00 } else { 0 };
+                ButtonFills {
+                    rest: Some(gpui::rgba(neutral | 0x38)),
+                    pair: None,
+                    hover: gpui::rgba(neutral | 0x54),
+                }
+            }
+            None => ButtonFills {
+                rest: Some(color("--background-voice-muted")),
+                pair: None,
+                hover: color("--opacity-red-24"),
+            },
+        };
+    }
+    let selected = color("--interactive-background-selected");
+    let pair = color("--background-mod-muted");
+    ButtonFills {
+        rest: open.then_some(if chevron { selected } else { pair }),
+        pair: (!open).then_some(pair),
+        hover: plate.map_or(selected, |(_, plate)| plate),
+    }
+}
+
 /// The palette of the menu: the call container is `theme-midnight`, the user panel follows the app.
 fn tone(call: bool, name: &str) -> gpui::Rgba {
     if call {
@@ -53,6 +99,9 @@ fn tone(call: bool, name: &str) -> gpui::Rgba {
 pub(crate) struct AudioMenu {
     /// Opened from the call view's bar: the midnight palette and the longer list (Output Device, levels, Deafen).
     pub call: bool,
+    /// Opened from a Stage's microphone (module 717965, the `minimal` list of 385318): no Input Profile and no input
+    /// level, and a Push to Talk row. `call` is set too.
+    pub stage: bool,
     pub side: Side,
     pub at: Point<Pixels>,
     /// The bottom edge of the control the menu opened from, for a menu that has no room above it.
@@ -169,6 +218,7 @@ impl Root {
         } else if let Some(bounds) = anchor {
             self.audio_menu = Some(AudioMenu {
                 call: false,
+                stage: false,
                 side,
                 at: gpui::point(bounds.left() - px(33.), bounds.top()),
                 below: bounds.bottom(),
@@ -186,12 +236,33 @@ impl Root {
         } else if let Some(bounds) = anchor {
             self.audio_menu = Some(AudioMenu {
                 call: true,
+                stage: false,
                 side: Side::Input,
                 at: gpui::point(bounds.left() - px(120.5), bounds.top()),
                 below: bounds.bottom(),
                 sub: None,
             });
         }
+        cx.notify();
+    }
+
+    /// A right click on a Stage's microphone (module 693409 gives it the popup's `onPopoutClick`): opens its menu with
+    /// the right edges level (`align: "right"`, module 717965), or closes it when the press found it open.
+    pub(super) fn stage_mic_menu_clicked(&mut self, cx: &mut Context<Self>) {
+        self.clear_tip();
+        let was_open = self.opener_was_open("stage-mic");
+        let open_now = self.audio_menu.as_ref().is_some_and(|menu| menu.stage);
+        let anchor = self.tip_anchors.borrow().get("stage-mic").copied();
+        self.audio_menu = anchor
+            .filter(|_| super::call_menus::opens_on_click(was_open, open_now))
+            .map(|bounds| AudioMenu {
+                call: true,
+                stage: true,
+                side: Side::Input,
+                at: gpui::point(bounds.right() - px(MENU_WIDTH), bounds.top()),
+                below: bounds.bottom(),
+                sub: None,
+            });
         cx.notify();
     }
 
@@ -343,6 +414,73 @@ impl Root {
             .into_any_element()
     }
 
+    /// A checkbox row of the call's menu (`sL` of module 477782): a click keeps the menu open.
+    fn audio_check_row(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        checked: bool,
+        disabled: bool,
+        run: fn(&mut Self, &mut Context<Self>),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .id(id)
+            .debug_selector(move || id.into())
+            .h(px(36.))
+            .p(px(8.))
+            .rounded(px(2.))
+            .flex()
+            .items_center()
+            // `disabled_M3qk4j`: half opacity, no pointer events.
+            .when(disabled, |this| this.opacity(0.5))
+            .when(!disabled, |this| {
+                this.cursor_pointer()
+                    .hover(|style| {
+                        style
+                            .bg(tone(true, "--interactive-background-hover"))
+                            .rounded(px(4.))
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| run(this, cx)))
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .mr(px(8.))
+                    .text_size(px(14.))
+                    .line_height(px(18.))
+                    .font_weight(FontWeight(500.))
+                    .text_color(tone(true, "--text-strong"))
+                    .child(label),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(20.))
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(if checked {
+                        color("--checkbox-border-selected-default")
+                    } else {
+                        color("--checkbox-border-default")
+                    })
+                    .bg(if checked {
+                        color("--checkbox-background-selected-default")
+                    } else {
+                        color("--checkbox-background-default")
+                    })
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(checked, |this| {
+                        this.child(icon("checkbox_check", 18., "--white"))
+                    }),
+            )
+            .into_any_element()
+    }
+
     fn audio_submenu(&self, menu: &AudioMenu, cx: &mut Context<Self>) -> Option<AnyElement> {
         let sub = menu.sub?;
         let call = menu.call;
@@ -355,15 +493,16 @@ impl Root {
         let mut rows: Vec<AnyElement> = Vec::new();
         let (top_offset, entries): (f32, Vec<SubRow>) = match sub {
             Sub::Devices | Sub::OutputDevices => {
+                let found = self.audio_devices(cx);
                 let (devices, default, chosen) = match side {
                     Side::Input => (
-                        dc_voice::input_devices(),
-                        dc_voice::default_input_device(),
+                        found.inputs,
+                        found.default_input,
                         dc_voice::prefs().input_device(),
                     ),
                     Side::Output => (
-                        dc_voice::output_devices(),
-                        dc_voice::default_output_device(),
+                        found.outputs,
+                        found.default_output,
                         dc_voice::prefs().output_device(),
                     ),
                 };
@@ -378,7 +517,14 @@ impl Root {
                     let picked = chosen.as_deref() == Some(device.as_str());
                     list.push((name, kind, Some(device), picked));
                 }
-                (if sub == Sub::OutputDevices { 104. } else { 0. }, list)
+                (
+                    match sub {
+                        Sub::OutputDevices if menu.stage => 52.,
+                        Sub::OutputDevices => 104.,
+                        _ => 0.,
+                    },
+                    list,
+                )
             }
             Sub::Profile => {
                 let current = Profile::stored();
@@ -517,11 +663,17 @@ impl Root {
             // message's) has no 470px above its bar: the popout then opens under the control when there is more room
             // there, and is pushed back into the window either way (the popout's `autoInvert` and
             // `nudgeAlignIntoViewport`).
+            // A Stage's list is 380px tall, 16px over the microphone (`spacing: 16`, module 717965).
+            let (height, gap) = if menu.stage {
+                (380., 16.)
+            } else {
+                (470., 8.)
+            };
             return popout_top(
                 f32::from(menu.at.y),
                 f32::from(menu.below),
-                470.,
-                8.,
+                height,
+                gap,
                 self.viewport.1,
             );
         }
@@ -537,6 +689,7 @@ impl Root {
     pub(super) fn audio_menu_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.audio_menu.as_ref()?;
         let call = menu.call;
+        let stage = menu.stage;
         let side = menu.side;
         let prefs = dc_voice::prefs();
         let device_name = |chosen: Option<String>| {
@@ -554,14 +707,16 @@ impl Root {
                     Sub::Devices,
                     cx,
                 ));
-                let profile = Profile::stored().label().to_owned();
-                items.push(self.audio_row(
-                    "audio-input-profile",
-                    dc_intl::tr("Input Profile"),
-                    profile,
-                    Sub::Profile,
-                    cx,
-                ));
+                if !stage {
+                    let profile = Profile::stored().label().to_owned();
+                    items.push(self.audio_row(
+                        "audio-input-profile",
+                        dc_intl::tr("Input Profile"),
+                        profile,
+                        Sub::Profile,
+                        cx,
+                    ));
+                }
                 if call {
                     items.push(self.audio_row(
                         "audio-output-device",
@@ -587,6 +742,7 @@ impl Root {
         let panel = div()
             .parity_with_border("audio-menu", 1.)
             .id("audio-menu")
+            .debug_selector(|| "audio-menu".into())
             .popout("audio-menu", PopKind::Fade, PopSide::Top)
             .occlude()
             .w(px(MENU_WIDTH))
@@ -660,21 +816,23 @@ impl Root {
                     dc_intl::t!("OX2Bnr"),
                     cx,
                 ))
-                .child(
-                    div()
-                        .id("audio-input-level-row")
-                        .h(px(74.))
-                        .child(
-                            div()
-                                .p(px(8.))
-                                .text_size(px(14.))
-                                .line_height(px(18.))
-                                .font_weight(FontWeight(500.))
-                                .text_color(tone(call, "--text-strong"))
-                                .child(dc_intl::tr("Input Level")),
-                        )
-                        .child(div().mt(px(-2.)).child(meter)),
-                )
+                .when(!stage, |this| {
+                    this.child(
+                        div()
+                            .id("audio-input-level-row")
+                            .h(px(74.))
+                            .child(
+                                div()
+                                    .p(px(8.))
+                                    .text_size(px(14.))
+                                    .line_height(px(18.))
+                                    .font_weight(FontWeight(500.))
+                                    .text_color(tone(call, "--text-strong"))
+                                    .child(dc_intl::tr("Input Level")),
+                            )
+                            .child(div().mt(px(-2.)).child(meter)),
+                    )
+                })
                 .child(volume_row(
                     Side::Output,
                     "audio-output-volume-row",
@@ -682,57 +840,29 @@ impl Root {
                     cx,
                 ))
                 .child(separator())
-                .child(
-                    div()
-                        .id("audio-deafen")
-                        .h(px(36.))
-                        .p(px(8.))
-                        .rounded(px(crate::ui::theme_radius(2.)))
-                        .cursor_pointer()
-                        .flex()
-                        .items_center()
-                        .hover(|style| {
-                            style
-                                .bg(tone(call, "--interactive-background-hover"))
-                                .rounded(px(crate::ui::theme_radius(4.)))
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_self_deaf(cx)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .mr(px(8.))
-                                .text_size(px(14.))
-                                .line_height(px(18.))
-                                .font_weight(FontWeight(500.))
-                                .text_color(tone(call, "--text-strong"))
-                                .child(dc_intl::tr("Deafen")),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .size(px(20.))
-                                .rounded(px(crate::ui::theme_radius(4.)))
-                                .border_1()
-                                .border_color(if deafened {
-                                    color("--checkbox-border-selected-default")
-                                } else {
-                                    color("--checkbox-border-default")
-                                })
-                                .bg(if deafened {
-                                    color("--checkbox-background-selected-default")
-                                } else {
-                                    color("--checkbox-background-default")
-                                })
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .when(deafened, |this| {
-                                    this.child(icon("checkbox_check", 18., "--white"))
-                                }),
-                        ),
-                )
+                .child(self.audio_check_row(
+                    "audio-deafen",
+                    dc_intl::tr("Deafen"),
+                    deafened,
+                    false,
+                    |this, cx| this.toggle_self_deaf(cx),
+                    cx,
+                ))
+                .when(stage, |this| {
+                    // The Studio profile has no input modes.
+                    this.child(self.audio_check_row(
+                        "audio-push-to-talk",
+                        dc_intl::t("Q8gkVL"),
+                        self.kb_push_to_talk(),
+                        Profile::stored() == Profile::Studio,
+                        |this, cx| {
+                            let on = !this.kb_push_to_talk();
+                            this.set_push_to_talk(on);
+                            cx.notify();
+                        },
+                        cx,
+                    ))
+                })
         } else {
             panel
                 .child(volume_row(
@@ -851,6 +981,25 @@ mod popout_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Over a nameplate only the button under the pointer takes the plate's colour, the rest of the pair does not go
+    /// dark.
+    #[test]
+    fn a_nameplate_colours_only_the_audio_button_under_the_pointer() {
+        let plate = gpui::rgba(0x1122_3333);
+        for chevron in [false, true] {
+            let bare = button_fills(false, false, chevron, None);
+            let plated = button_fills(false, false, chevron, Some((false, plate)));
+            assert_eq!(plated.pair, bare.pair);
+            assert_eq!(plated.pair, Some(color("--background-mod-muted")));
+            assert_eq!((plated.rest, plated.hover), (None, plate));
+            let muted = button_fills(true, false, chevron, Some((false, plate)));
+            assert_eq!(muted.rest, Some(gpui::rgba(0x0000_0038)));
+            assert_eq!(muted.hover, gpui::rgba(0x0000_0054));
+        }
+        let open = button_fills(false, true, true, Some((false, plate)));
+        assert_eq!(open.rest, Some(color("--interactive-background-selected")));
+    }
 
     /// The user panel's sliders share storage with Voice & Video's, so they share its curve: halfway on the input
     /// slider is a gain of 0.1436 (0.5^2.8), not 0.5, and the far end of the output slider is 2.

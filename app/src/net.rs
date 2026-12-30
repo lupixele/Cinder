@@ -209,6 +209,61 @@ pub enum Update {
     TokenRenewed(Token),
 }
 
+impl Update {
+    /// What kind of update it is, for the log.
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Self::SpotifyReply { .. } => "spotify reply",
+            Self::SpotifySyncConfirmed { .. } => "spotify sync confirmed",
+            Self::SpotifySyncFailed { .. } => "spotify sync failed",
+            Self::MfaStep(..) => "mfa step",
+            Self::ReadyAhead(..) => "ready ahead",
+            Self::GatewayConnected(..) => "gateway connected",
+            Self::GatewayReconnecting { .. } => "gateway reconnecting",
+            Self::System(..) => "system",
+            Self::GatewayReset => "gateway reset",
+            Self::Rpc(..) => "rpc",
+            Self::Games(..) => "games",
+            Self::OverlayFocus(..) => "overlay focus",
+            Self::NotificationClicked(..) => "notification clicked",
+            Self::Tray(..) => "tray",
+            Self::Updater => "updater",
+            Self::SpotifySocket { .. } => "spotify socket",
+            Self::Spinner(..) => "spinner",
+            Self::Slowmode { .. } => "slowmode",
+            Self::SlowmodeRejected { .. } => "slowmode rejected",
+            Self::SendResult { .. } => "send result",
+            Self::SendProgress { .. } => "send progress",
+            Self::Dispatch { .. } => "dispatch",
+            Self::Messages { .. } => "messages",
+            Self::MessagesLoaded { .. } => "messages loaded",
+            Self::MessagesFailed { .. } => "messages failed",
+            Self::MessagesRateLimited { .. } => "messages rate limited",
+            Self::Image { .. } => "image",
+            Self::Images(..) => "images",
+            Self::EmojiSheetReady => "emoji sheet ready",
+            Self::EmojiSheetStale => "emoji sheet stale",
+            Self::Voice(..) | Self::ExtraVoice { .. } | Self::ExtraVoiceLeft { .. } => "voice",
+            Self::PushToTalk(..) => "push to talk",
+            Self::RawMouseButton { .. } => "raw mouse button",
+            Self::RawModifierKey { .. } => "raw modifier key",
+            Self::KeybindPortal => "keybind portal",
+            Self::ClipSaveKey => "clip save key",
+            Self::Keybind { .. } => "keybind",
+            Self::Stream { .. } => "stream",
+            Self::ImageFailed { .. } => "image failed",
+            Self::SettingsWritten(..) => "settings written",
+            Self::Fetched { .. } => "fetched",
+            Self::DetectablesCdn { .. } => "detectables cdn",
+            Self::SaveFailed { .. } => "save failed",
+            Self::ReactFailed { .. } => "react failed",
+            Self::AuthFailed => "auth failed",
+            Self::LimitedAccess => "limited access",
+            Self::TokenRenewed(..) => "token renewed",
+        }
+    }
+}
+
 /// The key of a message edit's answer: `message-edit:{channel}:{message}`.
 pub const EDIT_KEY: &str = "message-edit:";
 
@@ -6542,6 +6597,7 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                             // An AVIF kept before the app asked for those as WebP is fetched again.
                             let decoded = decoded.filter(|bytes| {
                                 crate::ui::media_image::webp_of_avif(&url, bytes).is_none()
+                                    && !crate::ui::media_image::still_of_clip(&key, bytes)
                             });
                             if let Some(bytes) = decoded {
                                 if lottie_still {
@@ -7205,8 +7261,11 @@ pub(crate) fn in_flight() -> usize {
     IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// Whether the file at `url` is sticker art to draw a still of. A `.json` file sent in a message (`text:`) is shown as
+/// its text.
 pub(crate) fn is_lottie_still(key: &str, url: &str) -> bool {
     !key.starts_with("stickeranim:")
+        && !key.starts_with("text:")
         && !key.starts_with("giftboxanim:")
         && url
             .split('?')
@@ -9310,6 +9369,14 @@ Connection: close
             .unwrap(),
             json
         );
+    }
+
+    /// A `.json` file in a message is read as text: drawing a sticker from it failed, and its card stayed empty.
+    #[test]
+    fn a_json_file_in_a_message_is_not_a_sticker() {
+        let url = "https://cdn.discordapp.com/attachments/1/2/settings.json?ex=1&is=2&hm=3";
+        assert!(!super::is_lottie_still("text:2", url));
+        assert!(super::is_lottie_still("sticker:2", url));
     }
 
     #[test]

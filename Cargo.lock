@@ -2145,6 +2145,7 @@ dependencies = [
  "tracing",
  "windows 0.62.2",
  "windows-core 0.62.2",
+ "x11rb",
  "zbus",
  "zune-jpeg",
 ]
@@ -3877,7 +3878,7 @@ dependencies = [
 
 [[package]]
 name = "gravecord"
-version = "0.7.1-beta.2"
+version = "0.7.2-beta.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3946,6 +3947,7 @@ dependencies = [
  "ureq",
  "url",
  "uuid",
+ "windows 0.58.0",
  "windows 0.62.2",
  "wuff",
  "zbus",
@@ -6465,8 +6467,6 @@ dependencies = [
 [[package]]
 name = "openh264-sys2"
 version = "0.9.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "414f5bd53da84e126dc9449eb6f0003bb6994b2de63c48119b0c9b7a8b28086a"
 dependencies = [
  "cc",
  "nasm-rs",
@@ -7586,6 +7586,8 @@ checksum = "a611d15b50743feb4c76b7d03edcb0e64f399c26961e4efe6975bc398be6aa3d"
 name = "rasterlottie"
 version = "0.2.2"
 dependencies = [
+ "base64 0.23.1",
+ "image",
  "rustc-hash 2.1.3",
  "serde",
  "serde_json",

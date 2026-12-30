@@ -204,6 +204,11 @@ pub(super) struct GuildMediaState {
 /// Priority order and tint matching module 771640 (`N` / `oi`), with Cinder/System24
 /// highlighting active screenshares in brand accent instead of dimming them.
 pub(super) fn guild_media_badge(state: GuildMediaState) -> Option<(&'static str, &'static str)> {
+    // Not in the pinned client: Declutter (`plugin_hooks/declutter.rs`). Your own call keeps its green mark.
+    if !state.is_current_user_connected && super::plugin_hooks::declutter::hides_server_call_icons()
+    {
+        return None;
+    }
     let (glyph, highlight) = if state.active_event {
         ("events", false)
     } else if state.live_stage {
@@ -849,7 +854,7 @@ impl Root {
             })
     }
 
-    fn voice_summary_avatar(&self, guild: Option<Id>, id: Id) -> (String, String) {
+    pub(super) fn voice_summary_avatar(&self, guild: Option<Id>, id: Id) -> (String, String) {
         let user = self.voice_user_identity(guild, id);
         if guild.is_some() {
             self.guild_avatar_source_in(&user, guild)
@@ -921,7 +926,12 @@ impl Root {
                     20.,
                     "--interactive-text-default",
                 )))
-                .child(self.user_summary_max(Some(guild), &rows.stage_speakers, 3))
+                .child(self.user_summary_max(
+                    Some(guild),
+                    &rows.stage_speakers,
+                    3,
+                    color("--background-surface-high"),
+                ))
                 .child(
                     div()
                         .flex_none()
@@ -1017,20 +1027,27 @@ impl Root {
     /// box less a circle at (58/48, 1/2) of radius 26/48, module 573435), then a "+n" pill (`moreUsers_m-EqeQ`: 24px
     /// high, at least 24px wide, 8px inside, 12px radius, `--background-base-lowest`, 12px semibold `text-default`).
     fn user_summary(&self, guild: Option<Id>, users: &[Id]) -> AnyElement {
-        self.user_summary_max(guild, users, 6)
+        self.user_summary_max(guild, users, 6, color("--background-surface-high"))
     }
 
-    fn user_summary_max(&self, guild: Option<Id>, users: &[Id], max: usize) -> AnyElement {
+    /// `behind`: the fill the avatars are on.
+    pub(super) fn user_summary_max(
+        &self,
+        guild: Option<Id>,
+        users: &[Id],
+        max: usize,
+        behind: gpui::Rgba,
+    ) -> AnyElement {
         let (shown, more) = summary_layout(users.len(), max);
-        // The mask's hole, painted in the tooltip's own fill (`frame`): what shows through it.
+        // The mask's hole, painted in the fill behind it: what shows through it.
         let hole = || {
             div()
                 .absolute()
                 .left(px(24. * 58. / 48. - 13.))
                 .top(px(12. - 13.))
                 .size(px(26.))
-                .rounded(px(crate::ui::theme_radii().avatar_or(13.)))
-                .bg(color("--background-surface-high"))
+                .rounded(px(crate::ui::theme_radius(999.)))
+                .bg(behind)
         };
         let mut items: Vec<AnyElement> = Vec::new();
         for (index, id) in users.iter().take(shown).enumerate() {
@@ -1084,7 +1101,37 @@ impl Root {
             .into_any_element()
     }
 
-    fn rail_dm_art(&self, channel: &PrivateChannel, highlighted: bool) -> AnyElement {
+    /// The pictures [`Self::rail_dm_art`] draws for a conversation, with their addresses.
+    pub(super) fn rail_dm_pictures(&self, channel: Id) -> Vec<(String, String)> {
+        let Some(channel) = self
+            .stores
+            .private_channels
+            .iter()
+            .find(|known| known.id == channel)
+        else {
+            return Vec::new();
+        };
+        if uses_diagonal_facepile(channel) {
+            return channel
+                .recipients
+                .iter()
+                .take(2)
+                .filter_map(|id| self.stores.users.get(id))
+                .map(|user| avatar(user, 32))
+                .collect();
+        }
+        if channel.kind == 1 {
+            return self
+                .stores
+                .dm_recipient(channel)
+                .map(|user| avatar(user, 48))
+                .into_iter()
+                .collect();
+        }
+        vec![group_icon(channel)]
+    }
+
+    pub(super) fn rail_dm_art(&self, channel: &PrivateChannel, highlighted: bool) -> AnyElement {
         let facepile = uses_diagonal_facepile(channel);
         if facepile {
             let scale = if highlighted { 1.1 } else { 1. };

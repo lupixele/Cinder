@@ -566,6 +566,8 @@ fn measure_label(window: &mut Window, text: &str, size: f32, weight: f32) -> f32
         return 0.;
     }
     let mut font = gpui::font(super::ui_font());
+    // The families the root's text style falls back to: letters gg sans has not are as wide as they are drawn.
+    font.fallbacks = Some(crate::intl::font_fallbacks());
     font.weight = FontWeight(weight);
     font.features = super::kerning();
     font.letter_spacing = super::ui_letter_spacing();
@@ -1033,7 +1035,8 @@ impl Root {
             editor
         });
         let body = cx.new(|cx| {
-            let mut editor = Editor::new(editor_style(), cx);
+            let mut editor = Editor::new(super::message_box_style(), cx);
+            editor.set_keeps_text(true);
             editor.set_placeholder("Enter a message...".into());
             editor.set_markdown_preview(true);
             editor.set_max_height(px(360.));
@@ -1747,11 +1750,15 @@ impl Root {
                 .px(px(6.))
                 .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
-                .border_color(gpui::transparent_black())
-                .bg(color("--reaction-background-default"))
-                .hover(|s| {
-                    s.bg(color("--reaction-background-hover"))
-                        .border_color(color("--reaction-border-hover"))
+                .map(|chip| match super::settings::client_theme::reaction_look(false) {
+                    Some((fill, border)) => chip.bg(fill).border_color(border),
+                    None => chip
+                        .border_color(gpui::transparent_black())
+                        .bg(color("--reaction-background-default"))
+                        .hover(|s| {
+                            s.bg(color("--reaction-background-hover"))
+                                .border_color(color("--reaction-border-hover"))
+                        }),
                 })
                 .flex()
                 .items_center()
@@ -1801,7 +1808,7 @@ impl Root {
             .relative()
             .children(super::settings::client_theme::high_cover(11.))
             .cursor_pointer()
-            .on_mouse_down(gpui::MouseButton::Left, cx.listener(Self::keep_input_for_background_tab))
+            .map(|row| Self::middle_click_tab(row, guild, Some(id), cx))
             .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
                 let mods = event.modifiers();
                 if (mods.control || mods.platform) && this.background_tab(guild, Some(id), cx) {
@@ -2008,9 +2015,17 @@ impl Root {
                                             .into_any_element(),
                                             None => match self.role_gradient_of(&m.author) {
                                                 Some(colors) => div()
+                                                    .min_w_0()
+                                                    .truncate()
                                                     .child(super::role_gradient::name(name, colors))
                                                     .into_any_element(),
-                                                None => div().child(name).into_any_element(),
+                                                None => {
+                                                    div()
+                                                        .min_w_0()
+                                                        .truncate()
+                                                        .child(name)
+                                                        .into_any_element()
+                                                }
                                             },
                                         };
                                         let (text, runs) = self.post_preview_text(&m.content);
@@ -2030,6 +2045,7 @@ impl Root {
                                                     .font_weight(FontWeight(600.))
                                                     .child(
                                                         div()
+                                                            .min_w_0()
                                                             .id(SharedString::from(format!(
                                                                 "{author_anchor}-name"
                                                             )))
@@ -2228,7 +2244,7 @@ impl Root {
                         .text_size(px(11.))
                         .font_weight(FontWeight(600.))
                         .text_color(color("--text-muted"))
-                        .child(dc_intl::t("FlNoSV"))
+                        .child(div().max_w_full().text_center().child(dc_intl::t("FlNoSV")))
                         .into_any_element(),
                 )
             } else {
@@ -2311,10 +2327,7 @@ impl Root {
             .children(super::settings::client_theme::high_cover(11.))
             .overflow_hidden()
             .cursor_pointer()
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(Self::keep_input_for_background_tab),
-            )
+            .map(|row| Self::middle_click_tab(row, guild, Some(id), cx))
             .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
                 let mods = event.modifiers();
                 if (mods.control || mods.platform) && this.background_tab(guild, Some(id), cx) {
@@ -3030,15 +3043,19 @@ impl Root {
                         .mr(px(4.))
                         .rounded(px(crate::ui::theme_radius(8.)))
                         .border_1()
-                        .border_color(gpui::transparent_black())
-                        .bg(color("--reaction-background-default"))
-                        .hover(|s| {
-                            s.bg(color("--reaction-background-hover"))
-                                .border_color(color("--reaction-border-hover"))
-                        })
-                        .active(|s| {
-                            s.bg(color("--reaction-background-active"))
-                                .border_color(color("--reaction-border-active"))
+                        .map(|chip| match super::settings::client_theme::reaction_look(false) {
+                            Some((fill, border)) => chip.bg(fill).border_color(border),
+                            None => chip
+                                .border_color(gpui::transparent_black())
+                                .bg(color("--reaction-background-default"))
+                                .hover(|s| {
+                                    s.bg(color("--reaction-background-hover"))
+                                        .border_color(color("--reaction-border-hover"))
+                                })
+                                .active(|s| {
+                                    s.bg(color("--reaction-background-active"))
+                                        .border_color(color("--reaction-border-active"))
+                                }),
                         })
                         .cursor_pointer()
                         .flex()
@@ -3399,7 +3416,7 @@ impl Root {
                         header.bg(fill)
                     })
                     .relative()
-                    .children(super::settings::client_theme::header_bar_cover())
+                    .children(super::settings::client_theme::chat_header_bar_cover())
             })
             .pl(px(15.))
             .pr(px(8.))
@@ -3412,6 +3429,7 @@ impl Root {
             ))
             .child(
                 div()
+                    .min_w_0()
                     .ml(px(9.))
                     .flex_1()
                     .min_w(px(0.))
@@ -3472,20 +3490,24 @@ impl Root {
                         self.with_tip(
                             "forum-col-members",
                             super::tooltip::Tip::text(
-                                if self.show_members {
+                                if self.show_members && !self.search_results_open() {
                                     dc_intl::t("Axvx8c")
                                 } else {
                                     dc_intl::t("gxChDx")
                                 },
                                 super::tooltip::Side::Bottom,
                             ),
-                            glyph("forum-col-members-btn", "members", self.show_members),
+                            glyph(
+                                "forum-col-members-btn",
+                                "members",
+                                self.show_members && !self.search_results_open(),
+                            ),
                             cx,
                         )
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.tip = None;
-                            this.show_members = !this.show_members;
+                            this.show_members = this.toggled_beside_search(this.show_members, cx);
                             this.sections_toggled();
                             cx.notify();
                         })),
@@ -3932,7 +3954,7 @@ impl Root {
                         .text_size(px(12.))
                         .line_height(px(16.))
                         .text_color(color("--text-default"))
-                        .child(search_status)
+                        .child(div().min_w_0().truncate().child(search_status))
                         .child(
                             div()
                                 .id("forum-clear-search")
@@ -4271,7 +4293,13 @@ impl Root {
                                 .flex()
                                 .items_center()
                                 .gap(px(4.))
-                                .child(div().whitespace_nowrap().child(all_label))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .whitespace_nowrap()
+                                        .child(all_label),
+                                )
                                 .child(chevron(view.menu == Some("tags")).flex_none())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if let Some(v) = this.forums.get_mut(&id) {
@@ -4587,7 +4615,7 @@ impl Root {
                                         row.cursor_pointer()
                                             .hover(|s| s.bg(color("--background-mod-subtle")))
                                     })
-                                    .child(div().flex_1().child(label))
+                                    .child(div().min_w_0().flex_1().child(label))
                                     .when(action.is_some() && index != last, |row| {
                                         row.child(super::settings::radio_dot(selected))
                                     })
@@ -4712,7 +4740,7 @@ impl Root {
                                         .font_weight(FontWeight(600.))
                                         .text_color(color("--text-default"))
                                         .children(tag.emoji_name.clone().filter(|e| !e.is_empty()))
-                                        .child(tag.name.clone())
+                                        .child(div().min_w_0().truncate().child(tag.name.clone()))
                                         .on_mouse_up(
                                             gpui::MouseButton::Right,
                                             cx.listener(

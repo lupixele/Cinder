@@ -4,7 +4,7 @@
 //! then every hour (`setInterval(checkForUpdates, HOUR)`); an error (`UPDATE_ERROR`) shows nothing. The title bar's
 //! button is in `ui.rs`; its click is `AUTO_UPDATER_QUIT_AND_INSTALL`.
 //!
-//! gravecord has no Squirrel and puts no file of its own in a release. As P.T.'s updater does, it asks GitHub's REST API
+//! gravecord has no Squirrel. As P.T.'s updater does, it asks GitHub's REST API
 //! for the release (`/repos/{owner}/{repo}/releases/latest`; the Nightly channel that tester builds follow reads the
 //! rolling `nightly` pre-release at `/releases/tags/nightly`) and takes its `gravecord-setup.exe` asset with GitHub's
 //! upload digest. The repository is the workspace's unless the build names another (`GRAVECORD_UPDATE_REPOSITORY`;
@@ -53,10 +53,9 @@ pub const DEFAULT_FEED: &str =
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
 /// Nightly builds publish more frequently, so check every 10 minutes while idle.
 pub const NIGHTLY_CHECK_INTERVAL: Duration = Duration::from_secs(10 * 60);
-/// Once an update is already staged on disk, re-check every 3 minutes (ETag `If-None-Match` makes
-/// unchanged 304 responses free against GitHub's rate limit) so a newer nightly or hotfix silently
-/// replaces the staged installer before the user restarts.
-pub const STAGED_CHECK_INTERVAL: Duration = Duration::from_secs(3 * 60);
+/// Once an update is staged on disk, on either channel: a newer nightly or hotfix replaces the staged installer before
+/// the user restarts. Every check counts against GitHub's 60 requests an hour, unchanged answers too.
+pub const STAGED_CHECK_INTERVAL: Duration = Duration::from_secs(10 * 60);
 
 /// How long the background updater sleeps before checking again.
 pub(crate) fn next_check_interval(channel: Channel, has_staged: bool) -> Duration {
@@ -72,6 +71,27 @@ pub(crate) fn next_check_interval(channel: Channel, has_staged: bool) -> Duratio
 const MAX_FEED_BYTES: usize = 1024 * 1024;
 /// The last release answer with its ETag, for a conditional request next time.
 static LAST_FEED: Mutex<Option<(Url, String, Vec<u8>)>> = Mutex::new(None);
+/// The feed the start asked and when: the background check that begins with the main window takes that answer instead
+/// of a second request.
+static START_ANSWER: Mutex<Option<(Url, std::time::Instant)>> = Mutex::new(None);
+/// How long the start's answer stands in for a request.
+const START_ANSWER_FOR: Duration = Duration::from_secs(60);
+
+fn answered_at_start(feed: &Url) {
+    if let Ok(mut answer) = START_ANSWER.lock() {
+        *answer = Some((feed.clone(), std::time::Instant::now()));
+    }
+}
+
+/// Whether [`LAST_FEED`] is the answer the start got for `feed` moments ago. True once.
+fn take_start_answer(feed: &Url) -> bool {
+    let Ok(mut answer) = START_ANSWER.lock() else {
+        return false;
+    };
+    answer
+        .take_if(|(asked, _)| asked == feed)
+        .is_some_and(|(_, at)| at.elapsed() < START_ANSWER_FOR)
+}
 /// A setup file larger than this is refused whatever the feed says.
 pub const MAX_SETUP_BYTES: u64 = 1 << 30;
 const MAX_REDIRECTS: usize = 5;
@@ -113,7 +133,7 @@ impl Channel {
     }
 
     /// The release of this channel in `repository` (`https://github.com/<owner>/<repo>`), asked of GitHub's REST API as
-    /// P.T.'s updater does: no file of our own sits in the release. `latest` never resolves to a pre-release, so the
+    /// P.T.'s updater does ([`feed_copy`] is the way out when the API refuses). `latest` never resolves to a pre-release, so the
     /// nightly channel names its fixed tag.
     pub fn feed(self, repository: &str) -> String {
         let repository = repository.trim_end_matches('/');
@@ -319,6 +339,23 @@ impl Policy {
         }
         Ok(url)
     }
+}
+
+/// The copy of the API's answer among the release's own files, which GitHub serves without counting requests. `None` for
+/// a feed that is no release of the API.
+fn feed_copy(feed: &Url) -> Option<Url> {
+    let (repository, release) = feed.path().strip_prefix("/repos/")?.split_once("/releases/")?;
+    let files = match release.strip_prefix("tags/") {
+        Some(tag) => format!("download/{tag}"),
+        None if release == "latest" => "latest/download".to_owned(),
+        None => return None,
+    };
+    let mut copy = feed.clone();
+    if feed.host_str() == Some("api.github.com") {
+        copy.set_host(Some("github.com")).ok()?;
+    }
+    copy.set_path(&format!("/{repository}/releases/{files}/feed.json"));
+    Some(copy)
 }
 
 /// Whether `candidate` is the feed's own host, or for a feed on GitHub (the REST API at api.github.com, or github.com)
@@ -741,6 +778,11 @@ async fn fetch_release_within(
                 wait_to_retry(attempt).await;
                 client = build_client(feed, policy)?;
             }
+            // The API's host may be out of reach (a filtered network, a bad route) where GitHub's own is not.
+            Err(error) if unanswered(&error) => match read_copy(&client, feed, stall).await {
+                Some(body) => break Some(body),
+                None => return Err(error),
+            },
             Err(error) => return Err(error),
         }
     };
@@ -755,6 +797,27 @@ fn broke_off(error: &anyhow::Error) -> bool {
         || error
             .downcast_ref::<reqwest::Error>()
             .is_some_and(|error| !(error.is_connect() || error.is_redirect() || error.is_builder()))
+}
+
+/// Whether no whole answer came: no connection, or one that kept breaking off.
+fn unanswered(error: &anyhow::Error) -> bool {
+    broke_off(error)
+        || error
+            .downcast_ref::<reqwest::Error>()
+            .is_some_and(reqwest::Error::is_connect)
+}
+
+/// The release's copy of the feed ([`feed_copy`]), `None` when there is none or it cannot be read either.
+async fn read_copy(client: &reqwest::Client, feed: &Url, stall: Duration) -> Option<Vec<u8>> {
+    let copy = feed_copy(feed)?;
+    let response = tokio::time::timeout(stall, client.get(copy).send())
+        .await
+        .ok()?
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    read_limited(response, MAX_FEED_BYTES, stall).await.ok()
 }
 
 /// A failed check for Settings: a network failure in plain words, anything else as it is.
@@ -782,13 +845,18 @@ async fn fetch_feed(
     feed: &Url,
     stall: Duration,
 ) -> Result<Option<Vec<u8>>> {
-    // GitHub answers an unchanged release with 304, which does not count against the 60 requests an hour an address
-    // may make without signing in.
+    // An unchanged release is a 304 without a body. It counts like any other answer against the 60 requests an hour that
+    // GitHub's API takes from one address without a sign-in, an address many people may share.
     let cached = LAST_FEED
         .lock()
         .ok()
         .and_then(|last| last.clone())
         .filter(|(url, _, _)| url == feed);
+    if let Some((_, _, body)) = &cached
+        && take_start_answer(feed)
+    {
+        return Ok(Some(body.clone()));
+    }
     let mut request = client
         .get(feed.clone())
         .header("Accept", "application/vnd.github+json")
@@ -806,6 +874,13 @@ async fn fetch_feed(
     {
         body
     } else {
+        if matches!(status.as_u16(), 403 | 429) {
+            tracing::debug!(%status, "the update feed refused, reading its copy");
+            if let Some(body) = read_copy(client, feed, stall).await {
+                return Ok(Some(body));
+            }
+            bail!("GitHub takes no more requests from your network for now, the next check is in a while");
+        }
         if !status.is_success() {
             bail!("the update feed answered {status}");
         }
@@ -923,6 +998,50 @@ pub async fn download(
     }
     std::fs::rename(&part, &done).context("could not finish the downloaded file")?;
     Ok(done)
+}
+
+/// A setup downloads no faster than this (bytes a second) while a game runs: 4 Mbit/s, so an online game keeps its
+/// connection. A 50 MB setup takes under two minutes.
+const GAME_RATE: u64 = 512 * 1024;
+
+/// Holds downloads to [`GAME_RATE`], all connections of one together.
+struct Pace {
+    game: AtomicBool,
+    /// When the bytes read so far have been paid for.
+    paid: Mutex<Option<tokio::time::Instant>>,
+}
+
+static PACE: Pace = Pace::new();
+
+impl Pace {
+    const fn new() -> Self {
+        Self {
+            game: AtomicBool::new(false),
+            paid: Mutex::new(None),
+        }
+    }
+
+    /// Waits after `bytes` were read. Not reading on is what slows the server down.
+    async fn read(&self, bytes: usize) {
+        dc_http::traffic::add(dc_http::traffic::Kind::Update, bytes);
+        if !self.game.load(AtomicOrdering::Relaxed) {
+            return;
+        }
+        let until = {
+            let mut paid = self.paid.lock().unwrap_or_else(|e| e.into_inner());
+            let now = tokio::time::Instant::now();
+            let from = paid.map_or(now, |paid| paid.max(now));
+            let until = from + Duration::from_secs_f64(bytes as f64 / GAME_RATE as f64);
+            *paid = Some(until);
+            until
+        };
+        tokio::time::sleep_until(until).await;
+    }
+}
+
+/// A game started or the last one ended: downloads go slowly while one runs.
+pub fn set_game_running(running: bool) {
+    PACE.game.store(running, AtomicOrdering::Relaxed);
 }
 
 enum Fetch {
@@ -1043,6 +1162,7 @@ async fn read_range_body(
                     .fetch_add(chunk.len() as u64, AtomicOrdering::Relaxed)
                     + chunk.len() as u64;
                 progress(done.min(total_size), total_size);
+                PACE.read(chunk.len()).await;
             }
             Ok(None) => break,
             Err(error) => {
@@ -1279,6 +1399,7 @@ async fn stream(
             return Err(error.into());
         }
         progress(have, manifest.size);
+        PACE.read(chunk.len()).await;
     }
     writer.flush()?;
     Ok(())
@@ -2144,8 +2265,7 @@ fn not_uploading(file: &Version, release: &Version) -> Result<()> {
 /// `cargo xtask package` with the release key: the Ed25519 signature against `public_key`, then that the manifest
 /// names `version` and the SHA-256 and size of the bytes before it. An Authenticode signature after the manifest is
 /// left out, and the two header fields it rewrites are read as zeros (`dc_release::authenticode`), so the same
-/// manifest verifies before and after the setup is signed. As P.T.'s updater does, the release itself carries
-/// no file of ours; a release swapped for another build, or one an outsider uploads, fails here.
+/// manifest verifies before and after the setup is signed. A release swapped for another build, or one an outsider uploads, fails here.
 pub fn verify_signed(path: &Path, version: &Version, public_key: &[u8; 32]) -> Result<()> {
     use ed25519_dalek::{Signature, Verifier, VerifyingKey};
     let file = std::fs::read(path).context("could not read the downloaded file")?;

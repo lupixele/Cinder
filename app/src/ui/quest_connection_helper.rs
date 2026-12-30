@@ -205,6 +205,7 @@ impl Root {
                                             .justify_between()
                                             .child(
                                                 div()
+                                                    .min_w_0()
                                                     .text_size(px(13.))
                                                     .font_weight(FontWeight(600.))
                                                     .text_color(color("--text-default"))
@@ -291,6 +292,7 @@ impl Root {
                                                     .gap(px(8.))
                                                     .child(
                                                         div()
+                                                            .min_w_0()
                                                             .flex()
                                                             .items_center()
                                                             .gap(px(10.))
@@ -311,6 +313,7 @@ impl Root {
                                                     )
                                                     .child(if modal.game_detected_on_console {
                                                         div()
+                                                            .min_w_0()
                                                             .flex()
                                                             .items_center()
                                                             .gap(px(6.))
@@ -378,6 +381,7 @@ impl Root {
                             // Footer: Show Connections + Close
                             .child(
                                 div()
+                                    .flex_wrap()
                                     .px(px(24.))
                                     .py(px(14.))
                                     .bg(color("--background-base-lower"))

@@ -857,6 +857,17 @@ fn an_animation_in_a_region_marks_only_that_region_active() {
     leave_view();
 }
 
+/// A capture build names the line that reads a moving value, not the helper that computes it.
+#[cfg(feature = "capture")]
+#[test]
+fn what_moves_is_counted_under_the_line_that_reads_it() {
+    with(|motion| *motion = Motion::default());
+    let line = line!() + 1;
+    value_from(key(&"named"), 0., 1., css(200., Ease::Linear));
+    let name = format!("moves@tests.rs:{line}");
+    assert_eq!(crate::perf::tallies().get(name.as_str()), Some(&1));
+}
+
 /// A button's hover colour runs while the button is painted, after the render of its view ended: it redraws that view,
 /// not the window.
 #[test]
@@ -1081,9 +1092,9 @@ fn the_emoji_button_of_the_main_view_grows_without_the_regions() {
     set_main_view(root);
     begin_frame(false);
     begin_view(root);
-    composer::emoji_button(false);
-    set_hover(composer::hover_key(), true);
-    composer::emoji_button(false);
+    composer::emoji_button_at("composer-emoji", false);
+    set_hover(composer::hover_key_at("composer-emoji"), true);
+    composer::emoji_button_at("composer-emoji", false);
     with(|motion| {
         assert!(motion.local_views.contains(&root), "it moves");
         assert!(!motion.active_views.contains(&root) && !motion.active);
@@ -1147,12 +1158,54 @@ fn a_dialog_around_cached_views_redraws_them_while_it_scales() {
     reset_for_tests();
     freeze(Some(0.));
     let root = gpui::EntityId::from(44u64);
+    let pane = gpui::EntityId::from(45u64);
     set_main_view(root);
     begin_frame(false);
     begin_view(root);
-    assert!(modal_pose_around_views("settings").scale < 1.);
-    with(|motion| assert!(motion.active_views.contains(&root)));
+    assert!(modal_pose("settings").scale < 1.);
+    begin_view(pane);
+    assert!(modal_pose("settings").scale < 1.);
+    // The pane drives itself, and the main view draws its own layer without its regions.
+    with(|motion| {
+        assert!(motion.active_views.contains(&pane) && !motion.active_views.contains(&root));
+        assert!(motion.local_views.contains(&root) && !motion.active);
+    });
     leave_view();
+    freeze(None);
+}
+
+#[test]
+fn what_glides_comes_with_the_frames_of_the_display_and_a_colour_does_not() {
+    reset_for_tests();
+    freeze(Some(0.));
+    let view = gpui::EntityId::from(46u64);
+    let glides = |read: &dyn Fn()| {
+        begin_frame(false);
+        begin_view(view);
+        read();
+        leave_view();
+        with(|motion| {
+            assert!(motion.wants_frame(view), "it asks for a frame");
+            motion.gliding.contains(&view)
+        })
+    };
+    assert!(glides(&|| {
+        spring_from(1, 0., 1., MODAL_ENTER);
+    }));
+    assert!(glides(&|| {
+        value_from(2, 0., 1., LEGACY_MODAL);
+    }));
+    assert!(!glides(&keep_animating_here));
+    let shade = |r: f32| gpui::Rgba {
+        r,
+        g: 0.,
+        b: 0.,
+        a: 1.,
+    };
+    color(3, shade(0.), LEGACY_MODAL);
+    assert!(!glides(&|| {
+        color(3, shade(1.), LEGACY_MODAL);
+    }));
     freeze(None);
 }
 

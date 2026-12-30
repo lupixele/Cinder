@@ -914,6 +914,11 @@ fn run(
     // full-resolution staging allocation when zero-copy NV12 mode activates.
     let ready = Arc::new(AtomicBool::new(!cfg!(windows)));
     let gpu_active = Arc::new(AtomicBool::new(false));
+    // A source looked at on a clock is asked about whether it changed or not; what it delivered is what arrives.
+    #[cfg(windows)]
+    let polled = false;
+    #[cfg(not(windows))]
+    let polled = super::capture::read_directly(settings.source);
     let make_want = || {
         let gate = state.clone();
         let ready_gate = ready.clone();
@@ -923,13 +928,15 @@ fn run(
             let ready = ready_gate.load(Ordering::Acquire);
             let stop = gate.stop.load(Ordering::Acquire);
             let now = micros(gate.origin).max(1);
-            record_source_delivery(
-                ready,
-                stop,
-                &gate.delivered_cadence,
-                &gate.delivered,
-                now,
-            );
+            if !polled {
+                record_source_delivery(
+                    ready,
+                    stop,
+                    &gate.delivered_cadence,
+                    &gate.delivered,
+                    now,
+                );
+            }
             should_admit_frame(
                 ready,
                 stop,
@@ -947,6 +954,9 @@ fn run(
         let send = frames_send.clone();
         move |frame: Frame| {
             delivered.captured.fetch_add(1, Ordering::AcqRel);
+            if polled {
+                delivered.delivered.fetch_add(1, Ordering::AcqRel);
+            }
             if frame.hdr {
                 delivered.hdr_frames.fetch_add(1, Ordering::AcqRel);
             }
@@ -1025,9 +1035,13 @@ fn run(
             state
                 .codec_failure
                 .store(codec_to_u8(failed) + 1, Ordering::Release);
-            state
-                .requested_codec
-                .store(codec_to_u8(VideoCodec::H264), Ordering::Release);
+            // Another codec asked for in the meantime is the one to open next.
+            let _ = state.requested_codec.compare_exchange(
+                codec_to_u8(failed),
+                codec_to_u8(VideoCodec::H264),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
             state
                 .active_codec
                 .store(codec_to_u8(VideoCodec::H264), Ordering::Release);
@@ -1139,6 +1153,8 @@ fn run(
     let mut black_probe: Option<mpsc::Receiver<super::black_frame::ProbeOutcome>> = None;
     #[cfg(windows)]
     let mut exclusive = super::exclusive::ExclusiveWatch::new(settings.source);
+    #[cfg(windows)]
+    let mut keep_shown = super::keep_shown::KeepShown::default();
     let mut window = WindowDrop::default();
 
     while !state.stop.load(Ordering::Acquire) {
@@ -1237,9 +1253,14 @@ fn run(
                     exclusive.record_sample(class);
                 }
             }
-            if fresh.is_none() && !state.held.load(Ordering::Acquire) {
-                exclusive.record_silence(now, last_fresh.elapsed());
+            let held = state.held.load(Ordering::Acquire);
+            if let Some((handle, identity)) = capture.window() {
+                exclusive.set_game(super::last_look::is_game(handle, identity));
+                if !policy.recording && !held {
+                    keep_shown.poll(now, handle, identity);
+                }
             }
+            exclusive.record_rate(now, fresh.is_some(), held);
             if let Some(switch) = exclusive.poll(
                 now,
                 capture.method(),
@@ -2530,7 +2551,8 @@ pub(super) fn thumbnail_with_policy(
     match source {
         super::SourceId::Window(hwnd_raw) => {
             if super::enumerate::is_window_minimized_or_cloaked(hwnd_raw) {
-                return Err(Error::unavailable("minimized window has no live preview"));
+                return super::last_look::recall(hwnd_raw, max_width, max_height)
+                    .ok_or_else(|| Error::unavailable("minimized window has no live preview"));
             }
             let hwnd = HWND(hwnd_raw as usize as _);
             let expected_identity = gdi::window_identity(hwnd)
@@ -4017,6 +4039,7 @@ mod tests {
                     right: 160,
                     bottom: 120,
                 },
+                exclusive: true,
             });
             simulate_gate(handle, Err(Blocked::NotForeground));
             let source = Source {

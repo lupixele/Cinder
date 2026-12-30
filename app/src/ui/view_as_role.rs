@@ -413,6 +413,11 @@ impl Root {
         cx.notify();
     }
 
+    /// `isFullServerPreview`: the server is viewed as a new member.
+    pub(super) fn viewing_as_new_member(&self) -> bool {
+        self.view_as_role.mode == ImpersonateMode::NewMember
+    }
+
     /// The sidebar filter while viewing as roles.
     pub(super) fn view_as_role_shows(&self, guild: &Guild, row: &Channel) -> bool {
         guild.viewing_roles.is_none()
@@ -490,6 +495,8 @@ impl Root {
                         .justify_center()
                         .child(
                             div()
+                                .min_w_0()
+                                .truncate()
                                 .line_height(px(36.))
                                 .font_weight(FontWeight(600.))
                                 .child(text),
@@ -514,6 +521,7 @@ impl Root {
                         })
                         .children(warn_tip.map(|tip_text| {
                             let badge = div()
+                                .flex_none()
                                 .id(if in_settings {
                                     "view-as-role-settings-warn"
                                 } else {

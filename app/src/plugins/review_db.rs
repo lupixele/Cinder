@@ -1,7 +1,8 @@
 //! ReviewDB (`src/plugins/reviewDB/...`, GPL-3.0-or-later):
 //! API URL builders, payload parsers, permission checks, and timestamp formatters for profile reviews.
 
-use chrono::{DateTime, Local, Utc};
+use dc_state::local_time::ToLocal as _;
+use chrono::{DateTime, Utc};
 use dc_state::Id;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -266,7 +267,7 @@ pub(crate) fn format_timestamp(unix_secs: i64) -> String {
     let Some(dt) = DateTime::<Utc>::from_timestamp(unix_secs, 0) else {
         return String::new();
     };
-    dt.with_timezone(&Local)
+    dt.to_local()
         .format("%Y-%m-%d %H:%M")
         .to_string()
 }

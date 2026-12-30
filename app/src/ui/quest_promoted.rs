@@ -832,6 +832,7 @@ impl Root {
                                         .justify_between()
                                         .child(
                                             div()
+                                                .min_w_0()
                                                 .text_size(px(20.))
                                                 .line_height(px(24.))
                                                 .font_weight(FontWeight(600.))
@@ -840,6 +841,7 @@ impl Root {
                                         )
                                         .child(
                                             div()
+                                                .flex_none()
                                                 .id("quest-suspended-close-x")
                                                 .size(px(24.))
                                                 .flex()

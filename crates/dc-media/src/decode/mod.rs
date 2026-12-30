@@ -21,17 +21,29 @@ use std::marker::PhantomData;
 
 mod av1;
 #[cfg(windows)]
+mod codec;
+#[cfg(windows)]
 mod d3d11;
 #[cfg(windows)]
 pub use d3d11::SharedNv12Handle;
+#[cfg(windows)]
+mod hevc_d3d11;
+#[cfg(windows)]
+mod hevc_dpb;
+#[cfg(windows)]
+mod hevc_syntax;
+#[cfg(all(test, windows))]
+mod hevc_tests;
 #[cfg(windows)]
 mod mf;
 #[cfg(windows)]
 mod mf_codec;
 #[cfg(windows)]
+mod p010;
+#[cfg(windows)]
 mod slots;
 #[cfg(windows)]
-use mf_codec::MfCodecDecoder as CodecDecoder;
+use codec::CodecDecoder;
 #[cfg(target_os = "linux")]
 mod gst;
 #[cfg(target_os = "linux")]
@@ -1809,7 +1821,7 @@ pub(crate) struct DecodeCapabilities {
 /// Probes live decode support for H.264, H.265/HEVC, and AV1.
 pub(crate) fn probe_decode_capabilities() -> DecodeCapabilities {
     #[cfg(windows)]
-    let hevc = mf_codec::probe_decoder(VideoCodec::Hevc);
+    let hevc = codec::probe_hevc();
     #[cfg(not(windows))]
     let hevc = false;
 
@@ -1825,16 +1837,17 @@ pub(crate) fn probe_decode_capabilities() -> DecodeCapabilities {
 enum LiveInner {
     H264(Decoder),
     #[cfg(windows)]
-    MfCodec(mf_codec::MfCodecDecoder),
+    MfCodec(CodecDecoder),
     Av1Software(av1::Av1SoftwareDecoder),
 }
 
 /// Multi-codec live video decoder for Go Live streams and voice calls (`H264`, `Hevc`, `Av1`).
 ///
 /// For `H264`, delegates directly to [`Decoder`] so existing live H.264 behavior is unchanged.
-/// For `Hevc`, uses Windows Media Foundation (`HEVCVideoExtension`) with shared D3D11VA zero-copy NV12 output when
-/// available. For `Av1`, prefers Windows Media Foundation (`AV1VideoExtension`) and falls back transparently to
-/// `rav1d` software decoding when unavailable or on pre-first-frame failure.
+/// For `Hevc`, uses the graphics card's decoder directly or Windows Media Foundation (`HEVCVideoExtension`), with
+/// shared D3D11VA zero-copy NV12 output when available. For `Av1`, prefers Windows Media Foundation
+/// (`AV1VideoExtension`) and falls back transparently to `rav1d` software decoding when unavailable or on
+/// pre-first-frame failure.
 // Field order: `inner` MUST drop before `hw_slot` so D3D11VA transforms release before the slot returns.
 pub struct LiveDecoder {
     inner: Option<LiveInner>,
@@ -1900,7 +1913,7 @@ impl LiveDecoder {
             VideoCodec::Hevc => {
                 #[cfg(windows)]
                 {
-                    if !mf_codec::probe_decoder(codec) {
+                    if !codec::probe_hevc() {
                         return Err(Error::unavailable("no Windows HEVC decoder installed"));
                     }
                     // Some Windows HEVC transforms need MF_MT_FRAME_SIZE before
@@ -1912,7 +1925,7 @@ impl LiveDecoder {
                         inner: None,
                         codec,
                         backend: Backend::Software,
-                        backend_name: "MF HEVC (awaiting keyframe)",
+                        backend_name: "HEVC (awaiting keyframe)",
                         prefer_d3d11: true,
                         gpu_output,
                         adapter_luid,
@@ -1933,7 +1946,7 @@ impl LiveDecoder {
                         .register(d3d11::resolve_adapter_luid(adapter_luid), 0);
                     let allow_hw = slot.try_acquire_hw();
                     if allow_hw {
-                        match mf_codec::MfCodecDecoder::open_live(
+                        match CodecDecoder::open_live(
                             &VodConfig::new(VideoCodec::Av1),
                             true,
                             gpu_output,
@@ -2201,7 +2214,7 @@ impl LiveDecoder {
                     config.width = Some(width);
                     config.height = Some(height);
                 }
-                let dec = mf_codec::MfCodecDecoder::open_live(
+                let dec = CodecDecoder::open_live(
                     &config,
                     allow_hw,
                     self.gpu_output && allow_hw,
@@ -2215,7 +2228,7 @@ impl LiveDecoder {
                     self.prefer_d3d11 = false;
                 }
                 self.backend = dec.backend();
-                self.backend_name = if uses_hw { "MF HEVC/D3D11" } else { "MF HEVC" };
+                self.backend_name = dec.live_hevc_name();
                 self.inner = Some(LiveInner::MfCodec(dec));
                 Ok(())
             }
@@ -2226,7 +2239,7 @@ impl LiveDecoder {
                         .hw_slot
                         .as_mut()
                         .is_none_or(slots::SlotGuard::try_acquire_hw)
-                    && let Ok(dec) = mf_codec::MfCodecDecoder::open_live(
+                    && let Ok(dec) = CodecDecoder::open_live(
                         &VodConfig::new(VideoCodec::Av1),
                         true,
                         self.gpu_output,
@@ -2498,6 +2511,31 @@ mod tests {
                 .unwrap_err(),
             DecodeError::Invalid
         );
+    }
+
+    /// A stream as GPU encoders send it: High profile, picture order count type 0 and no B-frames. The bundled openh264
+    /// never gave the pictures of such a stream back, so it failed every few pictures and waited for the next keyframe.
+    #[test]
+    fn a_high_profile_stream_decodes_every_picture_at_once() {
+        let stream = include_bytes!("../../tests/data/high_poc0.h264");
+        let mut starts: Vec<usize> = (0..stream.len() - 4)
+            .filter(|at| stream[*at..].starts_with(&[0, 0, 0, 1, 9]))
+            .collect();
+        starts.push(stream.len());
+        assert_eq!(starts.len(), 41);
+        let mut decoder = Decoder::software().unwrap();
+        let mut last = Vec::new();
+        for (index, unit) in starts.windows(2).enumerate() {
+            let picture = decoder
+                .decode(&stream[unit[0]..unit[1]])
+                .unwrap_or_else(|error| panic!("picture {index}: {error}"))
+                .unwrap_or_else(|| panic!("picture {index} came late"));
+            let pixels = picture.materialize().unwrap().to_vec();
+            // The stream itself repeats these two.
+            let repeated = matches!(index, 33 | 39);
+            assert_eq!(pixels == last, repeated, "picture {index}");
+            last = pixels;
+        }
     }
 
     /// Decoding paused for a while (no access unit fed) and resumed at a keyframe gives the very pictures an

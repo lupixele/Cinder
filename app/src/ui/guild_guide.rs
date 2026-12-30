@@ -644,10 +644,7 @@ impl Root {
                     placeholder: guild.home_header.is_none(),
                 };
                 img(move |window: &mut gpui::Window, cx: &mut gpui::App| {
-                    window
-                        .use_asset::<BannerImage>(&source, cx)
-                        .flatten()
-                        .map(Ok)
+                    super::asset_pictures::asset_picture::<BannerImage>(&source, window, cx)
                 })
                 .w(px(art_width))
                 .h(px(art_height))
@@ -680,8 +677,11 @@ impl Root {
             .line_height(px(40.))
             .font_weight(FontWeight(600.))
             .text_color(color("--text-strong"))
-            .child(guild.name.clone())
-            .children(super::tooltip::badge_image(guild).map(|badge| img(badge).size(px(24.))));
+            .child(div().min_w_0().truncate().child(guild.name.clone()))
+            .children(
+                super::tooltip::badge_image(guild)
+                    .map(|badge| img(badge).flex_none().size(px(24.))),
+            );
         let header = div()
             .w(px(width))
             .mt(px(-16.))

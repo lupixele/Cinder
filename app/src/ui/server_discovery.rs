@@ -9,6 +9,7 @@
 //! Not drawn: the removed-from-Discovery header (`n1LDQM`), which the fixture cannot reach, and the activity-health
 //! dialog behind "Click here for more details" (module 247920).
 
+use dc_state::local_time::ToLocal as _;
 use super::{Root, color, icon};
 use crate::editor::{Editor, EditorEvent};
 use crate::ui::settings::client_theme::solid;
@@ -601,7 +602,7 @@ fn long_date(at: chrono::DateTime<chrono::Utc>) -> String {
         "November",
         "December",
     ];
-    let local = at.with_timezone(&chrono::Local);
+    let local = at.to_local();
     format!(
         "{} {}, {}",
         MONTHS[local.month0() as usize],

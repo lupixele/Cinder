@@ -109,7 +109,7 @@ pub(in crate::ui) fn pill_pose(row: &str, mark: Mark) -> (f32, f32, f32) {
                 state.spring.step_to(now);
             }
             if !state.spring.is_done() {
-                super::keep_animating();
+                super::keep_gliding();
             }
             (Some((state.spring.position() as f32).max(0.)), true)
         } else {
@@ -136,6 +136,12 @@ pub(in crate::ui) fn pill_pose(row: &str, mark: Mark) -> (f32, f32, f32) {
     let eased_height = super::value(key(&("rail-pill-h", row)), height_target as f32, height_css);
     let height = pop_height.unwrap_or(eased_height).max(0.);
     (height, opacity, shift)
+}
+
+/// `.item__o8_Xq` writes its corner as `0 4px 4px 0`, not as `--radius-xs`, so a theme's value for that variable
+/// leaves the pill alone. An important rule on every box does change it.
+fn pill_radius(radii: dc_themes::ThemeRadii) -> f32 {
+    radii.universal.unwrap_or(4.)
 }
 
 /// The pill of the row named `row`, drawn at its current point in the transition. The row is 40px high; the pill
@@ -178,11 +184,7 @@ pub(in crate::ui) fn pill(row: &str, selected: bool, unread: bool) -> AnyElement
             4.,
             mark.left(px(shift))
                 .w(px(4.))
-                .rounded_r(px(if layout.is_some() {
-                    0.
-                } else {
-                    crate::ui::theme_radii().xs_or(4.)
-                })),
+                .rounded_r(px(pill_radius(crate::ui::theme_radii()))),
         ),
     };
     div()
@@ -194,6 +196,21 @@ pub(in crate::ui) fn pill(row: &str, selected: bool, unread: bool) -> AnyElement
         .overflow_hidden()
         .child(mark)
         .into_any_element()
+}
+
+/// The resting background of a tile without a picture: `.circleIconButton_g8YUxD`, `.childWrapperNoHoverBg_JJ-hgR` and
+/// `.folderPreviewWrapper_RTMSuZ` are `--background-mod-subtle`, and `--background-mod-strong` under
+/// `.custom-theme-background`.
+pub(in crate::ui) fn tile_token() -> &'static str {
+    tile_token_under(crate::ui::settings::client_theme::active().is_some())
+}
+
+fn tile_token_under(colour_theme: bool) -> &'static str {
+    if colour_theme {
+        "--background-mod-strong"
+    } else {
+        "--background-mod-subtle"
+    }
 }
 
 /// The tile's background while the row is hovered or selected (`.wrapper:hover .childWrapper`), moving between
@@ -236,6 +253,23 @@ mod tests {
         assert_eq!(Mark::Selected.target()[0], 40.);
         // Hidden: transparent and a whole 4px left of its place.
         assert_eq!(Mark::Hidden.target()[1..3], [0., -4.]);
+    }
+
+    #[test]
+    fn a_themes_radius_variables_leave_the_pill_alone() {
+        let mut radii = dc_themes::ThemeRadii {
+            xs: Some(1.),
+            ..Default::default()
+        };
+        assert_eq!(pill_radius(radii), 4.);
+        radii.universal = Some(0.);
+        assert_eq!(pill_radius(radii), 0.);
+    }
+
+    #[test]
+    fn a_colour_theme_gives_the_bare_tiles_the_stronger_layer() {
+        assert_eq!(tile_token_under(false), "--background-mod-subtle");
+        assert_eq!(tile_token_under(true), "--background-mod-strong");
     }
 
     #[test]

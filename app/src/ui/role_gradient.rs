@@ -5,8 +5,10 @@
 //! background slides 100px in 1.5s, linear, forever (`gradientUsernameAnimation`).
 //!
 //! gpui paints one flat colour per text run, so each character takes the gradient's colour at its own centre (a
-//! character is under 10px of the 100px period). The layout is the plain text's.
+//! character is under 10px of the 100px period). Letters that join share a run (`joined_text`): the text system shapes
+//! each run alone. The layout is the plain text's.
 
+use super::joined_text;
 use dc_state::RoleColors;
 use gpui::{
     App, EntityId, Font, IntoElement, RenderImage, Rgba, SharedString, StyledText, TextRun,
@@ -70,16 +72,14 @@ pub(super) fn name(text: impl Into<SharedString>, colors: RoleColors) -> Gradien
     GradientName {
         text: text.into(),
         colors,
-        // Not in the pinned client: AlwaysAnimate's `roleGradients` (`plugin_hooks/always_animate.rs`).
-        animate: super::plugin_hooks::always_animate(super::plugin_hooks::AnimatePart::RoleGradients)
-            && !super::motion::reduced(),
+        animate: false,
     }
 }
 
 impl GradientName {
     /// The background slides (the pointer is on the name or its message); not with reduced motion.
     pub(super) fn animate(mut self, animate: bool) -> Self {
-        self.animate = (self.animate || animate) && !super::motion::reduced();
+        self.animate = animate;
         self
     }
 }
@@ -94,7 +94,7 @@ pub(crate) fn offset_now() -> f32 {
     slide(started().elapsed().as_secs_f32())
 }
 
-/// One run per character, each in the gradient's colour at the character's centre (`offset` px of slide).
+/// One run per character or joined letters, each in the gradient's colour at its centre (`offset` px of slide).
 /// `plain` is the text shaped in one colour: colour does not change the layout, so its positions are the result's.
 pub(crate) fn runs_for(
     text: &str,
@@ -103,18 +103,23 @@ pub(crate) fn runs_for(
     colors: &RoleColors,
     offset: f32,
 ) -> Vec<TextRun> {
-    text.char_indices()
-        .map(|(at, ch)| {
-            let end = at + ch.len_utf8();
-            let middle =
-                (f32::from(plain.x_for_index(at)) + f32::from(plain.x_for_index(end))) / 2.;
-            TextRun {
-                len: ch.len_utf8(),
-                color: color_at(colors, middle - offset).into(),
-                ..base.clone()
-            }
+    centers(text, plain)
+        .map(|(len, middle)| TextRun {
+            len,
+            color: color_at(colors, middle - offset).into(),
+            ..base.clone()
         })
         .collect()
+}
+
+/// The length and the centre of each part of `text` that takes a colour of its own.
+fn centers(text: &str, plain: &gpui::ShapedLine) -> impl Iterator<Item = (usize, f32)> {
+    let mut at = 0;
+    joined_text::parts(text).into_iter().map(move |part| {
+        let from = f32::from(plain.x_for_index(at));
+        at += part.len();
+        (part.len(), (from + f32::from(plain.x_for_index(at))) / 2.)
+    })
 }
 
 #[derive(Clone, Eq, PartialEq, Hash)]
@@ -124,12 +129,12 @@ struct CenterKey {
     size_bits: u32,
 }
 
-type CharCenters = Arc<[(u8, f32)]>;
+type CharCenters = Arc<[(usize, f32)]>;
 type CenterCache = HashMap<CenterKey, CharCenters>;
 
 thread_local! {
     static CENTERS: RefCell<CenterCache> = RefCell::new(HashMap::new());
-    static GRADIENT_VIEWS: RefCell<HashSet<Option<EntityId>>> = RefCell::new(HashSet::new());
+    static GRADIENT_VIEWS: RefCell<HashSet<EntityId>> = RefCell::new(HashSet::new());
     static TICK_ARMED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -154,15 +159,7 @@ fn char_centers(
         std::slice::from_ref(&whole),
         None,
     );
-    let centers: Arc<[(u8, f32)]> = text
-        .char_indices()
-        .map(|(at, ch)| {
-            let len = ch.len_utf8();
-            let middle = (f32::from(line.x_for_index(at)) + f32::from(line.x_for_index(at + len))) / 2.;
-            (len as u8, middle)
-        })
-        .collect::<Vec<_>>()
-        .into();
+    let centers: CharCenters = centers(text, &line).collect();
     CENTERS.with(|cache| {
         let mut cache = cache.borrow_mut();
         if cache.len() >= CENTER_CACHE_CAP {
@@ -175,22 +172,15 @@ fn char_centers(
 
 fn wake_gradient_views(cx: &mut App) {
     TICK_ARMED.set(false);
-    let views: Vec<Option<EntityId>> =
-        GRADIENT_VIEWS.with(|views| views.borrow_mut().drain().collect());
-    if views.is_empty() {
-        return;
+    let views: Vec<EntityId> = GRADIENT_VIEWS.with(|views| views.borrow_mut().drain().collect());
+    if !views.is_empty() {
+        super::regions::wake_views(cx, &views);
     }
-    if views.contains(&None) {
-        super::regions::notify_root(cx);
-        return;
-    }
-    let ids: Vec<EntityId> = views.into_iter().flatten().collect();
-    super::regions::wake_views(cx, &ids);
 }
 
-fn schedule_gradient_tick(cx: &mut App) {
+fn schedule_gradient_tick(view: EntityId, cx: &mut App) {
     GRADIENT_VIEWS.with(|views| {
-        views.borrow_mut().insert(super::motion::current_view());
+        views.borrow_mut().insert(view);
     });
     if TICK_ARMED.replace(true) {
         return;
@@ -212,35 +202,48 @@ pub(super) fn should_animate_gradient(
     animate && (capture || super::motion::effective_focus(focused, visible, always))
 }
 
+/// How far the background of a name in `view` has slid now; a sliding one asks for the next tick.
+/// Not in the pinned client: AlwaysAnimate's `roleGradients` slides every one (`plugin_hooks/always_animate.rs`).
+pub(super) fn offset(
+    animate: bool,
+    view: EntityId,
+    window: &Window,
+    cx: &mut App,
+) -> f32 {
+    let animate = (animate
+        || super::plugin_hooks::always_animate(super::plugin_hooks::AnimatePart::RoleGradients))
+        && !super::motion::reduced();
+    let visible = super::memory_release::window_effectively_visible(window);
+    let always = (super::plugin_hooks::always_animate(
+        super::plugin_hooks::AnimatePart::RoleGradients,
+    ) || super::plugin_hooks::always_animate(
+        super::plugin_hooks::AnimatePart::ChatAndMemberGradients,
+    ) || super::plugin_hooks::show_me_your_name::always_animate_effects())
+        && !super::voice_video::is_fake_unfocused();
+    if should_animate_gradient(
+        animate,
+        window.is_window_active(),
+        visible,
+        always,
+        cfg!(feature = "capture"),
+    ) {
+        schedule_gradient_tick(view, cx);
+        slide(started().elapsed().as_secs_f32())
+    } else {
+        0.
+    }
+}
+
 impl RenderOnce for GradientName {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let style = window.text_style();
         let whole = style.to_run(self.text.len());
         let centers = char_centers(&self.text, &style, window);
-        let visible = super::memory_release::window_effectively_visible(window);
-        let always = (super::plugin_hooks::always_animate(
-            super::plugin_hooks::AnimatePart::RoleGradients,
-        ) || super::plugin_hooks::always_animate(
-            super::plugin_hooks::AnimatePart::ChatAndMemberGradients,
-        ) || super::plugin_hooks::show_me_your_name::always_animate_effects())
-            && !super::voice_video::is_fake_unfocused();
-        let active_anim = should_animate_gradient(
-            self.animate,
-            window.is_window_active(),
-            visible,
-            always,
-            cfg!(feature = "capture"),
-        );
-        let offset = if active_anim {
-            schedule_gradient_tick(cx);
-            slide(started().elapsed().as_secs_f32())
-        } else {
-            0.
-        };
+        let offset = offset(self.animate, window.current_view(), window, cx);
         let runs: Vec<TextRun> = centers
             .iter()
             .map(|&(len, middle)| TextRun {
-                len: len as usize,
+                len,
                 // The background slides to the right, so the colours move that way.
                 color: color_at(&self.colors, middle - offset).into(),
                 ..whole.clone()
@@ -310,6 +313,34 @@ fn circle_pixels(colors: &RoleColors, diameter: u32, opacity: f32) -> image::Rgb
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Letters that were coloured one by one came out in the form they have alone. Shaped with the system's DirectWrite.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_gradient_leaves_the_letters_of_a_name_joined() {
+        let platform = gpui_platform::current_platform(false);
+        let text_system = Arc::new(gpui::TextSystem::new(platform.text_system()));
+        let layouts = gpui::WindowTextSystem::new(text_system);
+        let base = |len: usize| TextRun {
+            len,
+            font: gpui::font("Arial"),
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        for name in ["\u{627}\u{64a}\u{627}\u{62f} \u{647}\u{634}\u{627}\u{645}", "Ann"] {
+            let shape = |runs: &[TextRun]| layouts.shape_line(name.into(), gpui::px(16.), runs, None);
+            let glyphs = |line: &gpui::ShapedLine| -> Vec<(usize, u32)> {
+                let glyphs = line.runs.iter().flat_map(|run| run.glyphs.iter());
+                glyphs.map(|glyph| (glyph.index, glyph.id.0)).collect()
+            };
+            let plain = shape(&[base(name.len())]);
+            let runs = runs_for(name, &plain, &base(0), &two(), 0.);
+            assert!(runs.len() > 2, "{name}");
+            assert_eq!(glyphs(&shape(&runs)), glyphs(&plain), "{name}");
+        }
+    }
 
     #[test]
     fn a_circle_is_clear_in_its_corners_and_runs_from_the_first_colour_to_the_second() {
@@ -391,5 +422,50 @@ mod tests {
         assert!(should_animate_gradient(true, false, true, true, false));
         assert!(!should_animate_gradient(true, false, false, true, false));
         assert!(should_animate_gradient(true, false, false, false, true));
+    }
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod window_tests {
+    use super::*;
+    use crate::ui::{motion, name_styles};
+    use gpui::{Render, TestAppContext, div};
+
+    /// A name with a font of its own, or without.
+    struct Names(bool);
+
+    impl Render for Names {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let styles = dc_state::display_name_styles::DisplayNameStyles {
+                font_id: 4,
+                ..Default::default()
+            };
+            let colors = RoleColors {
+                primary: 0xff4848,
+                secondary: Some(0x4870ff),
+                tertiary: None,
+            };
+            // Built where no view is known, as a row of a list is.
+            motion::leave_view();
+            let styles = self.0.then_some(&styles);
+            div().child(
+                name_styles::name("name", "Ann", styles, name_styles::Display::Font)
+                    .role_gradient(Some((colors, true))),
+            )
+        }
+    }
+
+    /// A sliding name draws the view it is painted in again, not the whole window.
+    #[test]
+    fn a_sliding_name_wakes_its_own_view() {
+        let mut cx = TestAppContext::single();
+        motion::force_reduced(Some(false));
+        motion::set_window_visible(true);
+        for styled in [true, false] {
+            GRADIENT_VIEWS.with(|views| views.borrow_mut().clear());
+            let (names, _) = cx.add_window_view(|_, _| Names(styled));
+            let woken: Vec<_> = GRADIENT_VIEWS.with(|views| views.borrow().iter().copied().collect());
+            assert_eq!(woken, [names.entity_id()], "styled: {styled}");
+        }
     }
 }

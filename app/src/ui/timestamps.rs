@@ -13,6 +13,7 @@
 //!   yesterday, `L LT` before that, `nextDay` / `sameElse` ahead.
 //! - The date divider (module 891522): `i$(timestamp, "LL")`.
 
+use dc_state::local_time::ToLocal as _;
 #[cfg(windows)]
 use super::settings::prefs::hour_cycle;
 use super::settings::prefs::{clock, clock_seconds};
@@ -296,7 +297,7 @@ pub(super) fn intl_format(millis: i64, skeleton: &str) -> String {
     let Some(time) = chrono::DateTime::from_timestamp_millis(millis) else {
         return String::new();
     };
-    let local = time.with_timezone(&Local);
+    let local = time.to_local();
     match skeleton {
         "yMMMd" => local.format("%b %-d, %Y").to_string(),
         "Mdjm" => local.format("%-m/%-d, %-I:%M %p").to_string(),

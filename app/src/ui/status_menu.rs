@@ -7,6 +7,7 @@
 //! A choice is written to the account's proto settings (`status`, message 11): the whole message goes in the PATCH
 //! (`dc_proto::settings::set_status`), as `updateStatus` in module 827827 does.
 
+use dc_state::local_time::ToLocal as _;
 use super::modal::{self, Tone};
 use super::motion::{PopKind, PopSide, Popout as _};
 use super::{Root, avatar_source, color, icon, status_dot_large};
@@ -143,6 +144,8 @@ impl ClearAfter {
 pub(super) struct StatusPopout {
     /// Which submenu is open: the status list, or the durations of one of its statuses.
     pub submenu: Submenu,
+    /// How far down the window the pointer entered the row whose submenu is open.
+    pub entered_at: f32,
     /// Prompt shown in the empty status bubble (`useMemo` in module 645507).
     pub prompt: &'static str,
 }
@@ -151,6 +154,7 @@ impl Default for StatusPopout {
     fn default() -> Self {
         Self {
             submenu: Submenu::None,
+            entered_at: 0.,
             prompt: super::profile_editor::random_prompt(),
         }
     }
@@ -277,8 +281,8 @@ fn custom_status_to_save(
 
 /// The clock reading of a moment `after` milliseconds from now, as the clear-after labels write it.
 fn clear_time(after: u64) -> (String, bool) {
-    let then = chrono::Local::now() + chrono::Duration::milliseconds(after as i64);
-    let same_day = then.date_naive() == chrono::Local::now().date_naive();
+    let then = dc_state::local_time::local_now() + chrono::Duration::milliseconds(after as i64);
+    let same_day = then.date_naive() == dc_state::local_time::local_now().date_naive();
     (super::settings::prefs::clock(&then), same_day)
 }
 
@@ -574,8 +578,8 @@ impl Root {
                 let same_day = custom.expires_at_ms != 0
                     && chrono::DateTime::from_timestamp_millis(custom.expires_at_ms as i64)
                         .is_some_and(|then| {
-                            then.with_timezone(&chrono::Local).date_naive()
-                                == chrono::Local::now().date_naive()
+                            then.to_local().date_naive()
+                                == dc_state::local_time::local_now().date_naive()
                         });
                 ClearAfter::from_expiry(custom.expires_at_ms, now, same_day)
             }
@@ -663,6 +667,9 @@ impl Root {
         user: dc_state::Id,
         guild: Option<dc_state::Id>,
     ) -> Option<ResolvedCustomStatus> {
+        if !self.shows_presence(user) {
+            return None;
+        }
         let guild_animated = |eid: u64| -> bool {
             self.stores
                 .guilds
@@ -712,7 +719,7 @@ impl Root {
     }
 
     fn status_row_label(&self) -> &'static str {
-        status_label_and_detail(&self.stores.status).0
+        status_label_and_detail(self.live_status()).0
     }
 
     /// One row of the popout's menus: icon, label, and a chevron when it opens something.
@@ -763,9 +770,10 @@ impl Root {
             )
             .child(div().flex_1().min_w(px(0.)).truncate().child(label.into()))
             .children(trailing)
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+            .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                 if *hovered && let Some(popout) = this.status_popout.as_mut() {
                     popout.submenu = hover;
+                    popout.entered_at = f32::from(window.mouse_position().y);
                     cx.notify();
                 }
             }))
@@ -816,7 +824,7 @@ impl Root {
             self.banner_color(&user)
         };
         let custom_status = self.resolve_custom_status(user.id);
-        let status = self.stores.status.clone();
+        let status = self.live_status().to_owned();
         let icon_default: Hsla = palette.token("--interactive-text-default").into();
         let icon_muted: Hsla = palette.token("--interactive-icon-default").into();
         let menu_bg = palette.token(if themed {
@@ -875,7 +883,9 @@ impl Root {
                             .rounded_t(px(crate::ui::theme_radius(6.)))
                             .object_fit(gpui::ObjectFit::Cover)
                     }))
-                    .children(live_banner),
+                    .children(live_banner)
+                    // Not in the pinned client: ViewIcons opens the picture (`plugin_hooks/view_icons.rs`).
+                    .children(self.view_icons_banner("status-popout-banner", user.id, None, cx)),
             )
             .child(
                 div()
@@ -883,13 +893,11 @@ impl Root {
                     .left(px(8.))
                     .top(px(53.))
                     .size(px(92.))
-                    .rounded(px(crate::ui::theme_radius(9999.)))
-                    .bg(palette.top)
+                    .rounded(px(crate::ui::theme_radius(999.)))
+                    .bg(palette.ring(palette.top))
                     .child(
                         div()
                             .size(px(92.))
-                            .rounded(px(crate::ui::theme_radius(9999.)))
-                            .bg(palette.overlay)
                             .flex()
                             .items_center()
                             .justify_center()
@@ -901,6 +909,7 @@ impl Root {
                                 ),
                                 div()
                                     .id("status-popout-avatar")
+                                    .map(super::plugin_hooks::over_banner)
                                     .group("status-popout-avatar")
                                     .relative()
                                     .size(px(80.))
@@ -1107,24 +1116,6 @@ impl Root {
                 Submenu::Statuses,
             ),
         ];
-        if super::plugin_hooks::status_presets_on() {
-            first_rows.push(self.popout_row(
-                "status-presets",
-                tinted_icon("pm_badge", 16., icon_default).into_any_element(),
-                "Presets",
-                Some(chevron()),
-                popout.submenu == Submenu::PluginStatusPresets,
-                &palette,
-                cx,
-                |this, _, cx| {
-                    if let Some(popout) = this.status_popout.as_mut() {
-                        popout.submenu = Submenu::PluginStatusPresets;
-                    }
-                    cx.notify();
-                },
-                Submenu::PluginStatusPresets,
-            ));
-        }
         // Module 680030: Badges needs `2026-08-badge-management` (module 643056) and the Orbs row
         // `2026-07-orbchievements` (module 362862).
         if self.badge_management() && !super::plugin_hooks::declutter::hides_account_badges() {
@@ -1177,6 +1168,27 @@ impl Root {
                         this.toggle_orb_wallet(cx);
                     },
                     Submenu::None,
+                ),
+            ]);
+        }
+        // Not in the pinned client: StatusPresets ends the group with the custom status and its presets.
+        if super::plugin_hooks::status_presets_on() {
+            let (label, emoji) = self.status_presets_row(cx);
+            first_rows.extend([
+                separator().into_any_element(),
+                self.popout_row(
+                    "status-presets",
+                    emoji,
+                    label,
+                    Some(chevron()),
+                    popout.submenu == Submenu::PluginStatusPresets,
+                    &palette,
+                    cx,
+                    |this, window, cx| {
+                        this.status_popout = None;
+                        this.open_custom_status(window, cx);
+                    },
+                    Submenu::PluginStatusPresets,
                 ),
             ]);
         }
@@ -1826,7 +1838,8 @@ impl Root {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-            .w(px(188.))
+            .min_w(px(188.))
+            .max_w(px(super::menu::FLEXIBLE_MAX_WIDTH))
             .p(px(MENU_PADDING))
             .rounded(px(crate::ui::theme_radius(8.)))
             .bg(menu_bg)
@@ -1855,7 +1868,7 @@ impl Root {
                             .font_weight(FontWeight(500.))
                             .text_color(color("--text-strong"))
                             .hover(|style| style.bg(color("--interactive-background-hover")))
-                            .child(choice.label)
+                            .child(div().min_w_0().truncate().child(choice.label))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.choose_status(key, duration, cx);
                                 cx.stop_propagation();
@@ -1885,7 +1898,7 @@ impl Root {
                                 .font_weight(FontWeight(500.))
                                 .text_color(color("--text-strong"))
                                 .hover(|style| style.bg(color("--interactive-background-hover")))
-                                .child(duration_label(position))
+                                .child(div().min_w_0().truncate().child(duration_label(position)))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if key == QUIET_MODE {
                                         this.choose_focus_mode(
@@ -1921,7 +1934,7 @@ impl Root {
         let user = self.stores.current_user.clone().unwrap_or_default();
         let avatar = self.images.get(&avatar_source(&user).0).cloned();
         let banner = self.banner_color(&user);
-        let status = self.stores.status.clone();
+        let status = self.live_status().to_owned();
         let palette = self.profile_palette(user.id, None, false);
         let profile = self.fetched.get(&format!("profile:{}", user.id));
         let pronouns = profile
@@ -1960,7 +1973,14 @@ impl Root {
                                 .size_full()
                                 .rounded_t(px(crate::ui::theme_radius(7.)))
                                 .object_fit(gpui::ObjectFit::Cover)
-                        })),
+                        }))
+                        // Not in the pinned client: ViewIcons opens the picture (`plugin_hooks/view_icons.rs`).
+                        .children(self.view_icons_banner(
+                            "custom-status-banner",
+                            user.id,
+                            self.guild,
+                            cx,
+                        )),
                 )
                 .child(
                     div()
@@ -2198,7 +2218,7 @@ impl Root {
             .line_height(px(20.))
             .font_weight(FontWeight(500.))
             .text_color(color("--text-strong"))
-            .child(trigger_label)
+            .child(div().min_w_0().truncate().child(trigger_label))
             .child(icon("chevron_down", 16., "--interactive-icon-default"))
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(open) = this.custom_status.as_mut() {
@@ -2264,7 +2284,12 @@ impl Root {
                                                         .bg(color("--interactive-background-hover"))
                                                         .text_color(color("--text-strong"))
                                                 })
-                                                .child(choice.label)
+                                                .child(
+                                                    div()
+                                                        .min_w_0()
+                                                        .truncate()
+                                                        .child(choice.label),
+                                                )
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     if let Some(open) = this.custom_status.as_mut()
                                                     {
@@ -2375,7 +2400,7 @@ fn status_tint(status: &str) -> &'static str {
 /// `menu_M3qk4j` of the status picker (`popouts/profile-status-durations`, `menus/status-menu`):
 /// left 296, width 300; durations submenu sits 4px to its right (600) with a transparent hover bridge
 /// so it never overlaps the parent menu's right border.
-const STATUS_MENU_LEFT: f32 = 296.;
+pub(in crate::ui) const STATUS_MENU_LEFT: f32 = 296.;
 const STATUS_MENU_WIDTH: f32 = 300.;
 const DURATIONS_LEFT: f32 = STATUS_MENU_LEFT + STATUS_MENU_WIDTH + 4.;
 /// `scroller_M3qk4j`: 8px inside the 1px border.

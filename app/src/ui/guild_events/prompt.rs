@@ -14,6 +14,7 @@
 //! GAP: the Stage controls' `eventPrompts_Z_HbQM` holds them for a speaker or a member who can mute while the Stage
 //! is joined but not live and the start screen is left; this client shows the waiting view until the Stage is live.
 
+use dc_state::local_time::ToLocal as _;
 use super::super::{Root, color, icon};
 use super::list::can_manage;
 use super::menu::Confirm;
@@ -172,7 +173,7 @@ impl Root {
         );
         let when = event
             .start()
-            .map(|start| start_line(start.with_timezone(&Local), Local::now()))
+            .map(|start| start_line(start.to_local(), dc_state::local_time::local_now()))
             .unwrap_or_default();
         let description = dc_intl::format("PTebCR", &[("startTime", when.into())]);
         let interested = self.stores.scheduled_events.get_user_count(id, None);

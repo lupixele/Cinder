@@ -2,12 +2,14 @@
 //!
 //! When no window of the client is focused:
 //! - Idle background (no voice call, no voice message playback, no visible/audible video, no Picture-in-Picture):
-//!   enables process EcoQoS (`SetProcessInformation(ProcessPowerThrottling)` `{1, 1, 1}`) and lowers the process to
-//!   `IDLE_PRIORITY_CLASS` (`0x40`).
+//!   enables process EcoQoS (`SetProcessInformation(ProcessPowerThrottling)` `{1, 1, 1}`) at normal priority so
+//!   the UI thread can still process window messages under load.
 //! - Background media (voice call, voice message playback including `VoiceMessagesInBackground`, or active video
 //!   including `PictureInPicture`): enables process EcoQoS (`{1, 1, 1}`) while keeping `NORMAL_PRIORITY_CLASS`
 //!   (`0x20`), opts real-time audio and video threads out (`{1, 1, 0}`), opts background worker threads in
 //!   (`{1, 1, 1}` + `THREAD_PRIORITY_BELOW_NORMAL`), and rescans every `1,000 ms` to catch newly spawned threads.
+//! - In-game overlay up (`OverGame`): the threads as for background media, without process EcoQoS. A game takes every
+//!   fast core, and a throttled UI thread behind it draws the overlay late.
 //! - Focused (`Full`): restores `NORMAL_PRIORITY_CLASS` (`0x20`), resets process throttling (`{1, 0, 0}`), stops the
 //!   rescan timer, and resets any modified threads back to `{1, 0, 0}` and their saved original priority.
 //!
@@ -26,6 +28,7 @@ const NORMAL_PRIORITY_CLASS_RAW: u32 = 0x20;
 #[cfg(windows)]
 pub(crate) const START_PRIORITY: u32 = NORMAL_PRIORITY_CLASS_RAW;
 /// Win32 `IDLE_PRIORITY_CLASS`.
+#[cfg(all(windows, test))]
 const IDLE_PRIORITY_CLASS_RAW: u32 = 0x40;
 /// Win32 `PROCESS_POWER_THROTTLING_EXECUTION_SPEED` / `THREAD_POWER_THROTTLING_EXECUTION_SPEED`.
 const EXECUTION_SPEED_MASK: u32 = 0x1;
@@ -40,7 +43,7 @@ const PRIO_ABOVE_NORMAL: i32 = 1;
 #[cfg(test)]
 const PRIO_TIME_CRITICAL: i32 = 15;
 
-/// Thread rescan period while in [`Mode::BackgroundMedia`].
+/// Thread rescan period while in [`Mode::BackgroundMedia`] or [`Mode::OverGame`].
 #[cfg(any(windows, test))]
 const RESCAN_INTERVAL_MS: u64 = 1_000;
 
@@ -49,27 +52,37 @@ const RESCAN_INTERVAL_MS: u64 = 1_000;
 pub(crate) enum Mode {
     /// Window is focused: normal priority class, process throttling reset, thread overrides cleared.
     Full,
-    /// Unfocused with no active voice call or real-time media: EcoQoS and `IDLE_PRIORITY_CLASS`.
+    /// Unfocused with no active voice call or real-time media: EcoQoS at normal priority.
     IdleBackground,
     /// Unfocused with an active voice call, voice message, or video/PiP: EcoQoS with `NORMAL_PRIORITY_CLASS` and
     /// per-thread opt-out for real-time audio/video threads.
     BackgroundMedia,
+    /// Unfocused with the in-game overlay on screen: no process throttling, the threads as in `BackgroundMedia`.
+    OverGame,
 }
 
 impl Mode {
     const fn process_state(self) -> (u32, ThrottlingState) {
         match self {
-            Self::Full => (NORMAL_PRIORITY_CLASS_RAW, ThrottlingState::RESET),
-            Self::IdleBackground => (IDLE_PRIORITY_CLASS_RAW, ThrottlingState::ECO),
-            Self::BackgroundMedia => (NORMAL_PRIORITY_CLASS_RAW, ThrottlingState::ECO),
+            Self::Full | Self::OverGame => (NORMAL_PRIORITY_CLASS_RAW, ThrottlingState::RESET),
+            Self::IdleBackground | Self::BackgroundMedia => {
+                (NORMAL_PRIORITY_CLASS_RAW, ThrottlingState::ECO)
+            }
         }
     }
 }
 
 /// The mode for the client's state.
-pub(crate) fn mode(focused: bool, voice_connected: bool, media_playing: bool) -> Mode {
+pub(crate) fn mode(
+    focused: bool,
+    overlay_shown: bool,
+    voice_connected: bool,
+    media_playing: bool,
+) -> Mode {
     if focused {
         Mode::Full
+    } else if overlay_shown {
+        Mode::OverGame
     } else if voice_connected || media_playing {
         Mode::BackgroundMedia
     } else {
@@ -366,7 +379,7 @@ impl Controller {
 
         let (target_prio, target_throttling) = desired.process_state();
         let recorded = match desired {
-            Mode::BackgroundMedia => {
+            Mode::BackgroundMedia | Mode::OverGame => {
                 let (wrote_prio, expected_prio) = write_priority(ops, observed, target_prio);
                 // Opt real-time audio/video threads out before enabling process-level EcoQoS.
                 self.sync_threads(ops);
@@ -420,9 +433,11 @@ impl Controller {
         ApplyOutcome::Applied(desired)
     }
 
-    /// Re-enumerates threads while [`Mode::BackgroundMedia`] is active. Returns `false` when the timer should stop.
+    /// Re-enumerates threads while the mode gives them roles. Returns `false` when the timer should stop.
     fn rescan(&mut self, ops: &mut impl PlatformOps) -> bool {
-        if self.externally_overridden || self.applied != Some(Mode::BackgroundMedia) {
+        if self.externally_overridden
+            || !matches!(self.applied, Some(Mode::BackgroundMedia | Mode::OverGame))
+        {
             return false;
         }
         let observed = ops.read_process_state();
@@ -666,7 +681,12 @@ fn skipped() -> bool {
             false
         }
     };
-    cfg!(test) || should_skip(crate::storage::is_capture_run(), legacy_eco)
+    // A run that measures the policy itself asks for it (`GRAVECORD_PERF_LEGACY=eco-on`).
+    #[cfg(feature = "capture")]
+    let capture = crate::storage::is_capture_run() && !crate::perf::legacy("eco-on");
+    #[cfg(not(feature = "capture"))]
+    let capture = crate::storage::is_capture_run();
+    cfg!(test) || should_skip(capture, legacy_eco)
 }
 
 #[cfg(windows)]
@@ -743,7 +763,9 @@ pub(crate) fn apply(mode: Mode, cx: &gpui::App) {
             outcome
         };
         match outcome {
-            ApplyOutcome::Applied(Mode::BackgroundMedia) => start_rescan_timer(cx),
+            ApplyOutcome::Applied(Mode::BackgroundMedia | Mode::OverGame) => {
+                start_rescan_timer(cx);
+            }
             ApplyOutcome::Applied(Mode::Full | Mode::IdleBackground) | ApplyOutcome::LatchedOff => {
                 stop_rescan_timer();
             }
@@ -809,15 +831,12 @@ pub(crate) fn class_started_from_idle(mut command: std::process::Command) -> u32
 mod windows_impl {
     use super::{PlatformOps, ProcessState, ThreadInfo, ThreadThrottling, ThrottlingState};
     use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HLOCAL, LocalFree};
-    use windows::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
-    };
     use windows::Win32::System::Threading::{
-        GetCurrentProcess, GetCurrentProcessId, GetPriorityClass, GetProcessInformation,
-        GetThreadDescription, GetThreadPriority, GetThreadTimes, OpenThread,
-        PROCESS_CREATION_FLAGS, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-        PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetPriorityClass,
-        SetProcessInformation, SetThreadInformation, SetThreadPriority,
+        GetCurrentProcess, GetPriorityClass, GetProcessInformation, GetThreadDescription,
+        GetThreadPriority, GetThreadTimes, OpenThread, PROCESS_CREATION_FLAGS,
+        PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_STATE,
+        ProcessPowerThrottling, SetPriorityClass, SetProcessInformation, SetThreadInformation,
+        SetThreadPriority,
         THREAD_POWER_THROTTLING_CURRENT_VERSION, THREAD_POWER_THROTTLING_STATE, THREAD_PRIORITY,
         THREAD_QUERY_LIMITED_INFORMATION, THREAD_SET_LIMITED_INFORMATION, ThreadPowerThrottling,
     };
@@ -949,33 +968,13 @@ mod windows_impl {
 
         fn list_threads(&mut self) -> Vec<ThreadInfo> {
             let mut out = Vec::new();
-            let own_pid = unsafe { GetCurrentProcessId() };
-            let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }) else {
-                return out;
-            };
-            let snapshot = HandleGuard(snapshot);
-            let mut entry = THREADENTRY32 {
-                dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
-                ..Default::default()
-            };
-            let mut more = unsafe { Thread32First(snapshot.0, &mut entry) }.is_ok();
-            while more {
-                if entry.th32OwnerProcessID == own_pid
-                    && let Ok(handle) = unsafe {
-                        OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, entry.th32ThreadID)
-                    }
-                {
-                    let handle = HandleGuard(handle);
-                    let name = read_thread_name(handle.0);
-                    let creation_time = read_thread_creation_time(handle.0);
-                    out.push(ThreadInfo {
-                        tid: entry.th32ThreadID,
-                        name,
-                        creation_time,
-                    });
-                }
-                more = unsafe { Thread32Next(snapshot.0, &mut entry) }.is_ok();
-            }
+            crate::own_threads::each(|tid, handle| {
+                out.push(ThreadInfo {
+                    tid,
+                    name: read_thread_name(handle),
+                    creation_time: read_thread_creation_time(handle),
+                });
+            });
             out
         }
 
@@ -1201,14 +1200,23 @@ mod tests {
 
     #[test]
     fn mode_selects_full_background_media_or_idle_background() {
-        assert_eq!(mode(true, false, false), Mode::Full);
-        assert_eq!(mode(true, true, false), Mode::Full);
-        assert_eq!(mode(true, false, true), Mode::Full);
-        assert_eq!(mode(true, true, true), Mode::Full);
-        assert_eq!(mode(false, false, false), Mode::IdleBackground);
-        assert_eq!(mode(false, true, false), Mode::BackgroundMedia);
-        assert_eq!(mode(false, false, true), Mode::BackgroundMedia);
-        assert_eq!(mode(false, true, true), Mode::BackgroundMedia);
+        for (overlay, voice, media) in [
+            (false, false, false),
+            (false, true, false),
+            (false, false, true),
+            (true, true, true),
+        ] {
+            assert_eq!(mode(true, overlay, voice, media), Mode::Full);
+        }
+        assert_eq!(mode(false, false, false, false), Mode::IdleBackground);
+        assert_eq!(mode(false, false, true, false), Mode::BackgroundMedia);
+        assert_eq!(mode(false, false, false, true), Mode::BackgroundMedia);
+        assert_eq!(mode(false, false, true, true), Mode::BackgroundMedia);
+        // The overlay over a game: never throttled, in a call or not.
+        for (voice, media) in [(false, false), (true, false), (false, true)] {
+            assert_eq!(mode(false, true, voice, media), Mode::OverGame);
+        }
+        assert_eq!(Mode::OverGame.process_state().1, ThrottlingState::RESET);
     }
 
     #[test]
@@ -1468,19 +1476,19 @@ mod tests {
         assert!(ops.events.is_empty());
         assert_eq!(ctrl.apply(Mode::Full, &mut ops), ApplyOutcome::Unchanged);
 
-        // Full -> IdleBackground enables process EcoQoS and IDLE_PRIORITY_CLASS without touching threads.
+        // Full -> IdleBackground enables EcoQoS without lowering the UI thread's process priority.
         assert_eq!(
             ctrl.apply(Mode::IdleBackground, &mut ops),
             ApplyOutcome::Applied(Mode::IdleBackground)
         );
-        assert_eq!(ops.process.priority_class, IDLE_PRIORITY_CLASS_RAW);
+        assert_eq!(ops.process.priority_class, NORMAL_PRIORITY_CLASS_RAW);
         assert!(throttling_matches(
             ops.process.throttling.unwrap(),
             ThrottlingState::ECO
         ));
         assert!(ctrl.tracked.is_empty());
 
-        // IdleBackground -> BackgroundMedia restores NORMAL_PRIORITY_CLASS and applies per-thread roles.
+        // IdleBackground -> BackgroundMedia applies per-thread roles.
         ops.events.clear();
         assert_eq!(
             ctrl.apply(Mode::BackgroundMedia, &mut ops),
@@ -1548,23 +1556,27 @@ mod tests {
             .expect("process eco");
         assert!(audio_opt_out_idx < process_eco_idx);
 
-        // BackgroundMedia -> IdleBackground restores tracked threads before dropping to IDLE_PRIORITY_CLASS.
+        // BackgroundMedia -> IdleBackground restores tracked threads without lowering process priority.
         ops.events.clear();
         assert_eq!(
             ctrl.apply(Mode::IdleBackground, &mut ops),
             ApplyOutcome::Applied(Mode::IdleBackground)
         );
-        let last_restore_idx = ops
-            .events
-            .iter()
-            .rposition(|event| matches!(event, Event::RestoreThread(..)))
-            .expect("thread restore");
-        let idle_prio_idx = ops
-            .events
-            .iter()
-            .position(|event| *event == Event::SetPriorityClass(IDLE_PRIORITY_CLASS_RAW))
-            .expect("idle priority");
-        assert!(last_restore_idx < idle_prio_idx);
+        assert_eq!(ops.process.priority_class, NORMAL_PRIORITY_CLASS_RAW);
+        assert!(throttling_matches(
+            ops.process.throttling.unwrap(),
+            ThrottlingState::ECO
+        ));
+        assert!(
+            ops.events
+                .iter()
+                .any(|e| matches!(e, Event::RestoreThread(..)))
+        );
+        assert!(
+            !ops.events
+                .iter()
+                .any(|e| matches!(e, Event::SetPriorityClass(_)))
+        );
         assert_eq!(ops.threads[&2].priority, Some(PRIO_NORMAL));
         assert!(ctrl.tracked.is_empty());
     }
@@ -1711,7 +1723,7 @@ mod tests {
             ApplyOutcome::Applied(Mode::IdleBackground)
         );
         assert!(!ctrl.externally_overridden);
-        assert_eq!(ops.process.priority_class, IDLE_PRIORITY_CLASS_RAW);
+        assert_eq!(ops.process.priority_class, NORMAL_PRIORITY_CLASS_RAW);
 
         assert_eq!(
             ctrl.apply(Mode::Full, &mut ops),
