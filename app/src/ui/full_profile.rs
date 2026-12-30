@@ -1085,17 +1085,8 @@ impl Root {
                 let title =
                     super::plugin_hooks::mutual_group_dms::group_label(&self.stores, &group);
                 let member_count = group.recipients.len();
-                let icon_url = group.icon.as_ref().map(|hash| {
-                    format!(
-                        "https://cdn.discordapp.com/channel-icons/{channel_id}/{hash}.png?size=64"
-                    )
-                });
-                let icon_view = icon_url
-                    .and_then(|url| {
-                        self.images
-                            .get(&format!("group:{channel_id}:{url}"))
-                            .cloned()
-                    })
+                let (key, _) = super::unread_dms::group_icon(&group);
+                let icon_view = self.images.get(&key).cloned()
                     .map_or_else(
                         || {
                             div()
@@ -3288,8 +3279,17 @@ impl Root {
         let me_id = self.stores.current_user.as_ref().map(|known| known.id);
         let me = me_id == Some(open_user);
         let profile_body = self.fetched.get(&format!("profile:{open_user}"));
+        let whatsapp = dc_whatsapp::ids::is_wa_id(open_user);
+        let wa_self = whatsapp && self.whatsapp_account().id == open_user;
         let mut tab_list = profile_tabs(profile_body, !me);
-        let mutual_group_list = if !me
+        let mutual_group_list = if whatsapp {
+            let mut groups: Vec<_> = self.stores.private_channels.iter()
+                .filter(|dm| dm.kind == 3 && self.whatsapp.injected_dms.contains(&dm.id)
+                    && (wa_self || dm.recipients.contains(&open_user)))
+                .cloned().collect();
+            groups.sort_by_key(|dm| std::cmp::Reverse(dm.last_message_id));
+            groups
+        } else if !me
             && !profile_body.is_some_and(stub_profile)
             && super::plugin_hooks::mutual_group_dms::on()
         {
@@ -3306,12 +3306,15 @@ impl Root {
         if self.song_spotlight_should_show_tab(open_user) {
             tab_list.push(Tab::SongSpotlight);
         }
+        if whatsapp {
+            tab_list = vec![Tab::GroupDms, Tab::Servers];
+        }
         let tab = if explicit && tab_list.contains(&open_tab) {
             open_tab
         } else {
             tab_list.first().copied().unwrap_or(Tab::Activity)
         };
-        if tab == Tab::Servers {
+        if !whatsapp && tab == Tab::Servers {
             let server_guild_ids: Vec<Id> = self
                 .fetched
                 .get(&format!("profile:{open_user}"))
@@ -3329,11 +3332,12 @@ impl Root {
         let panel_scroll = open.panel_scroll.clone();
         let user = resolved_user;
         let id = user.id;
-        let whatsapp = dc_whatsapp::ids::is_wa_id(id);
         let body = self.fetched.get(&format!("profile:{id}"));
         let light_theme = palette.theme.is_some_and(|t| t.light());
         let blur_px = if light_theme { 24. } else { 36. };
-        let presence = self.stores.status(id).to_owned();
+        let presence = if whatsapp {
+            super::member_avatars::HIDDEN_STATUS.to_owned()
+        } else { self.stores.status(id).to_owned() };
         let friends: Vec<dc_state::User> = body
             .and_then(|body| body["mutual_friends"].as_array())
             .into_iter()
@@ -3351,6 +3355,19 @@ impl Root {
                 ))
             })
             .collect();
+        if whatsapp {
+            for chat in &self.whatsapp.chats {
+                if let Some(parent) = chat.parent_jid.as_deref()
+                    && chat.joined == Some(true)
+                    && (wa_self || chat.participants.iter().any(|member| member.user_id == id))
+                {
+                    let guild = dc_whatsapp::ids::community_guild_id(parent);
+                    if !servers.iter().any(|(known, _)| *known == guild) {
+                        servers.push((guild, None));
+                    }
+                }
+            }
+        }
         // Module 913453: mutual servers in the order of the server list (`getFlattenedGuildIds`), unknown ones last.
         servers.sort_by_key(|(guild, _)| {
             self.stores
@@ -3437,16 +3454,8 @@ impl Root {
                 )
             });
         let viewport = window.viewport_size();
-        let mut geo =
+        let geo =
             full_profile_modal_geometry(f32::from(viewport.width), f32::from(viewport.height));
-        if whatsapp {
-            geo.pad = 16.;
-            geo.sys_pad = 0.;
-            geo.close_top = 8.;
-            geo.card_width = geo.card_width.min((geo.width - 32.).max(0.));
-            geo.width = geo.card_width + 32.;
-            geo.height = geo.height.min(352.);
-        }
         let card_bg = if palette.themed {
             palette.top
         } else {
@@ -3501,9 +3510,11 @@ impl Root {
         let names = div()
             .flex()
             .flex_col()
+            .min_w(px(0.))
             .child(
                 div()
-                    .h(px(32.))
+                    .when(!whatsapp, |d| d.h(px(32.)))
+                    .when(whatsapp, |d| d.min_h(px(32.)).w_full())
                     .flex()
                     .items_center()
                     .text_size(px(24.))
@@ -3514,12 +3525,16 @@ impl Root {
                         (id, crate::inline::PROFILE_MODAL),
                         crate::inline::PROFILE_NAME,
                         display_name.clone(),
-                        super::name_styles::name(
-                            format!("full-profile-name-{}", user.id),
-                            display_name,
-                            self.name_styles(&user, open_guild).as_ref(),
-                            super::name_styles::Display::Animated,
-                        ),
+                        if whatsapp {
+                            div().w_full().min_w(px(0.)).child(display_name).into_any_element()
+                        } else {
+                            super::name_styles::name(
+                                format!("full-profile-name-{}", user.id),
+                                display_name,
+                                self.name_styles(&user, open_guild).as_ref(),
+                                super::name_styles::Display::Animated,
+                            ).into_any_element()
+                        },
                         cx,
                     ))
                     // Not in the pinned client: MoreUserTags (`plugin_hooks/more_user_tags.rs`).
@@ -3705,12 +3720,16 @@ impl Root {
             ),
             _ => None,
         };
+        let wa_dm = whatsapp && self.whatsapp.chats.iter().any(|chat|
+            chat.kind == dc_whatsapp::WaChatKind::Dm
+            && dc_whatsapp::ids::user_id(&chat.jid) == id
+            && self.whatsapp.injected_dms.contains(&chat.channel_id));
         let buttons = div()
             .parity("full-profile-buttons")
             .h(px(32.))
             .flex()
             .gap(px(8.))
-            .when(relationship == Some(RELATIONSHIP_FRIEND) && !me, |d| {
+            .when(wa_dm || (relationship == Some(RELATIONSHIP_FRIEND) && !me), |d| {
                 d.child(
                     div()
                         .id("full-profile-message-primary")
@@ -3742,7 +3761,11 @@ impl Root {
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.full_profile = None;
-                            this.open_dm_with(id, cx);
+                            if whatsapp {
+                                this.open_whatsapp_dm_user(id, cx);
+                            } else {
+                                this.open_dm_with(id, cx);
+                            }
                         })),
                 )
             })
@@ -3801,7 +3824,7 @@ impl Root {
                     cx,
                 ))
             })
-            .children(primary)
+            .when(!whatsapp, |buttons| buttons.children(primary)
             .when(!me && relationship != Some(RELATIONSHIP_FRIEND), |this| {
                 this.child(
                     secondary_button("full-profile-message", "chat_bubble").on_click(cx.listener(
@@ -3829,7 +3852,7 @@ impl Root {
                             }),
                         ),
                     ),
-            );
+            ));
         // Module 560296 (`eV.A` after the buttons on your own profile): "Amp up your profile" until dismissed.
         let upsell = (me && self.profile_upsell_shown()).then(|| {
             super::profile::upsell_card_in_modal(self.premium().is_subscriber(), cx)
@@ -3920,8 +3943,12 @@ impl Root {
                                     &palette,
                                 ))
                             })
-                            .child(buttons)
-                            .children(upsell)
+                            )
+                            .when(!whatsapp || wa_dm, |card| card.child(buttons))
+                            .when(wa_self && !streamer && !self.whatsapp.own_about.is_empty(), |card| {
+                                card.child(section(None).child(self.whatsapp.own_about.clone()))
+                            })
+                            .when(!whatsapp, |card| card.children(upsell)
                             .when_some(bio.filter(|_| !streamer), |this, bio| {
                                 this.child(section(None).child(self.bio(
                                     &bio,
@@ -4032,7 +4059,7 @@ impl Root {
             .when(tab_list.contains(&Tab::Board), |this| {
                 this.child(tab_item(Tab::Board, dc_intl::t!("laViwx").to_owned()))
             })
-            .child(tab_item(Tab::Activity, dc_intl::t!("chq59f").to_owned()))
+            .when(!whatsapp, |row| row.child(tab_item(Tab::Activity, dc_intl::t!("chq59f").to_owned())))
             .when(tab_list.contains(&Tab::Wishlist), |this| {
                 this.child(tab_item(Tab::Wishlist, dc_intl::t!("7lZ31J").to_owned()))
             })
@@ -4041,12 +4068,15 @@ impl Root {
                 this.child(tab_item(Tab::Friends, mutual_friends_label(friend_count)))
             })
             .when(tab_list.contains(&Tab::Servers), |this| {
-                this.child(tab_item(Tab::Servers, mutual_servers_label(server_count)))
+                this.child(tab_item(Tab::Servers, if whatsapp {
+                    format!("Communities ({})", servers.len())
+                } else { mutual_servers_label(server_count) }))
             })
             .when(tab_list.contains(&Tab::GroupDms), |this| {
                 this.child(tab_item(
                     Tab::GroupDms,
-                    super::plugin_hooks::mutual_group_dms::count_label(mutual_group_list.len()),
+                    if whatsapp { format!("Groups ({})", mutual_group_list.len()) }
+                    else { super::plugin_hooks::mutual_group_dms::count_label(mutual_group_list.len()) },
                 ))
             })
             .when(tab_list.contains(&Tab::GitHub), |this| {
@@ -4125,6 +4155,8 @@ impl Root {
             ),
             Tab::SongSpotlight => self.song_spotlight_tab_panel(id, cx),
             Tab::Friends if friend_count == Some(0) => mutual_empty(false),
+            Tab::Servers if whatsapp && servers.is_empty() => div().pt(px(20.)).text_color(subtle)
+                .child("No shared communities found.").into_any_element(),
             Tab::Servers if server_count == Some(0) => mutual_empty(true),
             Tab::Friends => div()
                 .pt(px(20.))
@@ -4336,7 +4368,7 @@ impl Root {
             .children(frame_back)
             .child(identity)
             .children(frame_front);
-        let columns = columns.child(identity).when(!whatsapp, |row| row.child(details));
+        let columns = columns.child(identity).child(details);
         let border_normal = palette.token("--border-normal");
         let modal = div()
             .parity("full-profile")

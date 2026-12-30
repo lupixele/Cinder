@@ -56,6 +56,8 @@ pub enum WaCommand {
     },
     RefreshContacts,
     Media {
+        preview: bool,
+        allow_fallback: bool,
         channel_id: u64,
         message_id: u64,
         result: tokio::sync::oneshot::Sender<Result<Vec<u8>, String>>,
@@ -191,6 +193,7 @@ pub fn spawn(
             bot_handle: None,
         };
 
+        let mut history_requests = std::collections::HashSet::new();
         let mut watches: Option<tokio::sync::watch::Sender<Vec<String>>> = None;
 
         // Emit cached snapshot immediately so known chats render even before reconnect completes.
@@ -298,6 +301,21 @@ pub fn spawn(
                         .lock()
                         .await
                         .load_page(channel_id, before_id, limit);
+                    // History is returned before the anchor. Limit recovery to pages
+                    // actually opened, once per anchor per session.
+                    if let (Some(client), Some(anchor)) = (state.client.clone(), messages.first())
+                        && messages.iter().skip(1).any(WaMessage::needs_history_media)
+                        && let Ok(jid) = anchor.chat_jid.parse::<Jid>()
+                        && history_requests.insert((channel_id, anchor.synthetic_id))
+                    {
+                        let (id, mine, ts) = (anchor.wa_id.clone(), anchor.from_me, anchor.timestamp_ms);
+                        let count = messages.len().min(100) as i32;
+                        tokio::spawn(async move {
+                            if client.fetch_message_history(&jid, &id, mine, ts as i64, count).await.is_err() {
+                                debug!("WhatsApp preview history unavailable");
+                            }
+                        });
+                    }
                     let _ = evt_tx.send(WaEvent::MessagesPage {
                         channel_id,
                         kind,
@@ -359,23 +377,32 @@ pub fn spawn(
                         });
                     }
                 }
-                WaCommand::Media {
-                    channel_id,
-                    message_id,
-                    result,
-                } => {
+                WaCommand::Media { channel_id, message_id, preview, allow_fallback, result } => {
                     let guard = state.cache.lock().await;
-                    let media = guard
-                        .read_chat_messages(channel_id)
-                        .into_iter()
-                        .find(|m| m.synthetic_id == message_id)
-                        .and_then(|m| m.media);
                     let root = guard.media_dir();
+                    let log = guard.chat_file(channel_id);
+                    drop(guard);
                     let client = state.client.clone();
                     tokio::spawn(async move {
-                        let bytes = match (client, media) {
-                            (Some(client), Some(media)) => media.download(&client, &root).await,
-                            _ => Err("WhatsApp media unavailable".into()),
+                        let row = tokio::task::spawn_blocking(move || {
+                            WaCache::lookup_media(&log, message_id)
+                        }).await.ok().flatten();
+                        let Some(row) = row else {
+                            let _ = result.send(Err("WhatsApp attachment not found".into()));
+                            return;
+                        };
+                        let thumbnail = row.preview.map(|p| p.jpeg).filter(|b| !b.is_empty());
+                        let bytes = if preview {
+                            thumbnail.ok_or_else(|| "WhatsApp thumbnail unavailable".to_owned())
+                        } else if let Some(media) = row.media {
+                            let response = media.download(client.as_deref(), &root).await;
+                            if allow_fallback && response.is_err() && let Some(bytes) = thumbnail {
+                                Ok(bytes)
+                            } else {
+                                response
+                            }
+                        } else {
+                            Err("WhatsApp media unavailable".into())
                         };
                         let _ = result.send(bytes);
                     });
@@ -837,7 +864,7 @@ async fn handle_wa_event(
         }
         Event::HistorySync(lazy) => {
             if let Some(sync) = lazy.get() {
-                ingest_history_sync(sync, &cache).await;
+                ingest_history_sync(sync, &cache, &tx).await;
                 emit_snapshot(&cache, &tx).await;
             }
         }
@@ -981,7 +1008,7 @@ async fn handle_wa_event(
     }
 }
 
-async fn ingest_history_sync(sync: &wa::HistorySync, cache: &Arc<Mutex<WaCache>>) {
+async fn ingest_history_sync(sync: &wa::HistorySync, cache: &Arc<Mutex<WaCache>>, tx: &mpsc::UnboundedSender<WaEvent>) {
     let mut guard = cache.lock().await;
 
     for mapping in &sync.phone_number_to_lid_mappings {
@@ -1056,8 +1083,12 @@ async fn ingest_history_sync(sync: &wa::HistorySync, cache: &Arc<Mutex<WaCache>>
             if conv.is_default_subgroup == Some(true) {
                 stored.is_announcement = true;
             }
-            stored.pinned = conv.pinned.unwrap_or(0) > 0;
-            stored.archived = conv.archived.unwrap_or(false);
+            if let Some(pinned) = conv.pinned {
+                stored.pinned = pinned > 0;
+            }
+            if let Some(archived) = conv.archived {
+                stored.archived = archived;
+            }
             if let Some(ts_sec) = conv.conversation_timestamp.or(conv.last_msg_timestamp) {
                 let ts_ms = ts_sec.saturating_mul(1000);
                 if ts_ms > stored.last_message_ts_ms {
@@ -1106,6 +1137,7 @@ async fn ingest_history_sync(sync: &wa::HistorySync, cache: &Arc<Mutex<WaCache>>
             let reply_to_wa_id = proto.context_info().and_then(|c| c.stanza_id.clone());
 
             parsed_msgs.push(WaMessage {
+                preview: crate::model::Preview::extract(proto),
                 media: crate::media::Media::extract(proto),
                 wa_id: wa_id.to_owned(),
                 synthetic_id,
@@ -1138,7 +1170,9 @@ async fn ingest_history_sync(sync: &wa::HistorySync, cache: &Arc<Mutex<WaCache>>
         if let Some(stored) = guard.index.chats.get_mut(&jid) {
             stored.history_unread(conv.unread_count, newest);
         }
-        guard.merge_history_messages(channel_id, parsed_msgs);
+        for restored in guard.merge_history_messages(channel_id, parsed_msgs) {
+            let _ = tx.send(WaEvent::MessageEdited(restored));
+        }
     }
 
     guard.reconcile_hierarchy();
@@ -1288,6 +1322,7 @@ async fn ingest_message_batch(
         });
 
         let wa_msg = WaMessage {
+            preview: crate::model::Preview::extract(&inbound.message),
             media: crate::media::Media::extract(&inbound.message),
             wa_id: wa_id.to_string(),
             synthetic_id,
@@ -1796,6 +1831,7 @@ async fn send_message(
         }
     }
     let media = crate::media::Media::extract(&proto);
+    let preview = crate::model::Preview::extract(&proto);
 
     let res = client
         .send_message(to_jid, proto)
@@ -1807,6 +1843,7 @@ async fn send_message(
     let synthetic_id = ids::message_id(&chat_jid_str, &wa_id, ts_ms);
 
     Ok(WaMessage {
+        preview,
         media,
         wa_id,
         synthetic_id,

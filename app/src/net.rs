@@ -7282,20 +7282,20 @@ fn route_mentions_wa_id(route: &str) -> bool {
 async fn whatsapp_media(
     tx: mpsc::UnboundedSender<dc_whatsapp::WaCommand>,
     url: &str,
+    allow_fallback: bool,
 ) -> Result<Vec<u8>, String> {
     let (channel, message) = url
         .trim_start_matches("wa://media/")
         .split_once('/')
         .ok_or("Invalid WhatsApp attachment")?;
     let (result, rx) = tokio::sync::oneshot::channel();
+    let message = message.split('?').next().unwrap_or_default();
+    let preview = message.ends_with("/preview");
     tx.send(dc_whatsapp::WaCommand::Media {
+        preview,
+        allow_fallback,
         channel_id: channel.parse().map_err(|_| "Invalid WhatsApp channel")?,
-        message_id: message
-            .split('?')
-            .next()
-            .unwrap_or_default()
-            .parse()
-            .map_err(|_| "Invalid WhatsApp message")?,
+        message_id: message.trim_end_matches("/preview").parse().map_err(|_| "Invalid WhatsApp message")?,
         result,
     })
     .map_err(|_| "WhatsApp disconnected")?;
@@ -7321,11 +7321,11 @@ fn intercept_wa_request(
             let tx = ensure_wa_worker(wa_tx, updates);
             let updates = updates.clone();
             tokio::spawn(async move {
-                let update = match whatsapp_media(tx, &url).await {
+                let update = match whatsapp_media(tx, &url, true).await {
                     Ok(bytes) => Update::Image { key, bytes },
                     Err(_) => Update::ImageFailed {
                         key,
-                        failure: crate::ui::image_retry::Failure::Permanent,
+                        failure: crate::ui::image_retry::Failure::Transient,
                     },
                 };
                 let _ = updates.send(update);
@@ -7336,7 +7336,7 @@ fn intercept_wa_request(
             let tx = ensure_wa_worker(wa_tx, updates);
             let updates = updates.clone();
             tokio::spawn(async move {
-                let saved = write_saved(&path, whatsapp_media(tx, &url).await);
+                let saved = write_saved(&path, whatsapp_media(tx, &url, false).await);
                 let _ = updates.send(Update::Fetched {
                     key: done,
                     body: json!({"ok":saved.is_ok()}),

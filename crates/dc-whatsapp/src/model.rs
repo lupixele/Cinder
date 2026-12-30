@@ -195,7 +195,70 @@ pub struct WaReaction {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Preview {
+    pub link: Option<String>,
+    title: Option<String>,
+    description: Option<String>,
+    pub jpeg: Vec<u8>,
+    width: u32,
+    height: u32,
+}
+
+impl Preview {
+    pub fn extract(msg: &wa::Message) -> Option<Self> {
+        if msg.is_view_once() {
+            return None;
+        }
+        let base = msg.get_base_message();
+        let jpeg = |data: &Option<Vec<u8>>| data.as_ref()
+            .filter(|v| v.starts_with(&[255, 216]) && v.len() <= 128 * 1024)
+            .cloned().unwrap_or_default();
+        if let Some(image) = base.image_message.as_option() {
+            let bytes = jpeg(&image.jpeg_thumbnail);
+            return (!bytes.is_empty() && image.view_once != Some(true)).then(|| Self {
+                link: None, title: None, description: None, jpeg: bytes,
+                width: image.width.unwrap_or(320).clamp(1, 16384),
+                height: image.height.unwrap_or(240).clamp(1, 16384),
+            });
+        }
+        let text = base.extended_text_message.as_option()?;
+        let raw = text.matched_text.as_deref()?.trim();
+        if text.view_once == Some(true) || raw.is_empty() || !text.text.as_deref()?.contains(raw) {
+            return None;
+        }
+        let url = url::Url::parse(raw).or_else(|_| url::Url::parse(&format!("https://{raw}"))).ok()?;
+        if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
+            return None;
+        }
+        let clean = |s: &Option<String>, n| s.as_deref().map(str::trim)
+            .filter(|v| !v.is_empty()).map(|v| v.chars().take(n).collect::<String>());
+        let title = clean(&text.title, 256);
+        let description = clean(&text.description, 1024);
+        let bytes = jpeg(&text.jpeg_thumbnail);
+        if title.is_none() && description.is_none() && bytes.is_empty() {
+            return None;
+        }
+        Some(Self {
+            title: title.or_else(|| url.host_str().map(str::to_owned)),
+            description, link: Some(url.into()), jpeg: bytes,
+            width: text.thumbnail_width.unwrap_or(96).clamp(1, 4096),
+            height: text.thumbnail_height.unwrap_or(96).clamp(1, 4096),
+        })
+    }
+}
+
+impl WaMessage {
+    pub fn needs_history_media(&self) -> bool {
+        self.media.is_none() && self.preview.is_none() &&
+            (self.content == "[Image]" || self.content.starts_with("[Image] ")
+             || self.content.contains("https://") || self.content.contains("http://"))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WaMessage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<Preview>,
     #[serde(default)]
     pub media: Option<crate::media::Media>,
     pub wa_id: String,
@@ -299,6 +362,18 @@ pub fn extract_message_content(msg: &wa::Message) -> Option<String> {
     None
 }
 
+fn plain_web_link(content: &str) -> Option<url::Url> {
+    content.split_whitespace().find_map(|part| {
+        let raw = part.trim_end_matches(['.', ',', '!', ';']);
+        if !raw.starts_with("https://") && !raw.starts_with("http://") {
+            return None;
+        }
+        let url = url::Url::parse(raw).ok()?;
+        (url.host_str().is_some() && url.username().is_empty() && url.password().is_none())
+            .then_some(url)
+    })
+}
+
 /// Converts a WhatsApp message into a Discord REST/Gateway message JSON object.
 pub fn to_discord_message_json(
     msg: &WaMessage,
@@ -352,15 +427,43 @@ pub fn to_discord_message_json(
         })
         .collect();
 
-    let attachments: Vec<_> = msg.media.iter().map(|m| {
+    let preview_url = format!("wa://media/{}/{}/preview", msg.channel_id, msg.synthetic_id);
+    let mut embeds = Vec::new();
+    let mut attachments: Vec<_> = msg.media.iter().map(|m| {
         let url=format!("wa://media/{}/{}",msg.channel_id,msg.synthetic_id);
         json!({"id":msg.synthetic_id.to_string(),"filename":m.filename,"size":m.size,"content_type":m.mime,
                "url":url,"proxy_url":url,"width":m.width,"height":m.height})
     }).collect();
+    if let Some(preview) = &msg.preview {
+        if let Some(link) = &preview.link {
+            let mut card = json!({"type":"link", "url":link, "title":preview.title, "description":preview.description});
+            if !preview.jpeg.is_empty() {
+                card["thumbnail"] = json!({"url":preview_url, "proxy_url":preview_url,
+                    "width":preview.width,"height":preview.height});
+            }
+            embeds.push(card);
+        } else if attachments.is_empty() && !preview.jpeg.is_empty() {
+            attachments.push(json!({"id":msg.synthetic_id.to_string(),"filename":"preview.jpg",
+                "size":preview.jpeg.len(),"content_type":"image/jpeg","url":preview_url,
+                "proxy_url":preview_url,"width":preview.width,"height":preview.height}));
+        }
+    }
+    // Plain links (including our own sends) have no publisher metadata.
+    // Render the destination locally without contacting sites in private chats.
+    if embeds.is_empty() && attachments.is_empty()
+        && let Some(url) = plain_web_link(&msg.content)
+    {
+        embeds.push(json!({"type":"link", "url":url.as_str(), "title":url.host_str()}));
+    }
+    let content = if !attachments.is_empty() {
+        msg.content.strip_prefix("[Image]").map(str::trim_start).unwrap_or(&msg.content)
+    } else {
+        &msg.content
+    };
     let mut out = json!({
         "id": msg.synthetic_id.to_string(),
         "channel_id": msg.channel_id.to_string(),
-        "content": msg.content,
+        "content": content,
         "timestamp": format_rfc3339(msg.timestamp_ms),
         "edited_timestamp": msg.edited_at_ms.map(format_rfc3339),
         "tts": false,
@@ -368,7 +471,7 @@ pub fn to_discord_message_json(
         "mentions": [],
         "mention_roles": [],
         "attachments": attachments,
-        "embeds": [],
+        "embeds": embeds,
         "reactions": reactions_json,
         "pinned": false,
         "type": if msg.reply_to_synthetic_id.is_some() { 19 } else { 0 },
@@ -403,5 +506,42 @@ pub fn jid_label(jid: &str) -> String {
         format!("+{bare}")
     } else {
         bare.to_owned()
+    }
+}
+
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+
+    #[test]
+    fn bare_links_keep_the_actual_destination_and_respect_suppression() {
+        let link = plain_web_link("see https://example.org/sample.").unwrap();
+        assert_eq!(link.as_str(), "https://example.org/sample");
+        for text in ["<https://example.org>", "file:///example", "https://me@example.org"] {
+            assert!(plain_web_link(text).is_none());
+        }
+    }
+
+    #[test]
+    fn preview_needs_a_visible_web_link_and_excludes_view_once_media() {
+        let mut msg = wa::Message::default();
+        let mut text = wa::message::ExtendedTextMessage::default();
+        text.text = Some("See https://example.org/a".into());
+        text.title = Some("Example".into());
+        text.matched_text = Some("https://example.org/a".into());
+        msg.extended_text_message = waproto::protobuf::MessageField::some(text.clone());
+        let card = Preview::extract(&msg).unwrap();
+        assert_eq!(card.title.as_deref(), Some("Example"));
+        assert_eq!(card.link.as_deref(), Some("https://example.org/a"));
+        text.matched_text = Some("https://other.example".into());
+        msg.extended_text_message = waproto::protobuf::MessageField::some(text);
+        assert!(Preview::extract(&msg).is_none());
+
+        let mut img = wa::message::ImageMessage::default();
+        img.view_once = Some(true);
+        img.jpeg_thumbnail = Some(vec![255,216,255,217]);
+        msg.image_message = waproto::protobuf::MessageField::some(img);
+        assert!(Preview::extract(&msg).is_none());
     }
 }

@@ -1275,7 +1275,7 @@ impl Root {
                             "avatar": (!self.whatsapp.missing_avatars.contains(&p.user_id)).then_some("wa"),
                         },
                         "roles": [],
-                        "presence": { "status": "online", "activities": [] }
+                        "presence": { "status": "offline", "activities": [] }
                     }
                 });
                 if p.is_admin || p.is_super_admin {

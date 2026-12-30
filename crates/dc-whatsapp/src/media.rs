@@ -116,9 +116,13 @@ impl Media {
         Some(Self {
             kind: kind.into(),
             filename,
-            mime: mime.unwrap_or("application/octet-stream").into(),
-            width,
-            height,
+            mime: mime.unwrap_or(match kind {
+                "image" => "image/jpeg",
+                "sticker" => "image/webp",
+                _ => "application/octet-stream",
+            }).into(),
+            width: width.filter(|v| *v > 0).or_else(|| matches!(kind, "image" | "sticker").then_some(320)),
+            height: height.filter(|v| *v > 0).or_else(|| matches!(kind, "image" | "sticker").then_some(240)),
             size: data.file_length()?,
             path: data.direct_path()?.into(),
             key: data.media_key()?.into(),
@@ -127,7 +131,7 @@ impl Media {
         })
     }
 
-    pub async fn download(&self, client: &Client, root: &Path) -> Result<Vec<u8>, String> {
+    pub async fn download(&self, client: Option<&Client>, root: &Path) -> Result<Vec<u8>, String> {
         if self.size > LIMIT || self.hash.len() != 32 {
             return Err("Invalid or oversized attachment".into());
         }
@@ -138,7 +142,7 @@ impl Media {
         {
             return Ok(bytes);
         }
-        let bytes = client
+        let bytes = client.ok_or("WhatsApp disconnected")?
             .download(
                 self,
                 whatsapp_rust::download::DownloadLimits::new(LIMIT + 64, LIMIT),

@@ -532,7 +532,17 @@ impl WaCache {
             .unwrap_or_else(|| jid_label(jid))
     }
 
-    fn chat_file(&self, channel_id: u64) -> PathBuf {
+    pub(crate) fn lookup_media(path: &Path, message: u64) -> Option<WaMessage> {
+        let file = File::open(path).ok()?;
+        let key = format!("\"synthetic_id\":{message}");
+        BufReader::new(file).lines().map_while(Result::ok)
+            .filter(|line| line.contains(&key))
+            .filter_map(|line| serde_json::from_str::<WaMessage>(&line).ok())
+            .filter(|m| m.synthetic_id == message)
+            .last()
+    }
+
+    pub(crate) fn chat_file(&self, channel_id: u64) -> PathBuf {
         self.root
             .join("messages")
             .join(format!("{channel_id:016x}.jsonl"))
@@ -596,38 +606,49 @@ impl WaCache {
     }
 
     /// Bulk-imports historical messages for a chat without quadratic file rewrites.
-    pub fn merge_history_messages(&mut self, channel_id: u64, incoming: Vec<WaMessage>) {
+    pub fn merge_history_messages(&mut self, channel_id: u64, incoming: Vec<WaMessage>) -> Vec<WaMessage> {
         if incoming.is_empty() {
-            return;
+            return vec![];
         }
         let path = self.chat_file(channel_id);
         let Ok(existing) = strict_log(&path) else {
             tracing::warn!("Skipping WhatsApp history merge after read failure");
-            return;
+            return vec![];
         };
         let mut by_id: HashMap<_, _> = existing.into_iter().map(|m| (m.wa_id.clone(), m)).collect();
         let before = by_id.len();
+        let mut restored = Vec::new();
         for m in incoming {
-            by_id.entry(m.wa_id.clone()).or_insert(m);
+            if let Some(old) = by_id.get_mut(&m.wa_id) {
+                let media = old.media.is_none() && m.media.is_some();
+                let preview = old.preview.is_none() && m.preview.is_some() && !old.edited;
+                if media { old.media = m.media; }
+                if preview { old.preview = m.preview; }
+                if media || preview {
+                    restored.push(old.clone());
+                }
+            } else {
+                by_id.insert(m.wa_id.clone(), m);
+            }
         }
-        if by_id.len() == before {
-            // Replayed history can still repair an index after an interrupted save.
+        if by_id.len() == before && restored.is_empty() {
             for row in by_id.values() {
                 if !self.index.msg_lookup.contains_key(&row.synthetic_id) {
                     self.index_message(row);
                 }
             }
-            return;
+            return vec![];
         }
-
         let mut list: Vec<WaMessage> = by_id.into_values().collect();
         list.sort_by_key(|m| (m.timestamp_ms, m.synthetic_id));
         resolve_replies(&mut list);
-        if write_jsonl_messages(&path, &list) {
-            for row in &list {
-                self.index_message(row);
-            }
+        if !write_jsonl_messages(&path, &list) {
+            return vec![];
         }
+        for row in &list {
+            self.index_message(row);
+        }
+        restored
     }
 
     /// Applies an edit to a stored message by WhatsApp stanza ID, returning the updated copy.
@@ -643,6 +664,9 @@ impl WaCache {
         let path = self.chat_file(channel_id);
         let mut list = log_for_update(&path)?;
         let target = list.iter_mut().find(|m| m.wa_id == wa_id)?;
+        if target.preview.as_ref().is_some_and(|p| p.link.is_some()) {
+            target.preview = None;
+        }
         target.content = new_content;
         target.edited = true;
         target.edited_at_ms = Some(edited_at_ms);
@@ -849,6 +873,7 @@ mod tests {
             from_me: false,
             timestamp_ms: 1234,
             content: "Hi".into(),
+            preview: None,
             media: None,
             edited: false,
             edited_at_ms: None,
@@ -955,7 +980,8 @@ mod tests {
                 reply_to_wa_id: reply.map(str::to_owned),
                 reply_to_synthetic_id: None,
                 reactions: vec![],
-                media: None,
+                preview: None,
+            media: None,
             });
         }
         assert!(!cache.link("55@g.us", pn));
@@ -1035,6 +1061,7 @@ mod tests {
         let jid = "15551234567@s.whatsapp.net";
         let chat = cache.ensure_chat(jid, WaChatKind::Dm, Some("Alice"));
         let m1 = WaMessage {
+            preview: None,
             media: None,
             wa_id: "w1".into(),
             synthetic_id: ids::message_id(jid, "w1", 1_700_000_001_000),
@@ -1052,6 +1079,7 @@ mod tests {
             reactions: Vec::new(),
         };
         let m2 = WaMessage {
+            preview: None,
             media: None,
             wa_id: "w2".into(),
             synthetic_id: ids::message_id(jid, "w2", 1_700_000_002_000),
@@ -1069,6 +1097,18 @@ mod tests {
             reactions: Vec::new(),
         };
         cache.merge_history_messages(chat.channel_id, vec![m2.clone(), m1.clone()]);
+        let mut proto = waproto::whatsapp::Message::default();
+        let mut image = waproto::whatsapp::message::ImageMessage::default();
+        image.jpeg_thumbnail = Some(vec![255, 216, 255, 217]);
+        proto.image_message = waproto::protobuf::MessageField::some(image);
+        let mut replay = m1.clone();
+        replay.preview = crate::model::Preview::extract(&proto);
+        let recovered = cache.merge_history_messages(chat.channel_id, vec![replay.clone()]);
+        assert_eq!(recovered.len(), 1);
+        assert!(cache.merge_history_messages(chat.channel_id, vec![replay]).is_empty());
+        let loaded = WaCache::lookup_media(&cache.chat_file(chat.channel_id), m1.synthetic_id).unwrap();
+        let json = to_discord_message_json(&loaded, None, None, None);
+        assert!(json["attachments"][0]["url"].as_str().unwrap().ends_with("/preview"));
         cache.save_index();
 
         let page = cache.load_page(chat.channel_id, None, 10);
@@ -1202,6 +1242,7 @@ mod tests {
         let sub_initial = cache.ensure_chat(sub_jid, WaChatKind::Group, Some("Announcements"));
         cache.index.chats.get_mut(sub_jid).unwrap().parent_jid = Some(comm_jid.to_owned());
         cache.upsert_message(&WaMessage {
+            preview: None,
             media: None,
             wa_id: "s1".into(),
             synthetic_id: ids::message_id(sub_jid, "s1", 1_700_000_004_000),
