@@ -732,6 +732,10 @@ pub enum Request {
     },
     /// Saves a file (a CDN URL, no authorization) at the path chosen in Save As, replacing a file there (the dialog
     /// asked first). The outcome comes back as `Update::Fetched { key: done, body: {"ok": bool} }`.
+    PreviewPdf {
+        url: String,
+        result: tokio::sync::oneshot::Sender<Result<Vec<u8>, String>>,
+    },
     SaveTo {
         url: String,
         path: std::path::PathBuf,
@@ -1881,6 +1885,7 @@ impl Request {
             Request::RestWithContext { .. } => "RestWithContext",
             Request::SoundboardSounds { .. } => "SoundboardSounds",
             Request::GuildMembers { .. } => "GuildMembers",
+            Request::PreviewPdf { .. } => "PreviewPdf",
             Request::SaveTo { .. } => "SaveTo",
             Request::DownloadAll { .. } => "DownloadAll",
             Request::BearerGet { .. } => "BearerGet",
@@ -2017,6 +2022,7 @@ impl Request {
             | Request::Save { .. }
             | Request::GuildSettings { .. }
             | Request::DmSettings { .. }
+            | Request::PreviewPdf { .. }
             | Request::SaveTo { .. }
             | Request::DownloadAll { .. }
             | Request::Interaction { .. }
@@ -5238,6 +5244,24 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                     let _ = updates.send(Update::Fetched { key, body: report });
                 });
             }
+            Request::PreviewPdf { url, result } => {
+                tokio::spawn(async move {
+                    let fetch = dc_http::download::Fetch {
+                        max_bytes: PDF_LIMIT,
+                        timeout: Some(std::time::Duration::from_secs(40)),
+                        redirects: 0,
+                        https_redirects: true,
+                    };
+                    let bytes = if pdf_cdn_url(&url) {
+                        dc_http::download::get(&url, fetch).await
+                            .map(|file| file.bytes)
+                            .map_err(|_| "Could not load this PDF. The attachment may have expired.".to_owned())
+                    } else {
+                        Err("Unsupported PDF source.".to_owned())
+                    };
+                    let _ = result.send(bytes);
+                });
+            }
             Request::SaveTo { url, path, done } => {
                 let updates = updates.clone();
                 tokio::spawn(async move {
@@ -7279,10 +7303,36 @@ fn route_mentions_wa_id(route: &str) -> bool {
         .any(|seg| seg.parse::<u64>().ok().is_some_and(dc_whatsapp::ids::is_wa_id))
 }
 
+pub(crate) const PDF_LIMIT: usize = 64 * 1024 * 1024;
+
+fn pdf_cdn_url(raw: &str) -> bool {
+    url::Url::parse(raw).is_ok_and(|url| {
+        url.scheme() == "https" && url.port().is_none()
+            && matches!(url.host_str(), Some("cdn.discordapp.com" | "media.discordapp.net"))
+            && url.username().is_empty() && url.password().is_none()
+            && (url.path().starts_with("/attachments/") || url.path().starts_with("/ephemeral-attachments/"))
+    })
+}
+
+#[test]
+fn pdf_fetch_accepts_discord_attachments_only() {
+    assert!(pdf_cdn_url("https://cdn.discordapp.com/attachments/12/34/slides.pdf?ex=abc"));
+    assert!(pdf_cdn_url("https://media.discordapp.net/ephemeral-attachments/12/34/book.pdf"));
+    for invalid in [
+        "https://example.org/attachments/fake.pdf",
+        "http://cdn.discordapp.com/attachments/book.pdf",
+        "https://cdn.discordapp.com/avatars/123.png",
+        "wa://media/1/2",
+    ] {
+        assert!(!pdf_cdn_url(invalid));
+    }
+}
+
 async fn whatsapp_media(
     tx: mpsc::UnboundedSender<dc_whatsapp::WaCommand>,
     url: &str,
     allow_fallback: bool,
+    pdf: bool,
 ) -> Result<Vec<u8>, String> {
     let (channel, message) = url
         .trim_start_matches("wa://media/")
@@ -7294,6 +7344,7 @@ async fn whatsapp_media(
     tx.send(dc_whatsapp::WaCommand::Media {
         preview,
         allow_fallback,
+        pdf_limit: pdf.then_some(PDF_LIMIT as u64),
         channel_id: channel.parse().map_err(|_| "Invalid WhatsApp channel")?,
         message_id: message.trim_end_matches("/preview").parse().map_err(|_| "Invalid WhatsApp message")?,
         result,
@@ -7317,11 +7368,19 @@ fn intercept_wa_request(
             let _ = tx.send(cmd);
             None
         }
+        Request::PreviewPdf { url, result } if url.starts_with("wa://media/") => {
+            let tx = ensure_wa_worker(wa_tx, updates);
+            tokio::spawn(async move {
+                let _ = result.send(whatsapp_media(tx, &url, false, true).await
+                    .map_err(|_| "The WhatsApp PDF is unavailable or too large.".to_owned()));
+            });
+            None
+        }
         Request::Image { key, url } if url.starts_with("wa://media/") => {
             let tx = ensure_wa_worker(wa_tx, updates);
             let updates = updates.clone();
             tokio::spawn(async move {
-                let update = match whatsapp_media(tx, &url, true).await {
+                let update = match whatsapp_media(tx, &url, true, false).await {
                     Ok(bytes) => Update::Image { key, bytes },
                     Err(_) => Update::ImageFailed {
                         key,
@@ -7336,7 +7395,7 @@ fn intercept_wa_request(
             let tx = ensure_wa_worker(wa_tx, updates);
             let updates = updates.clone();
             tokio::spawn(async move {
-                let saved = write_saved(&path, whatsapp_media(tx, &url, false).await);
+                let saved = write_saved(&path, whatsapp_media(tx, &url, false, false).await);
                 let _ = updates.send(Update::Fetched {
                     key: done,
                     body: json!({"ok":saved.is_ok()}),

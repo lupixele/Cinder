@@ -131,8 +131,9 @@ impl Media {
         })
     }
 
-    pub async fn download(&self, client: Option<&Client>, root: &Path) -> Result<Vec<u8>, String> {
-        if self.size > LIMIT || self.hash.len() != 32 {
+    pub async fn download(&self, client: Option<&Client>, root: &Path, preview_limit: Option<u64>) -> Result<Vec<u8>, String> {
+        let limit = preview_limit.unwrap_or(LIMIT).min(LIMIT);
+        if self.size > limit || self.hash.len() != 32 {
             return Err("Invalid or oversized attachment".into());
         }
         let name: String = self.hash.iter().map(|b| format!("{b:02x}")).collect();
@@ -145,11 +146,11 @@ impl Media {
         let bytes = client.ok_or("WhatsApp disconnected")?
             .download(
                 self,
-                whatsapp_rust::download::DownloadLimits::new(LIMIT + 64, LIMIT),
+                whatsapp_rust::download::DownloadLimits::new(limit + 64, limit),
             )
             .await
             .map_err(|e| e.to_string())?;
-        if tokio::fs::create_dir_all(root).await.is_ok() {
+        if preview_limit.is_none() && tokio::fs::create_dir_all(root).await.is_ok() {
             let tmp = path.with_extension("part");
             if let Ok(mut file) = std::fs::File::create_new(&tmp) {
                 use std::io::Write;

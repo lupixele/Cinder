@@ -400,6 +400,7 @@ mod running_games;
 mod safety_notice;
 mod safety_tools;
 mod save_as;
+mod pdf_preview;
 mod saved;
 mod screening;
 mod scrollbar;
@@ -2679,6 +2680,7 @@ pub struct Root {
     /// The lines of the open whole-file dialog (`file_text.rs`).
     file_viewer: RefCell<Option<file_text::ViewerList>>,
     /// The Save As dialog; tests answer it themselves.
+    pdf_preview: Option<pdf_preview::Viewer>,
     save_prompt: Rc<dyn save_as::SavePrompt>,
     /// How many bytes of each text attachment its preview leaves out, by `texts` key.
     text_bytes_left: HashMap<String, u64>,
@@ -3574,6 +3576,7 @@ impl Root {
             file_opened: HashMap::new(),
             file_expanded: None,
             file_viewer: RefCell::new(None),
+            pdf_preview: None,
             save_prompt: Rc::new(save_as::NativeSavePrompt::new(cx.to_async())),
             text_bytes_left: HashMap::new(),
             view_reactions: None,
@@ -7458,7 +7461,7 @@ impl Root {
     ]);
 
     pub(in crate::ui) fn overlay_modal_count(&self) -> usize {
-        let count = self.overlay_modals();
+        let count = self.overlay_modals() + usize::from(self.pdf_preview.is_some());
         #[cfg(feature = "capture")]
         let count = count + usize::from(self.raid_alert_preview.is_some());
         count
@@ -7466,6 +7469,10 @@ impl Root {
 
     /// Closes only the topmost open overlay modal/popout on Escape instead of wiping every open modal at once.
     fn close_top_overlay_modal(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.pdf_preview.take().is_some() {
+            cx.notify();
+            return true;
+        }
         if let Some(dnd) = self.keyboard_dnd.as_deref_mut() {
             dnd.cancel_drag();
             self.keyboard_dnd = None;
@@ -25334,6 +25341,7 @@ impl Render for Root {
             .children(self.server_hub_modal_layer(window, cx))
             .children(self.server_hub_players_layer(cx))
             .children(self.full_profile_modal(window, cx))
+            .children(self.pdf_preview_layer(cx))
             .children(self.profile_menu_layer(cx))
             .children(self.profile_submenu_layer(window, cx))
             .children(self.remediation_modal(cx))

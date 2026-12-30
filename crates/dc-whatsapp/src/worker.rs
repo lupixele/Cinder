@@ -58,6 +58,7 @@ pub enum WaCommand {
     Media {
         preview: bool,
         allow_fallback: bool,
+        pdf_limit: Option<u64>,
         channel_id: u64,
         message_id: u64,
         result: tokio::sync::oneshot::Sender<Result<Vec<u8>, String>>,
@@ -377,7 +378,7 @@ pub fn spawn(
                         });
                     }
                 }
-                WaCommand::Media { channel_id, message_id, preview, allow_fallback, result } => {
+                WaCommand::Media { channel_id, message_id, preview, allow_fallback, pdf_limit, result } => {
                     let guard = state.cache.lock().await;
                     let root = guard.media_dir();
                     let log = guard.chat_file(channel_id);
@@ -395,7 +396,7 @@ pub fn spawn(
                         let bytes = if preview {
                             thumbnail.ok_or_else(|| "WhatsApp thumbnail unavailable".to_owned())
                         } else if let Some(media) = row.media {
-                            let response = media.download(client.as_deref(), &root).await;
+                            let response = media.download(client.as_deref(), &root, pdf_limit).await;
                             if allow_fallback && response.is_err() && let Some(bytes) = thumbnail {
                                 Ok(bytes)
                             } else {
