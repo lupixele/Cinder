@@ -321,6 +321,10 @@ fn menu_surface(cx_name: &str) -> gpui::Rgba {
 
 impl Root {
     pub(super) fn toggle_status_popout(&mut self, cx: &mut Context<Self>) {
+        if self.whatsapp_only_view() {
+            self.open_whatsapp_profile(self.whatsapp_account().id, cx);
+            return;
+        }
         let opening = self.status_popout.is_none();
         self.status_popout = match self.status_popout {
             Some(_) => None,

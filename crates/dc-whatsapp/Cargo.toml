@@ -1,0 +1,19 @@
+[package]
+name = "dc-whatsapp"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "sync"] }
+tracing.workspace = true
+whatsapp-rust = { version = "0.8.0", default-features = false, features = ["sqlite-storage-bundled", "tokio-transport", "tokio-runtime", "ureq-client"] }
+wacore = "0.8.0"
+wacore-binary = "0.8.0"
+waproto = "0.8.0"

@@ -34,6 +34,12 @@ fn source(url: String) -> (String, String) {
 }
 
 pub(super) fn avatar(user: &User, size: u32) -> (String, String) {
+    if user.avatar.as_deref() == Some("wa") {
+        return (
+            format!("avatar:{}:wa", user.id),
+            format!("wa://user/{}", user.id),
+        );
+    }
     source(match &user.avatar {
         Some(hash) => format!(
             "https://cdn.discordapp.com/avatars/{}/{hash}.webp?size={size}",
@@ -47,6 +53,12 @@ pub(super) fn avatar(user: &User, size: u32) -> (String, String) {
 }
 
 pub(super) fn group_icon(channel: &PrivateChannel) -> (String, String) {
+    if channel.icon.as_deref() == Some("wa") {
+        return (
+            format!("wa:group:{}", channel.id),
+            format!("wa://group/{}", channel.id),
+        );
+    }
     let url = if let Some(hash) = channel.icon.as_ref() {
         if hash.starts_with("data:") {
             hash.clone()
@@ -715,7 +727,11 @@ impl Root {
             .as_ref()
             .filter(|call| call.guild == 0)
             .map(|call| call.channel);
-        compute_rail_dm_entries(&self.stores, active_dm_call)
+        let mut entries = compute_rail_dm_entries(&self.stores, active_dm_call);
+        if self.whatsapp_only_view() {
+            entries.retain(|(ch, _)| dc_whatsapp::ids::is_wa_id(ch.id));
+        }
+        entries
     }
 
     pub(super) fn request_rail_dm_images(&mut self) {

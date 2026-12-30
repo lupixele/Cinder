@@ -915,6 +915,9 @@ impl Root {
         let Some(open) = self.profile_editor.as_mut() else {
             return false;
         };
+        if open.saving.is_some() {
+            return true;
+        }
         if open.guild_upsell {
             open.guild_upsell = false;
         } else if open.banner_menu_open || open.avatar_menu_open {
@@ -1308,8 +1311,12 @@ impl Root {
             .to_owned();
         let game_ids = widgets::widget_game_ids(&open.board_widgets);
         let (bio_field, pronoun_field) = (open.bio.clone(), open.pronouns.clone());
-        bio_field.update(cx, |editor, _| editor.set_text(&bio));
-        pronoun_field.update(cx, |editor, _| editor.set_text(&pronouns));
+        if bio_field.read(cx).text() != bio && !open.bio_edit.editing() {
+            bio_field.update(cx, |editor, _| editor.set_text(&bio));
+        }
+        if pronoun_field.read(cx).text() != pronouns && !open.pronouns_edit.editing() {
+            pronoun_field.update(cx, |editor, _| editor.set_text(&pronouns));
+        }
         if !game_ids.is_empty() {
             self.request_games(&game_ids);
         }

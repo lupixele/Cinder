@@ -207,6 +207,8 @@ pub enum Update {
     /// `PATCH /users/@me` answered with a new token (a password change): the shell keeps it where the login is
     /// kept (`UPDATE_TOKEN`, module 631670 `KD`).
     TokenRenewed(Token),
+    /// Events from the local `dc-whatsapp` Multi-Device worker.
+    WhatsApp(dc_whatsapp::WaEvent),
 }
 
 /// The key of a message edit's answer: `message-edit:{channel}:{message}`.
@@ -214,6 +216,7 @@ pub const EDIT_KEY: &str = "message-edit:";
 
 pub enum Request {
     Spotify(crate::spotify::Command),
+    WhatsApp(dc_whatsapp::WaCommand),
     /// A system event for the gateway socket (expedited heartbeat or backoff reset).
     System(dc_gateway::SystemEvent),
     /// The session's QoS state for the gateway's heartbeats (`handleActiveStateChange`, module 890662).
@@ -961,6 +964,7 @@ impl Drop for InFlightFetchGuard {
 
 pub(crate) fn is_high_priority_image(key: &str) -> bool {
     key.starts_with("attachment:")
+        || key.starts_with("quest-reward:")
         || key.starts_with("text:")
         || key.starts_with("embed:")
         || key.starts_with("gifv:")
@@ -1802,6 +1806,7 @@ impl Request {
     pub(crate) fn variant(&self) -> &'static str {
         match self {
             Request::Spotify(_) => "Spotify",
+            Request::WhatsApp(_) => "WhatsApp",
             Request::System(_) => "System",
             Request::Qos(_) => "Qos",
             Request::GatewayExpedite(_) => "GatewayExpedite",
@@ -1966,6 +1971,16 @@ impl Request {
             Request::Spotify(
                 crate::spotify::Command::SystemWake | crate::spotify::Command::SetSyncing { .. },
             ) => Inert::Allow,
+            Request::WhatsApp(
+                dc_whatsapp::WaCommand::Connect
+                | dc_whatsapp::WaCommand::Disconnect
+                | dc_whatsapp::WaCommand::SyncSnapshot
+                | dc_whatsapp::WaCommand::LoadMessages { .. }
+                | dc_whatsapp::WaCommand::FetchGroupMembers { .. }
+                | dc_whatsapp::WaCommand::FetchAvatar { .. }
+                | dc_whatsapp::WaCommand::WatchPresence(_),
+            ) => Inert::Allow,
+            Request::WhatsApp(_) => Inert::Deny,
             Request::Spotify(_)
             | Request::Presence { .. }
             | Request::VoiceState { .. }
@@ -4519,6 +4534,8 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
     let _rpc = crate::rpc::start(client.clone(), updates.clone());
     let spotify = crate::spotify::Worker::start(client.clone(), updates.clone());
     let spotify_observer = spotify.as_ref().map(crate::spotify::Worker::observer);
+    let mut wa_tx: Option<mpsc::UnboundedSender<dc_whatsapp::WaCommand>> = None;
+
     // Network and power events, for as long as this login (`system_events`).
     let (system_send, mut system_events) = mpsc::unbounded_channel();
     let _system_watch = crate::system_events::start(system_send);
@@ -4646,6 +4663,9 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
         if inert_refuses(&request, &updates) {
             continue;
         }
+        let Some(request) = intercept_wa_request(&mut wa_tx, &updates, request) else {
+            continue;
+        };
         let client = client.clone();
         let updates = updates.clone();
         match request {
@@ -4659,6 +4679,7 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                     });
                 }
             }
+            Request::WhatsApp(_) => {}
             Request::LoadMessages { channel } => {
                 // A newer ask for the page: whatever answers it, the one on its way must not land after that.
                 cancel_first_page(&first_pages, channel);
@@ -7155,6 +7176,327 @@ async fn save_all_into(
     }
 }
 
+fn ensure_wa_worker(
+    slot: &mut Option<mpsc::UnboundedSender<dc_whatsapp::WaCommand>>,
+    updates: &mpsc::UnboundedSender<Update>,
+) -> mpsc::UnboundedSender<dc_whatsapp::WaCommand> {
+    if let Some(tx) = slot.as_ref() {
+        return tx.clone();
+    }
+    let data_dir = crate::storage::data_dir()
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join("whatsapp");
+    let (tx, mut rx) = dc_whatsapp::spawn(data_dir.clone());
+    let forward = updates.clone();
+    tokio::spawn(async move {
+        let http = reqwest::Client::new();
+        while let Some(event) = rx.recv().await {
+            match event {
+                dc_whatsapp::WaEvent::AvatarBytes { image_key, bytes } => {
+                    let _ = forward.send(Update::Image {
+                        key: image_key,
+                        bytes,
+                    });
+                }
+                dc_whatsapp::WaEvent::AvatarUrl {
+                    synthetic_id,
+                    image_key,
+                    url,
+                } => {
+                    let http = http.clone();
+                    let img_tx = forward.clone();
+                    let cache_dir = data_dir.clone();
+                    tokio::spawn(async move {
+                        match http.get(&url).send().await {
+                            Ok(resp) if resp.status().is_success() => {
+                                if let Ok(bytes) = resp.bytes().await {
+                                    let vec = bytes.to_vec();
+                                    dc_whatsapp::WaCache::write_avatar_in(
+                                        &cache_dir,
+                                        synthetic_id,
+                                        &vec,
+                                    );
+                                    let _ = img_tx.send(Update::Image {
+                                        key: image_key,
+                                        bytes: vec,
+                                    });
+                                    return;
+                                }
+                            }
+                            _ => {}
+                        }
+                        let _ = img_tx.send(Update::ImageFailed {
+                            key: image_key,
+                            failure: crate::ui::image_retry::Failure::Transient,
+                        });
+                    });
+                }
+                dc_whatsapp::WaEvent::AvatarMissing {
+                    synthetic_id,
+                    image_key,
+                } => {
+                    let _ = forward.send(Update::ImageFailed {
+                        key: image_key.clone(),
+                        failure: crate::ui::image_retry::Failure::Permanent,
+                    });
+                    if forward
+                        .send(Update::WhatsApp(dc_whatsapp::WaEvent::AvatarMissing {
+                            synthetic_id,
+                            image_key,
+                        }))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                other => {
+                    if forward.send(Update::WhatsApp(other)).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    *slot = Some(tx.clone());
+    tx
+}
+
+fn parse_wa_image_url(url: &str) -> Option<(bool, u64)> {
+    if let Some(id_str) = url.strip_prefix("wa://community/") {
+        id_str.parse::<u64>().ok().map(|id| (true, id))
+    } else if let Some(id_str) = url.strip_prefix("wa://group/") {
+        id_str.parse::<u64>().ok().map(|id| (false, id))
+    } else if let Some(id_str) = url.strip_prefix("wa://user/") {
+        id_str.parse::<u64>().ok().map(|id| (false, id))
+    } else {
+        None
+    }
+}
+
+fn route_mentions_wa_id(route: &str) -> bool {
+    route
+        .split(['/', '?'])
+        .any(|seg| seg.parse::<u64>().ok().is_some_and(dc_whatsapp::ids::is_wa_id))
+}
+
+async fn whatsapp_media(
+    tx: mpsc::UnboundedSender<dc_whatsapp::WaCommand>,
+    url: &str,
+) -> Result<Vec<u8>, String> {
+    let (channel, message) = url
+        .trim_start_matches("wa://media/")
+        .split_once('/')
+        .ok_or("Invalid WhatsApp attachment")?;
+    let (result, rx) = tokio::sync::oneshot::channel();
+    tx.send(dc_whatsapp::WaCommand::Media {
+        channel_id: channel.parse().map_err(|_| "Invalid WhatsApp channel")?,
+        message_id: message
+            .split('?')
+            .next()
+            .unwrap_or_default()
+            .parse()
+            .map_err(|_| "Invalid WhatsApp message")?,
+        result,
+    })
+    .map_err(|_| "WhatsApp disconnected")?;
+    rx.await.map_err(|_| "WhatsApp disconnected")?
+}
+
+fn intercept_wa_request(
+    wa_tx: &mut Option<mpsc::UnboundedSender<dc_whatsapp::WaCommand>>,
+    updates: &mpsc::UnboundedSender<Update>,
+    request: Request,
+) -> Option<Request> {
+    use dc_whatsapp::{LoadKind, WaCommand, ids::is_wa_id};
+    match request {
+        Request::WhatsApp(cmd) => {
+            if matches!(cmd, WaCommand::Disconnect) && wa_tx.is_none() {
+                return None;
+            }
+            let tx = ensure_wa_worker(wa_tx, updates);
+            let _ = tx.send(cmd);
+            None
+        }
+        Request::Image { key, url } if url.starts_with("wa://media/") => {
+            let tx = ensure_wa_worker(wa_tx, updates);
+            let updates = updates.clone();
+            tokio::spawn(async move {
+                let update = match whatsapp_media(tx, &url).await {
+                    Ok(bytes) => Update::Image { key, bytes },
+                    Err(_) => Update::ImageFailed {
+                        key,
+                        failure: crate::ui::image_retry::Failure::Permanent,
+                    },
+                };
+                let _ = updates.send(update);
+            });
+            None
+        }
+        Request::SaveTo { url, path, done } if url.starts_with("wa://media/") => {
+            let tx = ensure_wa_worker(wa_tx, updates);
+            let updates = updates.clone();
+            tokio::spawn(async move {
+                let saved = write_saved(&path, whatsapp_media(tx, &url).await);
+                let _ = updates.send(Update::Fetched {
+                    key: done,
+                    body: json!({"ok":saved.is_ok()}),
+                });
+            });
+            None
+        }
+        Request::Image { ref key, ref url } if url.starts_with("wa://") => {
+            if let Some((is_community, synthetic_id)) = parse_wa_image_url(url) {
+                let tx = ensure_wa_worker(wa_tx, updates);
+                let _ = tx.send(WaCommand::FetchAvatarById {
+                    synthetic_id,
+                    is_community,
+                    image_key: key.clone(),
+                });
+            } else {
+                let _ = updates.send(Update::ImageFailed {
+                    key: key.clone(),
+                    failure: crate::ui::image_retry::Failure::Permanent,
+                });
+            }
+            None
+        }
+        Request::LoadMessages { channel } | Request::PrefetchMessages { channel }
+            if is_wa_id(channel) =>
+        {
+            let tx = ensure_wa_worker(wa_tx, updates);
+            let _ = tx.send(WaCommand::LoadMessages {
+                channel_id: channel,
+                kind: LoadKind::Initial,
+                limit: MESSAGE_PAGE as usize,
+            });
+            None
+        }
+        Request::FetchMessages { ref spec } if is_wa_id(spec.channel) => {
+            let kind = match spec.before {
+                Some(before) => LoadKind::Before(before),
+                None => LoadKind::Initial,
+            };
+            let tx = ensure_wa_worker(wa_tx, updates);
+            let _ = tx.send(WaCommand::LoadMessages {
+                channel_id: spec.channel,
+                kind,
+                limit: spec.limit.max(1) as usize,
+            });
+            None
+        }
+        Request::Typing { channel } if is_wa_id(channel) => {
+            if let Some(tx) = wa_tx {
+                let _ = tx.send(WaCommand::Activity {
+                    channel_id: channel,
+                    read: None,
+                });
+            }
+            None
+        }
+        Request::Ack {
+            channel,
+            message,
+            manual: false,
+            ..
+        } if is_wa_id(channel) => {
+            if let Some(tx) = wa_tx {
+                let _ = tx.send(WaCommand::Activity {
+                    channel_id: channel,
+                    read: Some(message),
+                });
+            }
+            None
+        }
+        Request::WarmMessages { channel }
+        | Request::Ack { channel, .. }
+        | Request::Save { channel, .. }
+            if is_wa_id(channel) =>
+        {
+            None
+        }
+        Request::SendLocal {
+            files,
+            nonce,
+            channel,
+            content,
+            reply,
+            ..
+        } if is_wa_id(channel) => {
+            let tx = ensure_wa_worker(wa_tx, updates);
+            let _ = tx.send(WaCommand::SendMessage {
+                files: files.into_iter().map(|f| (f.path, f.name)).collect(),
+                channel_id: channel,
+                nonce,
+                content,
+                reply_to_msg_id: reply.map(|(_, msg, _)| msg),
+            });
+            None
+        }
+        Request::Edit {
+            channel,
+            message,
+            content,
+        } if is_wa_id(channel) => {
+            let tx = ensure_wa_worker(wa_tx, updates);
+            let _ = tx.send(WaCommand::EditMessage {
+                channel_id: channel,
+                message_id: message,
+                new_content: content,
+            });
+            let _ = updates.send(Update::Fetched {
+                key: format!("{EDIT_KEY}{channel}:{message}"),
+                body: json!({"ok": true, "status": 200, "body": null}),
+            });
+            None
+        }
+        Request::Delete { channel, message } if is_wa_id(channel) => {
+            let tx = ensure_wa_worker(wa_tx, updates);
+            let _ = tx.send(WaCommand::DeleteMessage {
+                channel_id: channel,
+                message_id: message,
+            });
+            None
+        }
+        Request::React {
+            channel,
+            message,
+            emoji,
+            add,
+            ..
+        } if is_wa_id(channel) => {
+            let tx = ensure_wa_worker(wa_tx, updates);
+            let _ = tx.send(WaCommand::React {
+                channel_id: channel,
+                message_id: message,
+                emoji,
+                add,
+            });
+            None
+        }
+        Request::GuildMembers { ref guilds, .. }
+            if !guilds.is_empty() && guilds.iter().all(|g| is_wa_id(*g)) =>
+        {
+            None
+        }
+        Request::Subscribe { mut subscriptions } => {
+            subscriptions.retain(|guild, _| !guild.parse::<u64>().ok().is_some_and(is_wa_id));
+            if subscriptions.is_empty() {
+                None
+            } else {
+                Some(Request::Subscribe { subscriptions })
+            }
+        }
+        Request::Fetch { ref key, ref route } if route_mentions_wa_id(route) => {
+            let _ = updates.send(Update::Fetched {
+                key: key.clone(),
+                body: json!({}),
+            });
+            None
+        }
+        other => Some(other),
+    }
+}
+
 /// Image and fetch requests whose task has not ended yet (`settle` in the capture harness waits for none).
 static IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -9414,6 +9756,7 @@ Connection: close
         assert!(super::is_high_priority_image("gifv:123"));
         assert!(super::is_high_priority_image("sticker:123"));
         assert!(super::is_high_priority_image("avatar:123"));
+        assert!(super::is_high_priority_image("quest-reward:https://cdn.discordapp.com/quests/1/icon.png"));
         assert!(!super::is_high_priority_image("guild:123"));
         assert!(!super::is_high_priority_image("shop:img:123"));
         assert!(!super::is_high_priority_image("gif:fav:123"));

@@ -1346,6 +1346,9 @@ impl Root {
             push(&mut out, self.guild_avatar_source(&message.author));
         }
         for guild in &self.stores.guilds {
+            if dc_whatsapp::ids::is_wa_id(guild.id) {
+                continue;
+            }
             if let Some(icon) = &guild.icon {
                 push(
                     &mut out,
@@ -1368,6 +1371,9 @@ impl Root {
         }
         if self.guild.is_none() {
             for dm in &self.stores.private_channels {
+                if dc_whatsapp::ids::is_wa_id(dm.id) {
+                    continue;
+                }
                 if let Some(user) = self.stores.dm_recipient(dm) {
                     push(&mut out, super::avatar_source(user));
                 }

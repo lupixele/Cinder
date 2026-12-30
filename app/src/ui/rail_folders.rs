@@ -760,7 +760,7 @@ impl Root {
         for item in roots {
             match item {
                 Item::Guild(id) => {
-                    if self.is_rail_guild_hidden(*id) {
+                    if self.is_rail_guild_hidden(*id) || self.whatsapp_hides_guild(*id) {
                         continue;
                     }
                     if let Some(guild) = self.stores.guild(*id) {
@@ -789,7 +789,7 @@ impl Root {
                     }
                 }
                 Item::Folder(folder) => {
-                    if self.is_rail_folder_hidden(folder) {
+                    if self.is_rail_folder_hidden(folder) || self.whatsapp_hides_folder(folder) {
                         continue;
                     }
                     far.flush(&mut out);
@@ -1051,7 +1051,7 @@ impl Root {
             }
             mentions += counts.mentions;
             high += counts.high_mentions;
-            if !self.is_rail_guild_hidden(guild.id) {
+            if !self.is_rail_guild_hidden(guild.id) && !self.whatsapp_hides_guild(guild.id) {
                 visible_high += counts.high_mentions;
             }
         }
@@ -1151,7 +1151,9 @@ impl Root {
             for (index, guild_id) in folder
                 .guilds
                 .iter()
-                .filter(|guild_id| !self.is_rail_guild_hidden(**guild_id))
+                .filter(|guild_id| {
+                    !self.is_rail_guild_hidden(**guild_id) && !self.whatsapp_hides_guild(**guild_id)
+                })
                 .enumerate()
             {
                 let Some(guild) = self.stores.guild(*guild_id) else {

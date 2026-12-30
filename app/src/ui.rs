@@ -88,7 +88,7 @@ pub(crate) mod checkpoint;
 mod checkpoint_data;
 mod clips;
 mod code_copy;
-mod color_memo;
+pub(crate) mod color_memo;
 mod command_feedback;
 mod compact_header;
 mod components;
@@ -356,6 +356,7 @@ mod pins;
 mod plaintext_extensions;
 mod play_time;
 pub(crate) mod plugin_hooks;
+mod whatsapp;
 mod poll;
 mod popout_roles;
 mod profile;
@@ -573,6 +574,9 @@ pub(crate) const SANS: &str = system24::FONT_FAMILY;
 pub(crate) const MONO: &str = system24::FONT_FAMILY;
 
 pub(crate) fn ui_font() -> SharedString {
+    if STOCK_UI_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        return SharedString::new_static("gg sans");
+    }
     if !THEME_OVERRIDES_SUSPENDED.load(std::sync::atomic::Ordering::Relaxed)
         && let Some(family) = crate::themes::active_ui_font(theme())
             .or_else(plugin_hooks::font_loader::active_ui_font)
@@ -583,6 +587,9 @@ pub(crate) fn ui_font() -> SharedString {
 }
 
 pub(crate) fn ui_code_font() -> SharedString {
+    if STOCK_UI_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        return SharedString::new_static("gg sans mono");
+    }
     if !THEME_OVERRIDES_SUSPENDED.load(std::sync::atomic::Ordering::Relaxed)
         && let Some(family) = crate::themes::active_code_font(theme())
             .or_else(plugin_hooks::font_loader::active_code_font)
@@ -606,6 +613,9 @@ static UI_LETTER_SPACING: std::sync::atomic::AtomicU32 = std::sync::atomic::Atom
 /// window's root; only runs that name their font need it. Buttons and plain text fields go without: the browser's own
 /// `button, input, textarea, select { letter-spacing: normal }` stops it there.
 pub(crate) fn ui_letter_spacing() -> Pixels {
+    if STOCK_UI_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        return px(0.);
+    }
     px(f32::from_bits(UI_LETTER_SPACING.load(std::sync::atomic::Ordering::Relaxed)))
 }
 
@@ -1406,12 +1416,11 @@ pub(crate) fn color(name: &str) -> Rgba {
 
 /// [`color`] worked out from the themes, the contrast and the palette.
 fn resolve_color(name: &str) -> Rgba {
-    let colour = native_color(name)
-        .map(rgba)
+    let colour = settings::client_theme::high_contrast(name, theme())
         .or_else(|| crate::themes::color_override(name, theme()))
         .or_else(|| settings::client_theme::overlay(name))
         .or_else(|| plugin_hooks::client_theme::overlay(name, theme()))
-        .or_else(|| settings::client_theme::high_contrast(name, theme()))
+        .or_else(|| native_color(name).map(rgba))
         .unwrap_or_else(|| rgba(theme().color(name)));
     with_saturation(colour)
 }
@@ -2649,6 +2658,7 @@ pub struct Root {
     /// The member list beside a group DM: on by default.
     group_members: bool,
     friends_tab: friends::FriendsTab,
+    whatsapp: whatsapp::WhatsAppUiState,
     /// The tone kept on this machine, used while the account has none (`picker::resolve_tone`).
     skin_tone_fallback: u8,
     skin_menu: bool,
@@ -3550,6 +3560,7 @@ impl Root {
             dm_mutual_friends_open: false,
             group_members: true,
             friends_tab: friends::FriendsTab::default(),
+            whatsapp: whatsapp::WhatsAppUiState::default(),
             skin_tone_fallback: picker::stored_tone(),
             skin_menu: false,
             search: None,
@@ -4363,6 +4374,7 @@ impl Root {
                 self.spotify_sync_failed(generation, reason, cx);
             }
             Update::SpotifyReply { request, reply } => self.spotify_reply(request, reply, cx),
+            Update::WhatsApp(event) => self.whatsapp_event(event, cx),
             Update::Slowmode {
                 channel,
                 kind,
@@ -5050,6 +5062,7 @@ impl Root {
                 if name == "READY" {
                     self.i_remember_you_sync_all();
                     self.new_plugins_manager_on_ready(cx);
+                    self.whatsapp_on_ready(cx);
                     // The account's saved theme is read again by the theme rules at the next frame.
                     self.reset_theme_sync();
                     crate::sounds::refresh_soundpack(
@@ -5323,7 +5336,7 @@ impl Root {
                     self.restore_scroll_anchor(anchor);
                 }
                 self.request_images();
-                if Some(channel) == self.channel {
+                if Some(channel) == self.channel && !dc_whatsapp::ids::is_wa_id(channel) {
                     if self.page_tails.kept(&self.stores, channel, &page) {
                         page_shelf::save(
                             self.stores.current_user.as_ref().map(|me| me.id),
@@ -6785,6 +6798,7 @@ impl Root {
                     _ if crate::perf::legacy("picture_redraw") => image_retry::Redraw::Everything,
                     redraw => redraw,
                 };
+                self.whatsapp_avatar_arrived(&key);
                 self.images.insert(key, image);
                 if network_back {
                     // Pictures resting after the failures go out again as the views draw them.
@@ -6819,7 +6833,8 @@ impl Root {
                     };
                     let image = Arc::new(Image::from_bytes(format, bytes));
                     crate::latency::image_arrived(&key, image.id);
-                    self.images.insert(key, image);
+                    self.whatsapp_avatar_arrived(&key);
+                self.images.insert(key, image);
                 }
             }
             Update::EmojiSheetReady => {
@@ -11578,6 +11593,8 @@ impl Root {
                     .children(self.message_logger_enhanced_button(cx))
                     // Not in the pinned client: PasscodeLock's lock (`plugin_hooks/passcode_lock.rs`).
                     .children(self.passcode_lock_button(cx))
+                    // Not in the pinned client: WhatsApp <-> Discord snap switch (`whatsapp.rs`).
+                    .children(self.whatsapp_titlebar_switch(cx))
                     .child({
                         let inbox_open = self.inbox.is_some();
                         let overdue = self.has_overdue_reminder();
@@ -11672,6 +11689,16 @@ impl Root {
         counts: dc_state::unread::Counts,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let mut counts = counts;
+        if dc_whatsapp::ids::is_wa_id(guild.id) {
+            for channel in &guild.channels {
+                if let Some(badge) = self.wa_badge(channel.id) {
+                    let prior = self.stores.read_states.mentions(channel.id);
+                    counts.mentions = counts.mentions.saturating_sub(prior) + badge;
+                    counts.high_mentions = counts.high_mentions.saturating_sub(prior) + badge;
+                }
+            }
+        }
         let id = guild.id;
         let selected = self.guild == Some(id) && !self.in_favorites();
         let image = self.images.get(&format!("guild:{id}")).cloned();
@@ -12060,7 +12087,7 @@ impl Root {
     /// Account pill placed at the trailing end of the horizontal server rail when a theme fixes
     /// `.accountPopoutButtonWrapper_*` into the top bar alongside a floating user-controls dock.
     fn rail_account_pill(&self, dock: dc_themes::UserDock, cx: &mut Context<Self>) -> impl IntoElement {
-        let user = self.stores.current_user.clone().unwrap_or_default();
+        let user = self.account_display_user();
         let pill_bg = dock
             .account_pill_bg
             .map(rgba)
@@ -12112,7 +12139,7 @@ impl Root {
                         &user,
                         member_avatars::AvatarOptions {
                             guild: None,
-                            status: &self.stores.status,
+                            status: if self.whatsapp_only_view() { member_avatars::HIDDEN_STATUS } else { &self.stores.status },
                             size: member_avatars::Size::Member,
                             probe: false,
                             hovered: false,
@@ -12151,7 +12178,11 @@ impl Root {
                                 .text_size(px(11.))
                                 .line_height(px(13.))
                                 .text_color(color("--interactive-text-default"))
-                                .child(status_label(&self.stores.status)),
+                                .child(if self.whatsapp_only_view() {
+                                    self.whatsapp_profile_line().into_any_element()
+                                } else {
+                                    status_label(&self.stores.status).into_any_element()
+                                }),
                         )
                     }),
             )
@@ -12347,7 +12378,7 @@ impl Root {
             && (matches!(channel.kind, ChannelKind::Text | ChannelKind::Other(5))
                 || channel.is_forum())
             && self.stores.is_unread(channel.id);
-        let mentions = self.stores.read_states.mentions(channel.id);
+        let mentions = self.wa_badge(channel.id).unwrap_or_else(|| self.stores.read_states.mentions(channel.id));
         let forum_count = self.forum_row_count(channel, muted);
         let dim = muted && !selected && !in_call && mentions == 0;
         // A live Stage this client is connected to: green glyph and the three row actions, like a voice row
@@ -13457,7 +13488,7 @@ impl Root {
                             .stores
                             .guild_settings
                             .channel_muted(guild.id, row.id, now);
-                        let mentions = self.stores.read_states.mentions(row.id);
+                        let mentions = self.wa_badge(row.id).unwrap_or_else(|| self.stores.read_states.mentions(row.id));
                         let unread = !muted
                             && matches!(row.kind, ChannelKind::Text | ChannelKind::Other(5))
                             && self.stores.is_unread(row.id);
@@ -14126,7 +14157,7 @@ impl Root {
     }
 
     fn user_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let user = self.stores.current_user.clone().unwrap_or_default();
+        let user = self.account_display_user();
         let in_voice = self.call.as_ref().is_some_and(|call| call.connected);
         // `9FaEzi` "In a call" with the phone glyph while the call is a DM's.
         let dm_call = self.call.as_ref().is_some_and(|call| call.guild == 0);
@@ -14142,11 +14173,12 @@ impl Root {
                 })
                 .is_some_and(|channel| channel.kind == ChannelKind::Other(13))
         });
-        let quest_bar = self.quest_bar(cx);
-        let activity_panel = self.activity_panel(cx);
-        let clips_panels = self.clips_panels(cx);
-        let listen_along_bar = self.spotify_listen_along_bar(cx);
-        let music_panels = self.music_controls_panels(cx);
+        let discord = !self.whatsapp_only_view();
+        let quest_bar = discord.then(|| self.quest_bar(cx)).flatten();
+        let activity_panel = discord.then(|| self.activity_panel(cx)).flatten();
+        let clips_panels = discord.then(|| self.clips_panels(cx)).flatten();
+        let listen_along_bar = discord.then(|| self.spotify_listen_along_bar(cx)).flatten();
+        let music_panels = discord.then(|| self.music_controls_panels(cx)).unwrap_or_default();
         let extra_voice_panels = self.extra_voice_panels(cx);
         let voice_panel = self.voice_panel(cx);
         let has_upper_panel = quest_bar.is_some()
@@ -14479,7 +14511,7 @@ impl Root {
                         &user,
                         member_avatars::AvatarOptions {
                             guild: None,
-                            status: &self.stores.status,
+                            status: if self.whatsapp_only_view() { member_avatars::HIDDEN_STATUS } else { &self.stores.status },
                             size: member_avatars::Size::Member,
                             probe: false,
                             hovered: self.avatar_hovered("panel-avatar"),
@@ -14602,17 +14634,16 @@ impl Root {
                                             presence::VoiceStatus::Voice
                                         });
                                         let sharing = in_voice && self.own_stream().is_some();
-                                        match self.account_presence_line(
-                                            &user,
-                                            own_voice,
-                                            sharing,
-                                            13.,
-                                            "--interactive-text-default",
-                                        ) {
-                                            Some(line) => line,
-                                            None => {
-                                                status_label(&self.stores.status).into_any_element()
-                                            }
+                                        if self.whatsapp_only_view() {
+                                            self.whatsapp_profile_line().into_any_element()
+                                        } else {
+                                            self.account_presence_line(
+                                                &user,
+                                                own_voice,
+                                                sharing,
+                                                13.,
+                                                "--interactive-text-default",
+                                            ).unwrap_or_else(|| status_label(&self.stores.status).into_any_element())
                                         }
                                     }),
                             )
@@ -18845,11 +18876,7 @@ impl Root {
                 // The 17px between groups is outside the hover box, and the box stops 16px short of the edge. Padding,
                 // not margin: gpui lists measure an item without its margins.
                 let id = message.id;
-                let own = self
-                    .stores
-                    .current_user
-                    .as_ref()
-                    .is_some_and(|user| user.id == message.author.id);
+                let own = self.chat_self_id(message.channel_id) == Some(message.author.id);
                 // The row whose context menu is open keeps its hover tint and toolbar (the `contextMenuOpen` message
                 // state; frames message-menu/*, audio-attachment/context-menu).
                 let menu_open = self.menu.is_some_and(|open| open.message == id);
@@ -19656,11 +19683,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = message.id;
-        let own = self
-            .stores
-            .current_user
-            .as_ref()
-            .is_some_and(|user| user.id == message.author.id);
+        let own = self.chat_self_id(message.channel_id) == Some(message.author.id);
         let menu_open = self.menu.is_some_and(|open| open.message == id);
         let selected = menu_open || self.reaction_picker_on(message);
         let hover_locked = self.message_hover_locked();
@@ -20637,7 +20660,10 @@ impl Root {
         let placeholder = if slash_pending {
             String::new()
         } else if shows_disabled {
-            dc_intl::t("IYKTTc").to_owned()
+            self.channel
+                .and_then(|channel| self.wa_posting_restriction(channel))
+                .map(str::to_owned)
+                .unwrap_or_else(|| dc_intl::t("IYKTTc").to_owned())
         } else {
             placeholder
         };
@@ -20655,11 +20681,7 @@ impl Root {
         });
         let ping = self.reply_ping;
         let reply_bar = self.replying.as_ref().map(|message| {
-            let own = self
-                .stores
-                .current_user
-                .as_ref()
-                .is_some_and(|me| me.id == message.author.id);
+            let own = self.chat_self_id(message.channel_id) == Some(message.author.id);
             let author_name = self.guild_display_name(&message.author);
             let author_color = self.guild_author_color(message.author.id, "--text-default");
             let jump_target = message.clone();
@@ -21674,6 +21696,7 @@ impl Root {
                                         self.composer_caret_seen.clone(),
                                     )),
                             )
+                            .children(self.wa_join_button(cx))
                             .children(plus_shown.then(|| {
                                 let scroll = self.composer_scroll.clone();
                                 canvas(
@@ -22396,6 +22419,10 @@ fn avatar_source(user: &User) -> (String, String) {
             "avatar:clyde".to_owned(),
             "https://discord.com/assets/9380e4b5bd8d267c.png".to_owned(),
         ),
+        Some(hash) if hash == "wa" => (
+            format!("avatar:{}:wa", user.id),
+            format!("wa://user/{}", user.id),
+        ),
         Some(hash) => (
             format!("avatar:{}:{hash}", user.id),
             format!(
@@ -22403,14 +22430,16 @@ fn avatar_source(user: &User) -> (String, String) {
                 user.id
             ),
         ),
-        None => {
-            let index = user.default_avatar_index();
-            (
-                format!("avatar:default:{index}"),
-                format!("https://cdn.discordapp.com/embed/avatars/{index}.png"),
-            )
-        }
+        None => default_avatar_source(user),
     }
+}
+
+fn default_avatar_source(user: &User) -> (String, String) {
+    let index = user.default_avatar_index();
+    (
+        format!("avatar:default:{index}"),
+        format!("https://cdn.discordapp.com/embed/avatars/{index}.png"),
+    )
 }
 
 /// The side of the account avatar file every row asks for (`avatar_source`).
@@ -22422,10 +22451,16 @@ const MEMBER_ROW_SIDE: u32 = 128;
 /// file up to its side, a file of its own above it.
 fn avatar_source_at(user: &User, side: u32) -> (String, String) {
     match &user.avatar {
-        Some(hash) if side > AVATAR_ROW_SIDE && !(user.bot && user.id == 1 && hash == "clyde") => (
-            format!("avatar:{}:{hash}@{side}", user.id),
-            cdn::user_avatar(user.id, hash, side, false),
-        ),
+        Some(hash)
+            if side > AVATAR_ROW_SIDE
+                && hash != "wa"
+                && !(user.bot && user.id == 1 && hash == "clyde") =>
+        {
+            (
+                format!("avatar:{}:{hash}@{side}", user.id),
+                cdn::user_avatar(user.id, hash, side, false),
+            )
+        }
         _ => avatar_source(user),
     }
 }
@@ -26219,6 +26254,9 @@ impl Root {
 }
 
 pub(super) fn guild_icon_url(guild_id: Id, hash: &str) -> String {
+    if hash == "wa" {
+        return format!("wa://community/{guild_id}");
+    }
     format!("https://cdn.discordapp.com/icons/{guild_id}/{hash}.webp?size=96")
 }
 

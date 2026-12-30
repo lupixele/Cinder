@@ -727,12 +727,12 @@ impl Root {
                 .occlude()
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 // The menu occludes the window under it: a slider held inside the menu follows the pointer here.
-                .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
+                .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, window, _| {
                     if this.overlay.menu.as_ref().is_some_and(|menu| menu.sliding)
                         && event.dragging()
                     {
                         this.overlay_menu_slide(f32::from(event.position.x));
-                        cx.notify();
+                        window.refresh();
                     }
                 }))
                 .on_mouse_up(

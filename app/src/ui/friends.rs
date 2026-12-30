@@ -156,6 +156,7 @@ pub(crate) enum FriendsTab {
     All,
     Pending,
     Implicit,
+    WhatsApp,
     Add,
 }
 
@@ -240,6 +241,7 @@ impl Root {
             "online" => FriendsTab::Online,
             "pending" => FriendsTab::Pending,
             "implicit" => FriendsTab::Implicit,
+            "whatsapp" => FriendsTab::WhatsApp,
             "add" => FriendsTab::Add,
             _ => return "usage: friends all | online | pending | add".into(),
         };
@@ -265,13 +267,13 @@ impl Root {
     /// Module 596339 `Az`: with no friend, no request either way and nobody blocked, the page moves to Add Friend
     /// (`transitionToSection(ADD_FRIEND)`); otherwise the chosen section stays, even when its tab is hidden.
     pub(super) fn friends_fall_back_to_add(&mut self, cx: &mut Context<Self>) {
-        if self.friends_tab != FriendsTab::Add && no_relationships(&self.stores.relationships) {
+        if !self.whatsapp_only_view() && self.friends_tab != FriendsTab::Add && no_relationships(&self.stores.relationships) {
             self.select_friends_tab(FriendsTab::Add, cx);
         }
     }
 
     /// The section change of `set_friends_tab`, without moving the focus.
-    fn select_friends_tab(&mut self, tab: FriendsTab, cx: &mut Context<Self>) {
+    pub(super) fn select_friends_tab(&mut self, tab: FriendsTab, cx: &mut Context<Self>) {
         if self.friends_tab != tab {
             people_scroll().set_offset(Default::default());
             if let Some(search) = self.people_search.as_mut() {
@@ -333,6 +335,14 @@ impl Root {
                 result: None,
             });
         }
+    }
+
+    pub(super) fn search_whatsapp_contacts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_home(None);
+        self.select_friends_tab(FriendsTab::WhatsApp, cx);
+        let field = self.people_search_field(cx);
+        window.focus(&field.read(cx).focus_handle(cx), cx);
+        cx.notify();
     }
 
     fn people_search_field(&mut self, cx: &mut Context<Self>) -> Entity<Editor> {
@@ -773,6 +783,7 @@ impl Root {
                     .filter(|(user, _)| matches(user))
                     .collect(),
             ),
+            FriendsTab::WhatsApp => self.whatsapp_people_rows(&query),
         }
     }
 
@@ -843,6 +854,13 @@ impl Root {
                 )
         };
         let subtitle = match kind {
+            super::whatsapp::RELATIONSHIP_WHATSAPP => {
+                if user.username.is_empty() || user.username == user.display_name() {
+                    dc_intl::tr("WhatsApp").to_owned()
+                } else {
+                    self.profile_username(user).0
+                }
+            }
             RELATIONSHIP_INCOMING => {
                 let base = dc_intl::tr("Incoming Friend Request");
                 match super::plugin_hooks::sort_friends::date_suffix(
@@ -911,7 +929,11 @@ impl Root {
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.open_dm_with(id, cx);
+                        if kind == super::whatsapp::RELATIONSHIP_WHATSAPP {
+                            this.open_whatsapp_dm_user(id, cx);
+                        } else {
+                            this.open_dm_with(id, cx);
+                        }
                     })),
                     cx,
                 )
@@ -989,12 +1011,24 @@ impl Root {
                     .when(kind == RELATIONSHIP_FRIEND, |this| {
                         this.on_click(cx.listener(move |this, _, _, cx| this.open_dm_with(id, cx)))
                     })
+                    .when(
+                        kind == super::whatsapp::RELATIONSHIP_WHATSAPP,
+                        |this| {
+                            this.on_click(cx.listener(move |this, _, _, cx| {
+                                this.open_whatsapp_dm_user(id, cx)
+                            }))
+                        },
+                    )
                     // A pending request opens the person's profile.
-                    .when(kind != RELATIONSHIP_FRIEND, |this| {
-                        this.on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_full_profile(id, window, cx)
-                        }))
-                    })
+                    .when(
+                        kind != RELATIONSHIP_FRIEND
+                            && kind != super::whatsapp::RELATIONSHIP_WHATSAPP,
+                        |this| {
+                            this.on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_full_profile(id, window, cx)
+                            }))
+                        },
+                    )
                     .child(self.decorated_avatar_custom(
                         user,
                         super::member_avatars::AvatarOptions {
@@ -1046,7 +1080,7 @@ impl Root {
                                             .as_ref()
                                             .map(|tag| self.server_tag_chip(tag).ml(px(4.))),
                                     )
-                                    .child({
+                                    .when(kind != super::whatsapp::RELATIONSHIP_WHATSAPP, |row| row.child({
                                         let (shown, concealed) = self.profile_username(user);
                                         self.streamer_tip(
                                             format!("friend-username-streamer-{}", user.id),
@@ -1062,7 +1096,7 @@ impl Root {
                                                 .child(shown),
                                             cx,
                                         )
-                                    }),
+                                    })),
                             )
                             .child(
                                 div()
@@ -1085,10 +1119,15 @@ impl Root {
             .into_any_element()
     }
 
-    pub(super) fn friends_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn friends_header(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.whatsapp_only_view() {
+            return div().flex().items_center().h(px(super::channel_header_height())).px(px(16.))
+                .font_weight(FontWeight(600.)).child(dc_intl::tr("Chats")).into_any_element();
+        }
         let current = self.friends_tab;
         let requests = self.friend_request_count();
         let implicit_tab = self.implicit_friends_tab_button(current == FriendsTab::Implicit, cx);
+
         let tab = |id: &'static str, label: &'static str, which: FriendsTab| {
             let active = current == which;
             div()
@@ -1296,7 +1335,7 @@ impl Root {
                             )
                         },
                     )
-            }))
+            })).into_any_element()
     }
 
     /// `addFriendInputWrapper`, measured in `friends/tab-add-friend`: header 30px in, 20px down; the form 8px
@@ -1578,22 +1617,27 @@ impl Root {
     }
 
     pub(super) fn friends_people(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.whatsapp_only_view() && self.friends_tab != FriendsTab::WhatsApp {
+            self.select_friends_tab(FriendsTab::WhatsApp, cx);
+        }
         if self.friends_tab == FriendsTab::Add {
             return self.add_friend_form(cx);
         }
+        let is_whatsapp = self.whatsapp_only_view();
+        let wa_banner = is_whatsapp.then(|| self.whatsapp_status_banner(window, cx));
         let field = self.people_search_field(cx);
         let search_focused = field.read(cx).focus_handle(cx).is_focused(window);
         let (label, people) = self.people_rows(cx);
         let searching = !field.read(cx).text().is_empty();
         // 596339 returns the empty state before the search/list when the unfiltered section is empty.
-        if people.is_empty() && !searching {
+        if people.is_empty() && !searching && !is_whatsapp {
             // `Al` of module 596339: each section's note, and All's Add Friend button 20px under it.
             let note = match self.friends_tab {
                 FriendsTab::Online => Some(dc_intl::t("v7HbiQ")),
                 FriendsTab::Pending => Some(dc_intl::t("aCYQ+P")),
                 FriendsTab::All => Some(dc_intl::t("Y4vMY8")),
                 FriendsTab::Implicit => Some("No implicit relationships found."),
-                FriendsTab::Add => None,
+                FriendsTab::WhatsApp | FriendsTab::Add => None,
             };
             if let Some(note) = note {
                 let all = self.friends_tab == FriendsTab::All;
@@ -1639,6 +1683,7 @@ impl Root {
             .w_full()
             .min_w(px(0.))
             .min_h(px(0.))
+            .children(wa_banner)
             .child(
                 div()
                     .parity_with_border("people-search", if search_focused { 2. } else { 1. })
@@ -1726,6 +1771,7 @@ impl Root {
                         div()
                             .mt(px(24.))
                             .ml(px(24.))
+                            .flex_none()
                             .h(px(34.))
                             .text_size(px(14.))
                             .line_height(px(18.))
@@ -1741,9 +1787,11 @@ impl Root {
                             .w_full()
                             .min_w(px(0.))
                             .min_h(px(0.))
+                            .overflow_hidden()
                             .child(
                                 div()
                                     .id("people-list")
+                                    .absolute().top_0().left_0()
                                     .size_full()
                                     .flex()
                                     .flex_col()

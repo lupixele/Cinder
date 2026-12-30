@@ -1201,6 +1201,7 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.open_whatsapp_profile(user, cx) { return; }
         if self.own_profile_edits_in_place(user) {
             self.status_popout = None;
             self.profile = None;
@@ -1310,6 +1311,11 @@ impl Root {
 
     /// [`Self::open_full_profile`] where no window is at hand (it needs none).
     pub(super) fn open_full_profile_modal(&mut self, user: Id, cx: &mut Context<Self>) {
+        let user = self.whatsapp_profile_target(user).unwrap_or(user);
+        let whatsapp = dc_whatsapp::ids::is_wa_id(user);
+        if whatsapp && !self.whatsapp_only_view() {
+            return;
+        }
         self.status_popout = None;
         self.profile = None;
         if self.own_profile_edits_in_place(user) {
@@ -1352,8 +1358,8 @@ impl Root {
         let first = initial_tab(self.fetched.get(&format!("profile:{user}")), other);
         self.full_profile = Some(FullProfile {
             user,
-            guild: self.guild,
-            origin_guild: self.guild,
+            guild: self.guild.filter(|_| !whatsapp),
+            origin_guild: self.guild.filter(|_| !whatsapp),
             tab: first,
             explicit: true,
             note,
@@ -1365,6 +1371,11 @@ impl Root {
             panel_scroll: gpui::ScrollHandle::new(),
             _events: events,
         });
+        // WhatsApp uses the native identity card, with no Discord profile or note requests.
+        if whatsapp {
+            cx.notify();
+            return;
+        }
         // The bot modal (`e8` of module 148540) has no activity tab, so an app's outbox is not read.
         let app = self
             .stores
@@ -3192,6 +3203,9 @@ impl Root {
     }
 
     fn full_profile_user(&self, user: Id) -> dc_state::User {
+        if dc_whatsapp::ids::is_wa_id(user) && user == self.whatsapp_account().id {
+            return self.whatsapp_account();
+        }
         if let Some(known) = self.stores.users.get(&user) {
             return known.clone();
         }
@@ -3315,6 +3329,7 @@ impl Root {
         let panel_scroll = open.panel_scroll.clone();
         let user = resolved_user;
         let id = user.id;
+        let whatsapp = dc_whatsapp::ids::is_wa_id(id);
         let body = self.fetched.get(&format!("profile:{id}"));
         let light_theme = palette.theme.is_some_and(|t| t.light());
         let blur_px = if light_theme { 24. } else { 36. };
@@ -3422,8 +3437,16 @@ impl Root {
                 )
             });
         let viewport = window.viewport_size();
-        let geo =
+        let mut geo =
             full_profile_modal_geometry(f32::from(viewport.width), f32::from(viewport.height));
+        if whatsapp {
+            geo.pad = 16.;
+            geo.sys_pad = 0.;
+            geo.close_top = 8.;
+            geo.card_width = geo.card_width.min((geo.width - 32.).max(0.));
+            geo.width = geo.card_width + 32.;
+            geo.height = geo.height.min(352.);
+        }
         let card_bg = if palette.themed {
             palette.top
         } else {
@@ -3470,7 +3493,7 @@ impl Root {
                     .left(px(32.))
                     .top(px(80.))
                     .size(px(120.))
-                    .child(self.modal_avatar_button(&user, open_guild, &presence, !me, cx)),
+                    .child(self.modal_avatar_button(&user, open_guild, &presence, !me && !whatsapp, cx)),
             )
             .children(status_bubble);
         let has_pronouns = pronouns.is_some();
@@ -3890,6 +3913,7 @@ impl Root {
                                     .flex_col()
                                     .gap(px(24.))
                                     .child(names)
+                            .when(!whatsapp, |card| card
                             .when(private_profile, |this| {
                                 this.child(super::profile_board::private_notice(
                                     &private_name,
@@ -3958,7 +3982,7 @@ impl Root {
                                 user.display_name(),
                                 strong.into(),
                                 cx,
-                            )),
+                            ))),
                             )
                             // `profileBody_s3DB6Y` (`95362.Ip` with `fade: true`, `thin_tqapBM fade_tqapBM`).
                             .child(super::scrollbar::thin_vertical_fade(body_scroll)),
@@ -4312,7 +4336,7 @@ impl Root {
             .children(frame_back)
             .child(identity)
             .children(frame_front);
-        let columns = columns.child(identity).child(details);
+        let columns = columns.child(identity).when(!whatsapp, |row| row.child(details));
         let border_normal = palette.token("--border-normal");
         let modal = div()
             .parity("full-profile")

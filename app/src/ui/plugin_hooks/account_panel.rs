@@ -49,7 +49,7 @@ pub(super) fn items(prioritize: bool, in_guild: bool) -> Vec<Entry> {
 impl Root {
     /// Whether the account panel takes a right click (the plugin is on).
     pub(in crate::ui) fn account_panel_menu_on(&self) -> bool {
-        prioritize().is_some()
+        !self.whatsapp_only_view() && prioritize().is_some()
     }
 
     /// The menu's rows, or none with the plugin off.
@@ -62,6 +62,10 @@ impl Root {
     /// A left click on the panel: the server profile in a server while `prioritizeServerProfile` is checked, else the
     /// account popout as always.
     pub(in crate::ui) fn account_panel_clicked(&mut self, cx: &mut Context<Self>) {
+        if self.whatsapp_only_view() {
+            self.open_whatsapp_profile(self.whatsapp_account().id, cx);
+            return;
+        }
         if prioritize() == Some(true) && self.guild.is_some() {
             self.open_own_server_profile(cx);
         } else {

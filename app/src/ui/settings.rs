@@ -3029,7 +3029,22 @@ impl Root {
                 Page::Experiments => self.experiments_page(cx),
                 Page::Gravecord => match nested_subpage {
                     Some(actions::Subpage::ReportBug) => self.report_bug_page(cx),
-                    _ => self.gravecord_page(cx),
+                    _ => {
+                        let mut rows = self.gravecord_page(cx);
+                        let whatsapp = self.switch_row(
+                            super::whatsapp::ENABLED,
+                            "Enable WhatsApp",
+                            false,
+                            &[("Show the Discord and WhatsApp switch beside Inbox. Turning this off disconnects WhatsApp on this device.", false)],
+                            self.whatsapp.enabled,
+                            false,
+                            panel_width,
+                            window,
+                            cx,
+                        );
+                        rows.insert(1.min(rows.len()), whatsapp.into_any_element());
+                        rows
+                    },
                 },
                 Page::Plugins => match nested_subpage {
                     Some(actions::Subpage::BackupRestore) => self.backup_page(cx),

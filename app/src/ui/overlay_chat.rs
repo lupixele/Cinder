@@ -540,7 +540,11 @@ impl Root {
         let rows = current.then(|| {
             gpui::list(
                 self.overlay.chat_list.clone(),
-                cx.processor(|this, index, _, cx| this.row(index, cx)),
+                cx.processor(|this, index, _, cx| {
+                    // Virtualized rows are built after OverlayView::render returns.
+                    let _native_ui = super::NativeUiGuard::enter();
+                    this.row(index, cx)
+                }),
             )
             .size_full()
         });

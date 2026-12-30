@@ -101,8 +101,9 @@ impl Root {
         user: Id,
         strong: Hsla,
         palette: &super::dm_profile::Palette,
+        cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        self.profile_role_chip_list(guild, user, strong, Some(palette), None)
+        self.profile_role_chip_list(guild, user, strong, Some(palette), Some(cx))
     }
 
     fn profile_role_chip_list(
@@ -229,6 +230,7 @@ impl Root {
                     let weak_remove = self.weak.clone();
                     let me = self.stores.current_user.as_ref().map(|u| u.id);
                     let removable = can_add
+                        && self.stores.members.get(guild.id, user).is_some()
                         && !role.guild_connection
                         && !role.managed
                         && me.is_some_and(|me| {
@@ -328,6 +330,7 @@ impl Root {
                                             "--interactive-icon-default"
                                         },
                                     ))
+                                    .on_mouse_up(gpui::MouseButton::Left, |_, _, app| app.stop_propagation())
                                     .on_click(move |_, _, app| {
                                         app.stop_propagation();
                                         let _ = weak_remove.update(app, |this, cx| {

@@ -107,8 +107,20 @@ impl Root {
         height: f32,
         cx: &mut gpui::Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        use gpui::{IntoElement, ParentElement, Styled, div};
         let body = self.fetched.get(&format!("profile:{user}"))?;
+        self.live_banner_from(user, guild, body, width, height, cx)
+    }
+
+    pub(super) fn live_banner_from(
+        &self,
+        user: Id,
+        guild: Option<Id>,
+        body: &Value,
+        width: f32,
+        height: f32,
+        cx: &mut gpui::Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        use gpui::{IntoElement, ParentElement, Styled, div};
         let scale = self.ui_scale.get();
         let side = super::avatar_play::file_side(width, scale);
         let (key, url) = live_banner_source(user, guild, body, side)?;

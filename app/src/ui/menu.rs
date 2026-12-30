@@ -1447,10 +1447,7 @@ impl Root {
             self.can_in_channel(channel, dc_state::permissions::MANAGE_MESSAGES)
         });
         let own_message = found.is_some_and(|known| {
-            self.stores
-                .current_user
-                .as_ref()
-                .is_some_and(|me| me.id == known.author.id)
+            self.chat_self_id(known.channel_id) == Some(known.author.id)
         });
         SavedState {
             bookmarked: state.is_some(),
@@ -3111,11 +3108,7 @@ impl Root {
         if self.try_open_inline_mention_menu(at, cx) {
             return;
         }
-        let own = self
-            .stores
-            .current_user
-            .as_ref()
-            .is_some_and(|me| me.id == message.author.id);
+        let own = self.chat_self_id(message.channel_id) == Some(message.author.id);
         let id = message.id;
         let hit = self
             .menu_hit

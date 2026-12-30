@@ -702,6 +702,9 @@ impl Root {
     /// The banner's fill (module 915614): `primaryColor` (`themeColors[0] ?? accentColor`), else the avatar's first
     /// palette colour, `PRIMARY_800` while that loads.
     pub(super) fn profile_banner_fill(&self, user: &User, guild: Option<Id>) -> Rgba {
+        if dc_whatsapp::ids::is_wa_id(user.id) {
+            return gpui::rgb(0x000000);
+        }
         let body = self.fetched.get(&format!("profile:{}", user.id));
         let no_themes = super::plugin_hooks::no_profile_themes::blocks(
             user.id,

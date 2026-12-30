@@ -128,8 +128,7 @@ impl Root {
     }
 
     /// The pointer moved over the wheel (`K`, throttled to 16 ms in the official client).
-    fn overlay_wheel_pointer(&mut self, at: (f32, f32)) {
-        let count = self.soundboard_wheel_sounds().len();
+    fn overlay_wheel_pointer(&mut self, at: (f32, f32), count: usize) {
         let Some(open) = self.overlay.wheel.as_mut() else {
             return;
         };
@@ -160,7 +159,8 @@ impl Root {
         }
         let side = wheel::SIZE;
         let scale = side / wheel::VIEW;
-        let pages = wheel::pages(sounds.len());
+        let sound_count = sounds.len();
+        let pages = wheel::pages(sound_count);
         let page: Vec<super::soundboard::Sound> = sounds
             .iter()
             .skip(open.page * wheel::PLACES.len())
@@ -283,7 +283,7 @@ impl Root {
             .touch_drag()
             .relative()
             .size(px(side))
-            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
+            .on_mouse_move(cx.listener(move |this, event: &gpui::MouseMoveEvent, window, _| {
                 let bounds = this
                     .overlay
                     .bounds
@@ -295,8 +295,8 @@ impl Root {
                         f32::from(event.position.x - bounds.origin.x),
                         f32::from(event.position.y - bounds.origin.y),
                     );
-                    this.overlay_wheel_pointer(at);
-                    cx.notify();
+                    this.overlay_wheel_pointer(at, sound_count);
+                    window.refresh();
                 }
             }))
             .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _, cx| {
@@ -356,7 +356,8 @@ impl Root {
             ["release"] => self.soundboard_hold_keybind(false, cx),
             ["toggle"] => self.soundboard_toggle_keybind(cx),
             ["move", x, y] => {
-                self.overlay_wheel_pointer((x.parse().unwrap_or(0.), y.parse().unwrap_or(0.)));
+                let count = self.soundboard_wheel_sounds().len();
+                self.overlay_wheel_pointer((x.parse().unwrap_or(0.), y.parse().unwrap_or(0.)), count);
             }
             ["scroll", dy] => self.overlay_wheel_scroll(dy.parse().unwrap_or(1.)),
             ["state"] => {}

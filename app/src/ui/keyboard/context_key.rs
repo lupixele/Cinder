@@ -102,8 +102,8 @@ impl Root {
                     .messages
                     .get(&channel)
                     .and_then(|list| list.iter().find(|message| message.id == id))
-                    .zip(self.stores.current_user.as_ref())
-                    .is_some_and(|(message, me)| message.author.id == me.id);
+                    .zip(self.chat_self_id(channel))
+                    .is_some_and(|(message, me)| message.author.id == me);
                 self.open_menu(Anchor::Pointer(at), id, own, cx);
             }
             Stop::Guild(id) => self.open_context_menu(Target::Guild(id), at, cx),

@@ -612,6 +612,25 @@ impl Root {
                 if !super::plugin_hooks::questify::active()
                     || super::plugin_hooks::questify::should_preload_assets()
                 {
+                    // Queue small reward images before cover art. Video has its own playback path.
+                    let rewards: Vec<_> = self.quests.store.quests.iter()
+                        .filter_map(|q| quest_reward_primary_url(q).or_else(|| quest_game_tile_url(q)))
+                        .filter(|url| !is_video_asset(url))
+                        .collect();
+                    for url in rewards {
+                        self.request_image(reward_key(&url), url);
+                    }
+                    let decos: Vec<_> = self
+                        .quests
+                        .store
+                        .quests
+                        .iter()
+                        .filter(|q| quest_reward_primary_url(q).is_none())
+                        .filter_map(quest_collectible_decoration)
+                        .collect();
+                    for deco in decos {
+                        self.decoration_static_image_sync(&deco, 80);
+                    }
                     let wanted: Vec<String> = self
                         .quests
                         .store
@@ -624,7 +643,6 @@ impl Root {
                                     .as_deref()
                                     .filter(|a| !is_video_asset(a))
                                     .map(|a| quest_asset(&q.id, a)),
-                                quest_reward_primary_url(q).or_else(|| quest_game_tile_url(q)),
                                 q.config
                                     .assets_logotype_dark
                                     .as_deref()
@@ -639,17 +657,6 @@ impl Root {
                         if !self.images.contains_key(&url) {
                             self.request_image(url.clone(), url);
                         }
-                    }
-                    let decos: Vec<_> = self
-                        .quests
-                        .store
-                        .quests
-                        .iter()
-                        .filter(|q| quest_reward_primary_url(q).is_none())
-                        .filter_map(quest_collectible_decoration)
-                        .collect();
-                    for deco in decos {
-                        self.decoration_static_image_sync(&deco, 80);
                     }
                 }
                 self.questify_on_quests_fetched(&prev_ids, &prev_excluded, cx);
@@ -2000,7 +2007,6 @@ impl Root {
             None
         };
 
-        let square_reward = is_orbs || super::theme_layout().is_some();
         let reward_visual = if enrolled {
             let (reward_img, is_deco) = match reward_art {
                 Some(art) => (Some(art.image), art.is_avatar_decoration),
@@ -2012,7 +2018,7 @@ impl Root {
                 self.quest_reward_video_element(
                     quest,
                     68.,
-                    if square_reward { 0. } else { 9999. },
+                    34.,
                     cx,
                 )
             };
@@ -2054,7 +2060,7 @@ impl Root {
                 self.quest_reward_video_element(
                     quest,
                     80.,
-                    if square_reward { 0. } else { 8. },
+                    40.,
                     cx,
                 )
             };
@@ -4237,14 +4243,14 @@ impl Root {
         if let Some(q) = found.as_ref() {
             // Prefetch primary reward asset, collectible decoration, and game-tile fallback so the
             // video modal footer can display artwork immediately from `&self` without stalling.
-            if let Some(url) = quest_reward_primary_url(q) {
-                self.want_image(url.clone(), url, cx);
+            if let Some(url) = quest_reward_primary_url(q).filter(|url| !is_video_asset(url)) {
+                self.want_image(reward_key(&url), url, cx);
             }
             if let Some(deco) = quest_collectible_decoration(q) {
                 let _ = self.decoration_static_image(&deco, 48, cx);
             }
             if let Some(url) = quest_game_tile_url(q) {
-                self.want_image(url.clone(), url, cx);
+                self.want_image(reward_key(&url), url, cx);
             }
         }
         if let Some(url) = &reward_image
@@ -5065,7 +5071,7 @@ impl Root {
                     .relative()
                     .flex_none()
                     .size(px(48.))
-                    .rounded(px(control_radius))
+                    .rounded_full()
                     .border(px(modal_border_w))
                     .border_color(ring_border)
                     .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
@@ -5472,28 +5478,10 @@ impl Root {
     ) -> AnyElement {
         let size = props.size_px.unwrap_or(64.);
         let id_str = props.id.clone();
-        let has_learn = props.learn_more.is_some();
         let has_video = props.video.is_some();
         let has_image = props.image.is_some() || has_video;
-        let force_square = props.is_orbs || (!props.is_collectible_deco && super::theme_layout().is_some());
-        let outer_radius = if props.is_collectible_deco {
-            size / 2.
-        } else if force_square {
-            0.
-        } else if has_learn {
-            8.
-        } else {
-            4.
-        };
-        let inner_radius = if props.is_collectible_deco {
-            size / 2.
-        } else if force_square {
-            0.
-        } else if has_learn {
-            7.
-        } else {
-            3.
-        };
+        let outer_radius = size / 2.;
+        let inner_radius = (outer_radius - 1.).max(0.);
         let tile = div()
             .id(SharedString::from(id_str))
             .group("quest-reward-tile")
@@ -5772,16 +5760,19 @@ impl Root {
                 // MP4 reward artwork renders through `quest_reward_video_element`, never `want_image`.
                 return None;
             }
-            if let Some(image) = self.images.get(&url).cloned() {
+            if let Some(image) = self.images.get(&reward_key(&url))
+                .or_else(|| self.images.get(&url))
+                .cloned()
+            {
                 return Some(QuestRewardArt {
                     image,
                     is_avatar_decoration: false,
                 });
             }
-            if !self.images.retries.is_resting_permanent(&url) {
+            if !self.images.retries.is_resting_permanent(&reward_key(&url)) {
                 primary_exhausted = false;
                 if let Some(cx) = cx.as_deref_mut() {
-                    self.want_image(url.clone(), url, cx);
+                    self.want_image(reward_key(&url), url, cx);
                 }
             }
         }
@@ -5801,14 +5792,17 @@ impl Root {
             });
         }
         if let Some(url) = quest_game_tile_url(quest) {
-            if let Some(image) = self.images.get(&url).cloned() {
+            if let Some(image) = self.images.get(&reward_key(&url))
+                .or_else(|| self.images.get(&url))
+                .cloned()
+            {
                 return Some(QuestRewardArt {
                     image,
                     is_avatar_decoration: false,
                 });
             }
-            if let Some(cx) = cx.as_deref_mut() {
-                self.want_image(url.clone(), url, cx);
+            if primary_exhausted && let Some(cx) = cx.as_deref_mut() {
+                self.want_image(reward_key(&url), url, cx);
             }
         }
         None
@@ -5923,6 +5917,10 @@ pub(super) fn quest_reward_learn_more_text() -> String {
             .trim()
             .to_owned()
     }
+}
+
+fn reward_key(url: &str) -> String {
+    format!("quest-reward:{url}")
 }
 
 fn quest_asset(quest: &str, asset: &str) -> String {

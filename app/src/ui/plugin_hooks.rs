@@ -1906,11 +1906,11 @@ mod tests {
             .filter(|(name, _)| !name.ends_with("/plugins/registry.rs"))
             .map(|(_, text)| text.split("#[cfg(test)]").next().unwrap_or("").to_owned())
             .collect();
-        // Settings are read in the hooks only (`plugin_hooks.rs` and its modules), where a key's name cannot be
+        // MultiServerVC reads its settings in the shared routing module. Other reads are in the hooks (`plugin_hooks.rs` and its modules), where a key's name cannot be
         // some other string of the app.
         let hooks: String = sources()
             .into_iter()
-            .filter(|(name, _)| name.contains("/plugin_hooks"))
+            .filter(|(name, _)| name.contains("/plugin_hooks") || name.ends_with("/plugins/multi_server_vc.rs"))
             .map(|(_, text)| text.split("#[cfg(test)]").next().unwrap_or("").to_owned())
             .collect();
         for def in crate::plugins::DEFS {

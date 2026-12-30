@@ -148,11 +148,48 @@ pub(super) fn guarded<T>(build: impl FnOnce() -> T) -> Option<T> {
 pub(crate) struct OverlayView {
     root: WeakEntity<Root>,
     focus: gpui::FocusHandle,
+    last_render: Option<Instant>,
+    pending_refresh: bool,
+}
+
+impl OverlayView {
+    fn root_changed(&mut self, root: Entity<Root>, cx: &mut Context<Self>) {
+        let overlay = &root.read(cx).overlay;
+        if overlay.failed || crate::storage::is_capture_run() {
+            cx.notify();
+            return;
+        }
+        if overlay.shown.is_none() {
+            return;
+        }
+        // Pointer and animation frames are driven by this window. Coalesce bursts
+        // from unrelated main-window activity while the overlay is passive.
+        let delay = self.last_render.and_then(|last| {
+            std::time::Duration::from_millis(33).checked_sub(last.elapsed())
+        });
+        if overlay.locked && let Some(delay) = delay {
+            if !self.pending_refresh {
+                self.pending_refresh = true;
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(delay).await;
+                    let _ = this.update(cx, |view, cx| {
+                        view.pending_refresh = false;
+                        if view.root.upgrade().is_some_and(|root| root.read(cx).overlay.shown.is_some()) {
+                            cx.notify();
+                        }
+                    });
+                }).detach();
+            }
+        } else {
+            cx.notify();
+        }
+    }
 }
 
 impl Render for OverlayView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _native_ui = super::NativeUiGuard::enter();
+        self.last_render = Some(Instant::now());
         let area = window.viewport_size();
         let (width, height) = (f32::from(area.width), f32::from(area.height));
         // A panic while the overlay's elements are built closes the overlay window for the rest of the session; the
@@ -168,6 +205,9 @@ impl Render for OverlayView {
                         return Some((notice, false));
                     }
                     failed = true;
+                    return None;
+                }
+                if root.overlay.shown.is_none() && !crate::storage::is_capture_run() {
                     return None;
                 }
                 root.overlay.scale = window.scale_factor();
@@ -1569,11 +1609,13 @@ impl Root {
                     cx.new(|cx| {
                         if let Some(entity) = view.upgrade() {
                             // Whatever changes the call or the settings redraws this window too.
-                            cx.observe(&entity, |_, _, cx| cx.notify()).detach();
+                            cx.observe(&entity, OverlayView::root_changed).detach();
                         }
                         OverlayView {
                             root: view,
                             focus: cx.focus_handle(),
+                            last_render: None,
+                            pending_refresh: false,
                         }
                     })
                 },
@@ -4290,22 +4332,22 @@ impl Root {
             .relative()
             .w(px(width))
             .h(px(height))
-            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
+            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, window, _| {
                 this.overlay.pointer = (f32::from(event.position.x), f32::from(event.position.y));
                 if this.overlay_drag_move(event.position) {
-                    cx.notify();
+                    window.refresh();
                 }
                 if this.overlay.menu.as_ref().is_some_and(|menu| menu.sliding) && event.dragging() {
                     this.overlay_menu_slide(f32::from(event.position.x));
-                    cx.notify();
+                    window.refresh();
                 }
             }))
             .on_mouse_up(
                 gpui::MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, _, window, _| {
                     if this.overlay.drag.is_some() {
                         this.overlay_drag_end();
-                        cx.notify();
+                        window.refresh();
                     }
                     if let Some(menu) = this.overlay.menu.as_mut() {
                         menu.sliding = false;
@@ -4314,10 +4356,10 @@ impl Root {
             )
             .on_mouse_up_out(
                 gpui::MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, _, window, _| {
                     if this.overlay.drag.is_some() {
                         this.overlay_drag_end();
-                        cx.notify();
+                        window.refresh();
                     }
                 }),
             )

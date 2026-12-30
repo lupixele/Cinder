@@ -247,6 +247,10 @@ fn label_block_capped(
 }
 
 fn toggle_switch(this: &mut Root, key: &'static str, on: bool, cx: &mut Context<Root>) {
+    if key == crate::ui::whatsapp::ENABLED {
+        this.enable_whatsapp(!on, cx);
+        return;
+    }
     if key == "focus_mode" {
         this.toggle_focus_mode(cx);
         return;

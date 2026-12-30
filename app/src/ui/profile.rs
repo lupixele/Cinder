@@ -156,6 +156,7 @@ impl Root {
         left: bool,
         cx: &mut Context<Self>,
     ) {
+        if self.open_whatsapp_profile(user, cx) { return; }
         // Not in the pinned client: AlwaysExpandProfiles (Equicord `src/equicordplugins/alwaysExpandProfiles`) opens
         // the full profile in place of the popout (the popout's `openUserProfileModal` is called at once).
         if crate::plugin_on!("AlwaysExpandProfiles") {
@@ -210,6 +211,7 @@ impl Root {
     /// `user`'s name or avatar was pressed: the popout's reads start before the click lands. The official popout does
     /// the same on mouse down (`handlePreload` of module 453903 with the `preload` of module 342296).
     pub(super) fn press_profile(&mut self, user: Id) {
+        if self.whatsapp_profile_target(user).is_some() { return; }
         if self.stores.current_user.is_none() || crate::plugin_on!("AlwaysExpandProfiles") {
             return;
         }

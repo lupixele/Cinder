@@ -362,8 +362,9 @@ impl Root {
         self.send_ui.progress.get(&id).copied()
     }
 
-    fn me_json(&self) -> Value {
-        match &self.stores.current_user {
+    fn me_json(&self, channel: Id) -> Value {
+        let whatsapp = dc_whatsapp::ids::is_wa_id(channel).then(|| self.whatsapp_account());
+        match whatsapp.as_ref().or(self.stores.current_user.as_ref()) {
             Some(me) => json!({
                 "id": me.id.to_string(),
                 "username": me.username,
@@ -554,6 +555,9 @@ impl Root {
     }
 
     fn send_with_nonce(&mut self, channel: Id, nonce: String, parts: Parts) -> Option<Id> {
+        if self.wa_posting_restriction(channel).is_some() {
+            return None;
+        }
         let Parts {
             content,
             files,
@@ -612,7 +616,7 @@ impl Root {
             None => chrono::Utc::now(),
         };
         let mut value =
-            local_message_value(id, &nonce, channel, shown_text, self.me_json(), reply, now);
+            local_message_value(id, &nonce, channel, shown_text, self.me_json(channel), reply, now);
         if silent {
             value["flags"] = json!(dc_state::SUPPRESS_NOTIFICATIONS_FLAG);
         }
@@ -1076,11 +1080,8 @@ impl Root {
         let Some(id) = self.send_ui.id_of_nonce_in_channel(channel, nonce.as_ref()) else {
             return false;
         };
-        let mine = self
-            .stores
-            .current_user
-            .as_ref()
-            .is_some_and(|me| json_id(&data["author"]["id"]) == Some(me.id));
+        let mine = self.chat_self_id(channel)
+            .is_some_and(|id| json_id(&data["author"]["id"]) == Some(id));
         let real_id = json_id(&data["id"]);
         if mine && self.send_ui.remove_send(id).is_some() {
             if real_id != Some(id) {
@@ -1354,7 +1355,7 @@ impl Root {
                     &nonce,
                     channel,
                     &send.content,
-                    self.me_json(),
+                    self.me_json(channel),
                     send.reply,
                     chrono::Utc::now(),
                 );
