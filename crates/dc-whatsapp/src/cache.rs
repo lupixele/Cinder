@@ -620,7 +620,11 @@ impl WaCache {
         let mut restored = Vec::new();
         for m in incoming {
             if let Some(old) = by_id.get_mut(&m.wa_id) {
-                let media = old.media.is_none() && m.media.is_some();
+                let media = m.media.as_ref().is_some_and(|incoming| {
+                    old.media
+                        .as_ref()
+                        .is_none_or(|existing| !existing.can_download() && incoming.can_download())
+                });
                 let preview = old.preview.is_none() && m.preview.is_some() && !old.edited;
                 if media { old.media = m.media; }
                 if preview { old.preview = m.preview; }
@@ -730,15 +734,20 @@ impl WaCache {
         Some(removed.synthetic_id)
     }
 
-    /// Returns a page of messages in newest-first order (matching Discord REST).
+    /// Returns the pagination anchor and a page of older messages in newest-first order.
     pub fn load_page(
         &mut self,
         channel_id: u64,
         before_id: Option<u64>,
         limit: usize,
-    ) -> Vec<WaMessage> {
+    ) -> (Option<WaMessage>, Vec<WaMessage>) {
         let mut msgs = self.read_chat_messages(channel_id);
+        let mut anchor = None;
         if let Some(before) = before_id {
+            anchor = msgs
+                .iter()
+                .find(|message| message.synthetic_id == before)
+                .cloned();
             msgs.retain(|m| m.synthetic_id < before);
         }
         msgs.reverse();
@@ -749,7 +758,7 @@ impl WaCache {
         for message in &mut msgs {
             self.refresh_author(message);
         }
-        msgs
+        (anchor, msgs)
     }
 
     fn refresh_author(&self, message: &mut WaMessage) {
@@ -895,7 +904,7 @@ mod tests {
         cache.upsert_contact(jid, Some("Saved contact"), Some("Other name"), 0);
         cache.save_index();
         let mut cache = WaCache::open(dir.clone());
-        let msg = cache.load_page(chat.channel_id, None, 1).pop().unwrap();
+        let msg = cache.load_page(chat.channel_id, None, 1).1.pop().unwrap();
         let json = to_discord_message_json(&msg, None, None, None);
         assert_eq!(json["author"]["username"], "+15550001234");
         assert_eq!(json["author"]["global_name"], "Saved contact");
@@ -914,7 +923,7 @@ mod tests {
             row.sender_jid = sender.clone();
             row.sender_name = "~Taylor".into();
             cache.merge_history_messages(channel, vec![row]);
-            let loaded = cache.load_page(channel, None, 1).pop().unwrap();
+            let loaded = cache.load_page(channel, None, 1).1.pop().unwrap();
             assert_eq!(cache.sender_groups[&uid], group);
             assert_eq!(cache.index.id_to_jid[&uid], sender);
             assert_eq!(loaded.sender_name, "Taylor");
@@ -1100,7 +1109,7 @@ mod tests {
             sender_name: "Me".into(),
             from_me: true,
             timestamp_ms: 1_700_000_002_000,
-            content: "second".into(),
+            content: "[Document: workbook.xlsx]".into(),
             edited: false,
             edited_at_ms: None,
             reply_to_wa_id: Some("w1".into()),
@@ -1108,6 +1117,45 @@ mod tests {
             reactions: Vec::new(),
         };
         cache.merge_history_messages(chat.channel_id, vec![m2.clone(), m1.clone()]);
+        assert!(m2.needs_history_media());
+        let json = to_discord_message_json(&m2, None, None, None);
+        assert_eq!(json["attachments"][0]["filename"], "workbook.xlsx");
+        assert_eq!(json["attachments"][0]["url"], "");
+        assert_eq!(json["content"], "");
+
+        let mut document = waproto::whatsapp::Message::default();
+        let doc = document.document_message.get_or_insert_default();
+        doc.file_name = Some("workbook.xlsx".into());
+        doc.file_length = Some(15_000);
+        let mut replay = m2.clone();
+        replay.media = crate::media::Media::extract(&document);
+        assert!(replay.media.is_some());
+        assert!(replay.needs_history_media());
+        assert_eq!(
+            cache
+                .merge_history_messages(chat.channel_id, vec![replay.clone()])
+                .len(),
+            1
+        );
+
+        let doc = document.document_message.get_or_insert_default();
+        doc.file_length = None;
+        doc.direct_path = Some("/test".into());
+        doc.media_key = Some(vec![1; 32].into());
+        doc.file_sha256 = Some(vec![2; 32].into());
+        doc.file_enc_sha256 = Some(vec![3; 32].into());
+        replay.media = crate::media::Media::extract(&document);
+        let restored = cache.merge_history_messages(chat.channel_id, vec![replay]);
+        assert_eq!(restored.len(), 1);
+        assert!(!restored[0].needs_history_media());
+        let json = to_discord_message_json(&restored[0], None, None, None);
+        assert_eq!(json["attachments"][0]["filename"], "workbook.xlsx");
+        assert_eq!(
+            json["attachments"][0]["url"],
+            format!("wa://media/{}/{}", chat.channel_id, m2.synthetic_id)
+        );
+        assert_eq!(json["content"], "");
+
         let mut proto = waproto::whatsapp::Message::default();
         let mut image = waproto::whatsapp::message::ImageMessage::default();
         image.jpeg_thumbnail = Some(vec![255, 216, 255, 217]);
@@ -1122,10 +1170,14 @@ mod tests {
         assert!(json["attachments"][0]["url"].as_str().unwrap().ends_with("/preview"));
         cache.save_index();
 
-        let page = cache.load_page(chat.channel_id, None, 10);
+        let (anchor, page) = cache.load_page(chat.channel_id, None, 10);
+        assert!(anchor.is_none());
         assert_eq!(page.len(), 2);
         assert_eq!(page[0].wa_id, "w2");
         assert_eq!(page[1].wa_id, "w1");
+        let (anchor, page) = cache.load_page(chat.channel_id, Some(m2.synthetic_id), 10);
+        assert_eq!(anchor.unwrap().synthetic_id, m2.synthetic_id);
+        assert_eq!(page[0].synthetic_id, m1.synthetic_id);
 
         let edited = cache
             .apply_edit(jid, "w2", "second edited".into(), 1_700_000_003_000)

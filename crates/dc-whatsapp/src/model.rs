@@ -249,9 +249,24 @@ impl Preview {
 
 impl WaMessage {
     pub fn needs_history_media(&self) -> bool {
-        self.media.is_none() && self.preview.is_none() &&
-            (self.content == "[Image]" || self.content.starts_with("[Image] ")
-             || self.content.contains("https://") || self.content.contains("http://"))
+        if let Some(media) = &self.media {
+            return !media.can_download();
+        }
+        self.legacy_document_name().is_some()
+            || self.content.starts_with("[Document] ")
+            || self.preview.is_none()
+                && (self.content == "[Image]"
+                    || self.content.starts_with("[Image] ")
+                    || self.content.contains("https://")
+                    || self.content.contains("http://"))
+    }
+
+    fn legacy_document_name(&self) -> Option<&str> {
+        let name = self
+            .content
+            .strip_prefix("[Document: ")?
+            .strip_suffix(']')?;
+        (!name.trim().is_empty()).then_some(name)
     }
 }
 
@@ -329,11 +344,7 @@ pub fn extract_message_content(msg: &wa::Message) -> Option<String> {
         return Some("[Sticker]".to_owned());
     }
     if let Some(doc) = base.document_message.as_option() {
-        let name = doc
-            .file_name
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("file");
+        let name = crate::media::safe_filename(crate::media::document_name(doc));
         return Some(format!("[Document: {name}]"));
     }
     if base.contact_message.as_option().is_some()
@@ -384,8 +395,9 @@ fn attachment_caption<'a>(text: &'a str, filename: Option<&str>) -> &'a str {
         return prefix.trim_end();
     }
     for (marker, named) in [("[Document]", "[Document: "), ("[Image]", "[Image: ")] {
+        let named_file = last.strip_prefix(named).and_then(|s| s.strip_suffix(']'));
         if last == marker
-            || last.strip_prefix(named).and_then(|s| s.strip_suffix(']')) == Some(filename)
+            || named_file.is_some_and(|name| crate::media::safe_filename(name) == filename)
             || last.strip_prefix(marker).map(str::trim) == Some(filename)
         {
             return prefix.trim_end();
@@ -472,11 +484,24 @@ pub fn to_discord_message_json(
 
     let preview_url = format!("wa://media/{}/{}/preview", msg.channel_id, msg.synthetic_id);
     let mut embeds = Vec::new();
-    let mut attachments: Vec<_> = msg.media.iter().map(|m| {
-        let url=format!("wa://media/{}/{}",msg.channel_id,msg.synthetic_id);
-        json!({"id":msg.synthetic_id.to_string(),"filename":m.filename,"size":m.size,"content_type":m.mime,
-               "url":url,"proxy_url":url,"width":m.width,"height":m.height})
-    }).collect();
+    let mut attachments = Vec::new();
+    if let Some(media) = &msg.media {
+        let url = if media.can_download() {
+            format!("wa://media/{}/{}", msg.channel_id, msg.synthetic_id)
+        } else {
+            String::new()
+        };
+        attachments.push(json!({
+            "id": msg.synthetic_id.to_string(), "filename": media.filename, "size": media.size,
+            "content_type": media.mime, "url": url, "proxy_url": url,
+            "width": media.width, "height": media.height,
+        }));
+    } else if let Some(name) = msg.legacy_document_name() {
+        attachments.push(json!({
+            "id": msg.synthetic_id.to_string(), "filename": crate::media::safe_filename(name),
+            "url": "", "proxy_url": "",
+        }));
+    }
     if let Some(preview) = &msg.preview {
         if let Some(link) = &preview.link {
             let mut card = json!({"type":"link", "url":link, "title":preview.title, "description":preview.description});

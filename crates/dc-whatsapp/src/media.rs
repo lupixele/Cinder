@@ -15,7 +15,7 @@ pub struct Media {
     kind: String,
     pub filename: String,
     pub mime: String,
-    pub size: u64,
+    pub size: Option<u64>,
     pub width: Option<u32>,
     pub height: Option<u32>,
     path: String,
@@ -46,7 +46,7 @@ impl Downloadable for Media {
         Some(&self.hash)
     }
     fn file_length(&self) -> Option<u64> {
-        Some(self.size)
+        self.size
     }
     fn app_info(&self) -> MediaType {
         match self.kind.as_str() {
@@ -60,6 +60,13 @@ impl Downloadable for Media {
 }
 
 impl Media {
+    pub(crate) fn can_download(&self) -> bool {
+        self.path.starts_with('/')
+            && self.key.len() == 32
+            && self.hash.len() == 32
+            && self.encrypted_hash.len() == 32
+    }
+
     pub fn extract(message: &wa::Message) -> Option<Self> {
         if message.is_view_once() {
             return None;
@@ -99,7 +106,7 @@ impl Media {
                 (
                     a,
                     "document",
-                    a.file_name.as_deref().unwrap_or("document"),
+                    document_name(a),
                     a.mimetype.as_deref(),
                     None,
                     None,
@@ -107,39 +114,46 @@ impl Media {
             } else {
                 return None;
             };
-        let filename = name
-            .rsplit(['/', '\\'])
-            .next()
-            .filter(|s| !matches!(*s, "" | "." | ".."))
-            .unwrap_or("file")
-            .replace(':', "_");
-        Some(Self {
+        let media = Self {
             kind: kind.into(),
-            filename,
-            mime: mime.unwrap_or(match kind {
-                "image" => "image/jpeg",
-                "sticker" => "image/webp",
-                _ => "application/octet-stream",
-            }).into(),
-            width: width.filter(|v| *v > 0).or_else(|| matches!(kind, "image" | "sticker").then_some(320)),
-            height: height.filter(|v| *v > 0).or_else(|| matches!(kind, "image" | "sticker").then_some(240)),
-            size: data.file_length()?,
-            path: data.direct_path()?.into(),
-            key: data.media_key()?.into(),
-            hash: data.file_sha256()?.into(),
-            encrypted_hash: data.file_enc_sha256()?.into(),
-        })
+            filename: safe_filename(name),
+            mime: mime
+                .unwrap_or(match kind {
+                    "image" => "image/jpeg",
+                    "sticker" => "image/webp",
+                    _ => "application/octet-stream",
+                })
+                .into(),
+            width: width
+                .filter(|v| *v > 0)
+                .or_else(|| matches!(kind, "image" | "sticker").then_some(320)),
+            height: height
+                .filter(|v| *v > 0)
+                .or_else(|| matches!(kind, "image" | "sticker").then_some(240)),
+            size: data.file_length(),
+            path: data.direct_path().unwrap_or_default().into(),
+            key: data.media_key().unwrap_or_default().into(),
+            hash: data.file_sha256().unwrap_or_default().into(),
+            encrypted_hash: data.file_enc_sha256().unwrap_or_default().into(),
+        };
+        (kind == "document" || media.can_download()).then_some(media)
     }
 
     pub async fn download(&self, client: Option<&Client>, root: &Path, preview_limit: Option<u64>) -> Result<Vec<u8>, String> {
         let limit = preview_limit.unwrap_or(LIMIT).min(LIMIT);
-        if self.size > limit || self.hash.len() != 32 {
-            return Err("Invalid or oversized attachment".into());
+        if !self.can_download() {
+            return Err("WhatsApp did not supply the attachment download details".into());
+        }
+        if self.size.is_some_and(|size| size > limit) {
+            return Err("Oversized attachment".into());
         }
         let name: String = self.hash.iter().map(|b| format!("{b:02x}")).collect();
         let path = root.join(name);
-        if let Ok(bytes) = tokio::fs::read(&path).await
-            && bytes.len() as u64 == self.size
+        if let Ok(metadata) = tokio::fs::metadata(&path).await
+            && metadata.len() <= limit
+            && self.size.is_none_or(|size| metadata.len() == size)
+            && let Ok(bytes) = tokio::fs::read(&path).await
+            && bytes.len() as u64 == metadata.len()
         {
             return Ok(bytes);
         }
@@ -165,6 +179,24 @@ impl Media {
         }
         Ok(bytes)
     }
+}
+
+pub(crate) fn document_name(document: &wa::message::DocumentMessage) -> &str {
+    document
+        .file_name
+        .as_deref()
+        .filter(|name| !name.trim().is_empty())
+        .or(document.title.as_deref())
+        .unwrap_or("file")
+}
+
+pub(crate) fn safe_filename(name: &str) -> String {
+    name.rsplit(['/', '\\'])
+        .next()
+        .map(str::trim)
+        .filter(|name| !matches!(*name, "" | "." | ".."))
+        .unwrap_or("file")
+        .replace(':', "_")
 }
 
 pub async fn upload(
@@ -246,7 +278,7 @@ mod tests {
         a.file_enc_sha256 = Some(vec![3; 32].into());
         a.mimetype = Some("image/jpeg".into());
         let media = Media::extract(&msg).unwrap();
-        assert_eq!(media.size, 10);
+        assert_eq!(media.size, Some(10));
         assert_eq!(
             serde_json::from_slice::<Media>(&serde_json::to_vec(&media).unwrap()).unwrap(),
             media

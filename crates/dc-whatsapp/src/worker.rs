@@ -299,23 +299,35 @@ pub fn spawn(
                         LoadKind::Initial => None,
                         LoadKind::Before(id) => Some(id),
                     };
-                    let messages = state
+                    let (cursor, messages) = state
                         .cache
                         .lock()
                         .await
                         .load_page(channel_id, before_id, limit);
-                    // History is returned before the anchor. Limit recovery to pages
-                    // actually opened, once per anchor per session.
-                    if let (Some(client), Some(anchor)) = (state.client.clone(), messages.first())
-                        && messages.iter().skip(1).any(WaMessage::needs_history_media)
+                    // History precedes the anchor. A pagination cursor is newer than
+                    // the entire page, so the first file on that page can recover too.
+                    let (anchor, eligible) = if let Some(cursor) = cursor.as_ref() {
+                        (Some(cursor), messages.as_slice())
+                    } else if let Some((first, rest)) = messages.split_first() {
+                        (Some(first), rest)
+                    } else {
+                        (None, messages.as_slice())
+                    };
+                    // Limit recovery to pages actually opened, once per anchor per session.
+                    if let (Some(client), Some(anchor)) = (state.client.clone(), anchor)
+                        && eligible.iter().any(WaMessage::needs_history_media)
                         && let Ok(jid) = anchor.chat_jid.parse::<Jid>()
                         && history_requests.insert((channel_id, anchor.synthetic_id))
                     {
                         let (id, mine, ts) = (anchor.wa_id.clone(), anchor.from_me, anchor.timestamp_ms);
                         let count = messages.len().min(100) as i32;
                         tokio::spawn(async move {
-                            if client.fetch_message_history(&jid, &id, mine, ts as i64, count).await.is_err() {
-                                debug!("WhatsApp preview history unavailable");
+                            if client
+                                .fetch_message_history(&jid, &id, mine, ts as i64, count)
+                                .await
+                                .is_err()
+                            {
+                                debug!("WhatsApp media history unavailable");
                             }
                         });
                     }
