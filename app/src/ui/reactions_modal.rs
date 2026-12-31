@@ -96,17 +96,7 @@ pub(super) fn burst_tab_alphas(selected: bool, opacity: f32) -> (f32, f32) {
     }
 }
 
-pub(super) fn encode(text: &str) -> String {
-    text.bytes()
-        .map(|byte| {
-            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~' | b':') {
-                (byte as char).to_string()
-            } else {
-                format!("%{byte:02X}")
-            }
-        })
-        .collect()
-}
+pub(super) use crate::net::reaction_segment as encode;
 
 impl Root {
     pub(super) fn open_view_reactions(&mut self, message: Message, cx: &mut Context<Self>) {

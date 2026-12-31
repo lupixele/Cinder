@@ -738,6 +738,22 @@ impl Root {
                 );
                 self.apply_wa_read_position(chat.channel_id, chat.last_message_id, chat.read_through);
             }
+            WaEvent::ReactionsUpdated { channel_id, message_id, reactions } => {
+                let summary = dc_whatsapp::model::reaction_summary(&reactions, Some(&self.whatsapp.own_jid));
+                self.apply_update(Update::Dispatch {
+                    name: "MESSAGE_UPDATE".to_owned(),
+                    data: serde_json::json!({
+                        "channel_id": channel_id.to_string(),
+                        "id": message_id.to_string(),
+                        "reactions": summary,
+                    }),
+                }, cx);
+            }
+            WaEvent::ReactionFailed => {
+                if self.whatsapp_only_view() {
+                    self.put_app_toast("Could not update WhatsApp reaction.".to_owned(), false, cx);
+                }
+            }
             WaEvent::MessageEdited(message) => {
                 if !self.whatsapp.enabled {
                     return;

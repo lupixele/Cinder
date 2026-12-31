@@ -1011,11 +1011,12 @@ impl Root {
         if let Some(index) = ids.iter().position(|id| Some(*id) == active) {
             ids[..=index].rotate_right(1);
         }
+        let whatsapp = matches!(target, Target::Reaction { channel, .. } if dc_whatsapp::ids::is_wa_id(channel));
         let external = nitro_packs::intention_allows_packs(target);
         let guilds = ids
             .iter()
             .copied()
-            .filter(|id| external || Some(*id) == active)
+            .filter(|id| !whatsapp && (external || Some(*id) == active))
             .filter_map(|id| self.stores.guild(id));
         let declutter_emoji = super::plugin_hooks::declutter::hides_unavailable_emoji_picker();
         let packs_enabled = nitro_packs::experiment_enabled(self)
@@ -1086,7 +1087,7 @@ impl Root {
         let item_allowed = |item: &Item| -> bool {
             match item {
                 Item::Custom { id, animated, .. } => {
-                    (external
+                    !whatsapp && (external
                         || active
                             .and_then(|id| self.stores.guild(id))
                             .is_some_and(|g| g.has_emoji(*id)))
@@ -1297,7 +1298,8 @@ impl Root {
         }
         let hovered = first_cell(&rows);
         // Not in the pinned client: SuperReactionTweaks' `superReactByDefault` (`plugin_hooks/super_reaction_tweaks.rs`).
-        let burst = matches!(target, Target::Reaction { .. }) && self.super_react_by_default();
+        let burst = matches!(target, Target::Reaction { channel, .. } if !dc_whatsapp::ids::is_wa_id(channel))
+            && self.super_react_by_default();
         self.picker = Some(Picker {
             resize: None,
             width: PICKER_WIDTH,
@@ -1567,6 +1569,12 @@ impl Root {
             && let Item::Custom { id, animated, .. } = &item
             && self.picker_item_locked(*id, *animated)
         {
+            if let Target::Reaction { channel, message } = target
+                && let Some(reason) = self.reaction_nitro_notice(channel, message, *id, burst)
+            {
+                self.put_app_toast(reason.to_owned(), false, cx);
+                return;
+            }
             let is_reaction = matches!(target, Target::Reaction { .. });
             if let Some(p) = self.picker.as_mut() {
                 p.inline_nitro_upsell = Some(classify_emoji_picker_upsell(
@@ -1728,7 +1736,6 @@ impl Root {
                 self.set_gift_confetti(glyph, name, id);
             }
             Target::Reaction { channel, message } => {
-                self.reactions_used.push((usage_key, now_ms()));
                 self.send_and_apply_reaction(
                     channel,
                     message,
@@ -2318,6 +2325,8 @@ impl Root {
         play: bool,
         locked: bool,
     ) -> AnyElement {
+        use gpui::StyledImage as _;
+        let pixels = super::media_image::emoji_pixels(size, self.ui_scale.get());
         let poster = self
             .images
             .get(&item.image_key(tone))
@@ -2345,7 +2354,7 @@ impl Root {
             });
         let Some((id, image)) = motion else {
             return match poster {
-                Some(image) => img(image.clone())
+                Some(image) => img(image.clone()).max_decode_side(pixels)
                     .size(px(size))
                     .flex_none()
                     .when(locked, |art| art.opacity(0.45))
@@ -2353,10 +2362,8 @@ impl Root {
                 None => div().size(px(size)).flex_none().into_any_element(),
             };
         };
-        // Both paints use the larger cell's decode size. Alternating 28/40 on a shared
-        // tile would invalidate the decoder twice on every frame.
-        let pixels = (40. * self.ui_scale.get().max(1.)).ceil() as u32;
-        let key = format!("emoji-preview:{id}");
+        // The picker cell and inspector can both be visible. Keep independent decode sizes.
+        let key = format!("emoji-preview:{id}:{pixels}");
         let ready = self
             .gif_tiles
             .borrow()
@@ -2916,7 +2923,7 @@ impl Root {
                         )
                     }),
             )
-            .when(reaction, |this| {
+            .when(reaction && !self.whatsapp_only_view(), |this| {
                 // `label_pfW0SY`: the Super Reactions toggle, a 32px circle.
                 let burst = self.picker.as_ref().is_some_and(|picker| picker.burst);
                 this.child(

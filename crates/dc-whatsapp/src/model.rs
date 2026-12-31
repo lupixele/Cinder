@@ -4,7 +4,7 @@ use crate::ids;
 use chrono::{DateTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use wacore::proto_helpers::MessageExt;
 use waproto::whatsapp as wa;
 
@@ -399,6 +399,45 @@ fn attachment_caption<'a>(text: &'a str, filename: Option<&str>) -> &'a str {
     text
 }
 
+/// A stable order keeps reaction pills in place on updates from linked devices.
+pub fn reaction_summary(reactions: &[WaReaction], own_jid: Option<&str>) -> Vec<Value> {
+    let mut reaction_counts: BTreeMap<&str, (usize, bool)> = BTreeMap::new();
+    for r in reactions {
+        let entry = reaction_counts
+            .entry(r.emoji.as_str())
+            .or_insert((0, false));
+        entry.0 += 1;
+        if r.sender_jid == "me" || own_jid == Some(r.sender_jid.as_str()) {
+            entry.1 = true;
+        }
+    }
+    reaction_counts
+        .into_iter()
+        .map(|(emoji, (count, me))| {
+            json!({
+                "count": count,
+                "me": me,
+                "emoji": { "id": Value::Null, "name": emoji }
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn linked_reactions_keep_counts_and_identity_in_stable_order() {
+    let make = |sender: &str, emoji: &str| WaReaction {
+        sender_jid: sender.to_owned(), emoji: emoji.to_owned(),
+    };
+    let mut entries = vec![make("peer", "z"), make("self", "z"), make("other", "a")];
+    let summary = reaction_summary(&entries, Some("self"));
+    entries.reverse();
+    assert_eq!(summary, reaction_summary(&entries, Some("self")));
+    assert_eq!(summary[1]["count"], 2);
+    assert_eq!(summary[1]["me"], true);
+    assert_eq!(summary[0]["me"], false);
+    assert!(reaction_summary(&[], Some("self")).is_empty());
+}
+
 /// Converts a WhatsApp message into a Discord REST/Gateway message JSON object.
 pub fn to_discord_message_json(
     msg: &WaMessage,
@@ -430,27 +469,6 @@ pub fn to_discord_message_json(
             .to_owned();
         (uid, phone, display)
     };
-
-    let mut reaction_counts: HashMap<&str, (usize, bool)> = HashMap::new();
-    for r in &msg.reactions {
-        let entry = reaction_counts
-            .entry(r.emoji.as_str())
-            .or_insert((0, false));
-        entry.0 += 1;
-        if r.sender_jid == "me" || own_jid == Some(r.sender_jid.as_str()) {
-            entry.1 = true;
-        }
-    }
-    let reactions_json: Vec<Value> = reaction_counts
-        .into_iter()
-        .map(|(emoji, (count, me))| {
-            json!({
-                "count": count,
-                "me": me,
-                "emoji": { "id": Value::Null, "name": emoji }
-            })
-        })
-        .collect();
 
     let preview_url = format!("wa://media/{}/{}/preview", msg.channel_id, msg.synthetic_id);
     let mut embeds = Vec::new();
@@ -496,7 +514,7 @@ pub fn to_discord_message_json(
         "mention_roles": [],
         "attachments": attachments,
         "embeds": embeds,
-        "reactions": reactions_json,
+        "reactions": reaction_summary(&msg.reactions, own_jid),
         "pinned": false,
         "type": if msg.reply_to_synthetic_id.is_some() { 19 } else { 0 },
         "author": {

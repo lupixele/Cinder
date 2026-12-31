@@ -3056,7 +3056,6 @@ impl Root {
                                 );
                                 return;
                             }
-                            this.track_reaction(&route_emoji);
                             this.send_and_apply_reaction(
                                 id,
                                 id,

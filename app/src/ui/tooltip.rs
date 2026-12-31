@@ -1350,20 +1350,6 @@ impl Root {
                 route,
                 reactions,
             } => {
-                let guild = self.reaction_guild(*channel);
-                let names = super::reaction_tip::names_with(
-                    self.fetched.get(fetch_key)?,
-                    |user| self.reactor_hidden(user.id),
-                    |user| {
-                        // Not in the pinned client: ShowMeYourName's names (`plugin_hooks/show_me_your_name.rs`).
-                        self.smyn_first_name(
-                            user,
-                            guild,
-                            super::plugin_hooks::show_me_your_name::Place::Reactions,
-                        )
-                        .unwrap_or_else(|| self.reactor_display_name(*channel, user))
-                    },
-                );
                 // The pill's count as it is now (`r?.count`, `r?.burst_count` of the message), so a reaction
                 // toggled while the popout is open reads at once.
                 let count = self
@@ -1385,7 +1371,26 @@ impl Root {
                         };
                         live as usize
                     });
-                let runs = super::reaction_tip::runs(label, &names, count, burst.is_some())?;
+                let whatsapp = dc_whatsapp::ids::is_wa_id(*channel);
+                let runs = if whatsapp {
+                    vec![(format!("{label} × {count}"), false)]
+                } else {
+                    let guild = self.reaction_guild(*channel);
+                    let names = super::reaction_tip::names_with(
+                        self.fetched.get(fetch_key)?,
+                        |user| self.reactor_hidden(user.id),
+                        |user| {
+                            // Not in the pinned client: ShowMeYourName's names (`plugin_hooks/show_me_your_name.rs`).
+                            self.smyn_first_name(
+                                user,
+                                guild,
+                                super::plugin_hooks::show_me_your_name::Place::Reactions,
+                            )
+                            .unwrap_or_else(|| self.reactor_display_name(*channel, user))
+                        },
+                    );
+                    super::reaction_tip::runs(label, &names, count, burst.is_some())?
+                };
                 // `reactionTooltipInner:hover a`: the link is underlined while the pointer is on the emoji and text.
                 let hovered = self.tip_inner_hover;
                 let mut text = String::new();
@@ -1409,20 +1414,15 @@ impl Root {
                 }
                 let text = gpui::StyledText::new(text).with_highlights(highlights);
                 let animate = self.pref_on("animate_emojis", true) && !super::motion::reduced();
-                let image = self
-                    .images
-                    .get(emoji)
-                    .or_else(|| {
-                        emoji.strip_prefix("emoji-id:").and_then(|id| {
-                            animate
-                                .then(|| self.images.get(&format!("custom-animated:{id}")))
-                                .flatten()
-                                .or_else(|| self.images.get(&format!("custom:{id}")))
-                        })
-                    })
+                let custom = emoji.strip_prefix("emoji-id:");
+                let image = custom.filter(|_| animate)
+                    .and_then(|id| self.images.get(&format!("custom-animated:{id}")))
+                    .or_else(|| self.images.get(emoji))
+                    .or_else(|| custom.and_then(|id| self.images.get(&format!("custom:{id}"))))
                     .cloned();
                 let scale = self.ui_scale.get().max(1.);
-                let pixels = (32. * scale).round().max(1.) as u32;
+                use gpui::StyledImage as _;
+                let pixels = super::media_image::emoji_pixels(32., scale);
                 // `reactionTooltipInner_5l5ajC` (or `burstReactionTooltipMessage_5l5ajC` in
                 // `burstReactionTooltipInner_5l5ajC`): the emoji and the sentence, which open the Reactions modal.
                 let root = self.weak.clone();
@@ -1434,35 +1434,37 @@ impl Root {
                     .id("reaction-tooltip-inner")
                     .flex()
                     .items_center()
-                    .cursor_pointer()
-                    .on_hover(move |inside: &bool, _, cx| {
-                        let inside = *inside;
-                        let _ = hover_root.update(cx, |this, cx| {
-                            if this.tip_inner_hover != inside {
-                                this.tip_inner_hover = inside;
-                                this.wake_tips(cx);
-                            }
-                        });
-                    })
-                    .on_click(move |_, _, cx| {
-                        let _ = root.update(cx, |this, cx| {
-                            this.open_reactions_from_tip(
-                                channel,
-                                message_id,
-                                &click_route,
-                                burst_kind,
-                                if opened_with.is_empty() {
-                                    vec![super::reaction_tip::pill_reaction(
+                    .when(!whatsapp, |tip| {
+                        tip.cursor_pointer()
+                            .on_hover(move |inside: &bool, _, cx| {
+                                let inside = *inside;
+                                let _ = hover_root.update(cx, |this, cx| {
+                                    if this.tip_inner_hover != inside {
+                                        this.tip_inner_hover = inside;
+                                        this.wake_tips(cx);
+                                    }
+                                });
+                            })
+                            .on_click(move |_, _, cx| {
+                                let _ = root.update(cx, |this, cx| {
+                                    this.open_reactions_from_tip(
+                                        channel,
+                                        message_id,
                                         &click_route,
                                         burst_kind,
-                                        count,
-                                    )]
-                                } else {
-                                    opened_with.to_vec()
-                                },
-                                cx,
-                            );
-                        });
+                                        if opened_with.is_empty() {
+                                            vec![super::reaction_tip::pill_reaction(
+                                                &click_route,
+                                                burst_kind,
+                                                count,
+                                            )]
+                                        } else {
+                                            opened_with.to_vec()
+                                        },
+                                        cx,
+                                    );
+                                });
+                            })
                     })
                     .child(
                         div()
@@ -1484,7 +1486,7 @@ impl Root {
                                         },
                                     )
                                 } else {
-                                    gpui::img(image).size(px(32.)).into_any_element()
+                                    gpui::img(image).max_decode_side(pixels).size(px(32.)).into_any_element()
                                 }
                             })),
                     )

@@ -136,6 +136,8 @@ pub enum WaEvent {
         chat: WaChat,
     },
     MessageEdited(WaMessage),
+    ReactionFailed,
+    ReactionsUpdated { channel_id: u64, message_id: u64, reactions: Vec<crate::model::WaReaction> },
     MessageDeleted {
         channel_id: u64,
         message_id: u64,
@@ -544,53 +546,25 @@ pub fn spawn(
                         }
                     });
                 }
-                WaCommand::React {
-                    channel_id: _,
-                    message_id,
-                    emoji,
-                    add,
-                } => {
-                    let Some(client) = state.client.clone() else {
-                        continue;
+                WaCommand::React { channel_id, message_id, emoji, add } => {
+                let Some(client) = state.client.clone() else {
+                    let _ = evt_tx.send(WaEvent::ReactionFailed);
+                    continue;
+                };
+                let cache = Arc::clone(&state.cache);
+                let tx = evt_tx.clone();
+                tokio::spawn(async move {
+                    let text = if add { emoji.as_str() } else { "" };
+                    let event = match send_reaction(&client, &cache, channel_id, message_id, text).await {
+                        Some(updated) => WaEvent::ReactionsUpdated {
+                            channel_id, message_id, reactions: updated.reactions,
+                        },
+                        None => WaEvent::ReactionFailed,
                     };
-                    let cache = Arc::clone(&state.cache);
-                    let tx = evt_tx.clone();
-                    tokio::spawn(async move {
-                        let (lookup, own_jid) = {
-                            let guard = cache.lock().await;
-                            (
-                                guard.index.msg_lookup.get(&message_id).cloned(),
-                                guard.index.own_jid.clone(),
-                            )
-                        };
-                        let Some((chat_jid_str, wa_id)) = lookup else {
-                            return;
-                        };
-                        let Ok(to_jid) = chat_jid_str.parse::<Jid>() else {
-                            return;
-                        };
-                        let reaction_text = if add { emoji.as_str() } else { "" };
-                        let mut key = wa::MessageKey::default();
-                        key.remote_jid = Some(chat_jid_str.clone());
-                        key.id = Some(wa_id.clone());
-                        key.from_me = Some(false);
-                        let msg = wacore::proto_helpers::build_reaction_message(
-                            key,
-                            reaction_text,
-                            i64::try_from(now_ms()).unwrap_or(0),
-                        );
-                        if client.send_message(to_jid, msg).await.is_ok() {
-                            let sender = if own_jid.is_empty() { "me" } else { &own_jid };
-                            let mut guard = cache.lock().await;
-                            if let Some(updated) =
-                                guard.apply_reaction(&chat_jid_str, &wa_id, sender, reaction_text)
-                            {
-                                let _ = tx.send(WaEvent::MessageEdited(updated));
-                            }
-                        }
-                    });
-                }
-                WaCommand::JoinSubgroup { channel_id } => {
+                    let _ = tx.send(event);
+                });
+            }
+            WaCommand::JoinSubgroup { channel_id } => {
                     let client = state.client.clone();
                     let cache = Arc::clone(&state.cache);
                     let tx = evt_tx.clone();
@@ -1279,9 +1253,13 @@ async fn ingest_message_batch(
                 let emoji = reaction.text.as_deref().unwrap_or("");
                 let mut guard = cache.lock().await;
                 if let Some(updated) =
-                    guard.apply_reaction(&chat_jid, target_id, &sender_jid, emoji)
+                    guard.apply_reaction(&chat_jid, target_id, if from_me { "me" } else { &sender_jid }, emoji)
                 {
-                    let _ = tx.send(WaEvent::MessageEdited(updated));
+                    let _ = tx.send(WaEvent::ReactionsUpdated {
+                        channel_id: updated.channel_id,
+                        message_id: updated.synthetic_id,
+                        reactions: updated.reactions,
+                    });
                 }
             }
             continue;
@@ -1648,6 +1626,52 @@ async fn fetch_and_emit_avatar(
             image_key,
         });
     }
+}
+
+fn reaction_key(chat: &str, stanza: &str, from_me: bool, sender: &str) -> wa::MessageKey {
+    let mut key = wa::MessageKey::default();
+    key.remote_jid = Some(chat.to_owned());
+    key.id = Some(stanza.to_owned());
+    key.from_me = Some(from_me);
+    if chat.ends_with("@g.us") && !sender.is_empty() && sender != "me" {
+        key.participant = Some(sender.to_owned());
+    }
+    key
+}
+
+async fn send_reaction(
+    client: &Client,
+    cache: &Arc<Mutex<WaCache>>,
+    channel: u64,
+    message: u64,
+    text: &str,
+) -> Option<WaMessage> {
+    let path = cache.lock().await.chat_file(channel);
+    let target = tokio::task::spawn_blocking(move || WaCache::lookup_media(&path, message))
+        .await.ok()??;
+    if target.channel_id != channel {
+        return None;
+    }
+    let chat = target.chat_jid;
+    let to = chat.parse::<Jid>().ok()?;
+    let key = reaction_key(&chat, &target.wa_id, target.from_me, &target.sender_jid);
+    let payload = wacore::proto_helpers::build_reaction_message(
+        key, text, i64::try_from(now_ms()).unwrap_or(0),
+    );
+    client.send_message(to, payload).await.ok()?;
+    cache.lock().await.apply_reaction(&chat, &target.wa_id, "me", text)
+}
+
+#[test]
+fn reaction_keys_identify_the_original_author() {
+    let sender = "123@s.whatsapp.net";
+    let own = reaction_key(sender, "a", true, "me");
+    assert_eq!(own.from_me, Some(true));
+    assert!(own.participant.is_none());
+    let group = reaction_key("123@g.us", "b", false, sender);
+    assert_eq!(group.from_me, Some(false));
+    assert_eq!(group.participant.as_deref(), Some(sender));
+    assert_eq!(group.id.as_deref(), Some("b"));
 }
 
 async fn join_subgroup(client: &Client, cache: &Arc<Mutex<WaCache>>, channel: u64) -> JoinResult {

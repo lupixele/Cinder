@@ -192,6 +192,7 @@ pub enum Update {
     },
     /// A `Request::React` PUT/DELETE returned an HTTP error: revert the optimistic state.
     ReactFailed {
+        reason: String,
         channel: dc_state::Id,
         message: dc_state::Id,
         emoji: String,
@@ -2914,9 +2915,30 @@ const EMOJI_SPRITE: &str = "https://discordapp.com/assets/decf85f79e02d276.png";
 /// `spriteColored_SjG8Ug` (module 346089): the same 20 by 4 layout in color.
 const EMOJI_SPRITE_COLORED: &str = "https://discordapp.com/assets/1b05b930a77fbff9.png";
 
-/// A reaction's request (module 649963): `BB` puts the account's own on `REACTION` (`.../reactions/{emoji}/@me`)
-/// with `location` and `type`; `et` deletes on `REACTION_WITH_TYPE` (`.../reactions/{emoji}/{type}/{user}`, `@me` for
-/// the account's own) with `location` and `burst`.
+/// Discord expects one URL-encoded path segment, including the colon in a custom emoji.
+pub(crate) fn reaction_segment(emoji: &str) -> String {
+    percent_encode(emoji).replace(':', "%3A")
+}
+
+fn reaction_failure(add: bool, status: u16, code: Option<u64>) -> String {
+    let action = if add { "add" } else { "remove" };
+    let detail = match (status, code) {
+        (_, Some(10014)) => "This emoji is unavailable here. Try a local or standard emoji.",
+        (_, Some(10008)) => "The message is no longer available.",
+        (_, Some(30010)) => "This message has reached its reaction limit.",
+        (_, Some(50013)) | (403, _) => "You do not have permission in this channel.",
+        (429, _) => "Discord is rate limiting reactions. Try again later.",
+        (0, _) => "Check your connection.",
+        _ => "Discord rejected the request.",
+    };
+    let diagnostic = match code {
+        Some(code) => format!(" (Discord {code})"),
+        None if status > 0 => format!(" (HTTP {status})"),
+        None => String::new(),
+    };
+    format!("Could not {action} reaction. {detail}{diagnostic}")
+}
+
 pub(crate) fn reaction_request(
     channel: u64,
     message: u64,
@@ -2928,9 +2950,11 @@ pub(crate) fn reaction_request(
 ) -> (reqwest::Method, String) {
     let base = format!(
         "/channels/{channel}/messages/{message}/reactions/{}",
-        percent_encode(emoji)
+        reaction_segment(emoji)
     );
-    if add {
+    if add && !burst {
+        (reqwest::Method::PUT, format!("{base}/@me"))
+    } else if add {
         (
             reqwest::Method::PUT,
             format!(
@@ -5351,8 +5375,11 @@ pub async fn run(token: Token, updates: mpsc::UnboundedSender<Update>, requests:
                     let (method, route) =
                         reaction_request(channel, message, &emoji, add, location, burst, user);
                     if let Err(error) = client.request(method, &route, None).await {
-                        warn!("reaction failed: {error}");
+                        let (status, body) = fetch_error_parts(&error);
+                        let code = body["code"].as_u64();
+                        warn!(status, ?code, add, burst, "reaction failed");
                         let _ = updates.send(Update::ReactFailed {
+                            reason: reaction_failure(add, status, code),
                             channel,
                             message,
                             emoji,
@@ -9237,7 +9264,7 @@ mod reaction_request_tests {
         assert_eq!(method, reqwest::Method::PUT);
         assert_eq!(
             route,
-            "/channels/1/messages/2/reactions/blob:9/@me?location=Message&type=0"
+            "/channels/1/messages/2/reactions/blob%3A9/@me"
         );
     }
 
@@ -9256,9 +9283,26 @@ mod reaction_request_tests {
         );
     }
 
-    /// A moderator's removal of someone else's reaction reaches a local server as the official client sends it.
     #[test]
-    fn a_removal_of_someone_else_s_reaction_reaches_a_mock_server() {
+    fn reaction_rejections_report_discord_codes() {
+        assert!(super::reaction_failure(true, 400, Some(10014)).contains("unavailable"));
+        assert!(super::reaction_failure(true, 400, Some(50035)).contains("Discord 50035"));
+        assert!(super::reaction_failure(false, 403, None).contains("permission"));
+    }
+
+    #[test]
+    fn custom_reaction_add_and_removal_reach_a_mock_server() {
+        assert_eq!(
+            send_reaction(true, None),
+            "PUT /api/v9/channels/10/messages/20/reactions/blob%3A9/@me HTTP/1.1"
+        );
+        assert_eq!(
+            send_reaction(false, Some(30)),
+            "DELETE /api/v9/channels/10/messages/20/reactions/blob%3A9/0/30?location=Message&burst=false HTTP/1.1"
+        );
+    }
+
+    fn send_reaction(add: bool, user: Option<u64>) -> String {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let seen = runtime.block_on(async {
@@ -9287,18 +9331,14 @@ mod reaction_request_tests {
             .unwrap()
             .with_api_base(format!("http://{address}/api/v9"));
             let (method, route) =
-                reaction_request(10, 20, "blob:9", false, "Message", false, Some(30));
+                reaction_request(10, 20, "blob:9", add, "Message", false, user);
             client
                 .request(method, &route, None)
                 .await
                 .expect("the mock server takes it");
             host.await.unwrap()
         });
-        let line = seen.lines().next().unwrap_or_default();
-        assert_eq!(
-            line,
-            "DELETE /api/v9/channels/10/messages/20/reactions/blob:9/0/30?location=Message&burst=false HTTP/1.1"
-        );
+        seen.lines().next().unwrap_or_default().to_owned()
     }
 }
 

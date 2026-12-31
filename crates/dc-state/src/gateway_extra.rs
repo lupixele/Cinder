@@ -45,6 +45,7 @@ impl Stores {
         else {
             return;
         };
+        message.extra.reaction_changed_ms = super::reaction_clock_ms();
         if !only_emoji {
             message.reactions.clear();
             return;

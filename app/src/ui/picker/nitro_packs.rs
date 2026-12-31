@@ -44,6 +44,9 @@ pub(super) fn experiment_enabled(root: &Root) -> bool {
 
 /// Whether the picker's intention supports Nitro emoji packs (`200589.js` `z` / `307731.js` `Re`).
 pub(super) fn intention_allows_packs(target: Target) -> bool {
+    if matches!(target, Target::Reaction { channel, .. } if dc_whatsapp::ids::is_wa_id(channel)) {
+        return false;
+    }
     !matches!(
         target,
         Target::GiftConfetti
@@ -681,10 +684,26 @@ impl Root {
             .flat_map(|g| &g.emojis)
             .map(|e| e.id)
             .collect();
+        // Joining an existing plain reaction is different from introducing a new emoji.
+        let existing: HashSet<_> = match target {
+            Target::Reaction { channel, message } if !self.picker.as_ref().is_some_and(|p| p.burst) => {
+                self.stores.messages.get(&channel)
+                    .and_then(|messages| messages.iter().find(|m| m.id == message))
+                    .into_iter()
+                    .flat_map(|m| &m.reactions)
+                    .filter(|r| r.count > 0)
+                    .filter_map(|r| r.emoji_id)
+                    .collect()
+            }
+            _ => HashSet::new(),
+        };
         let pack_ids = packs.map(pack_emoji_ids);
         let tier = self.account_premium();
         let bypass = super::super::plugin_hooks::fake_nitro::emoji_bypass();
         move |id, animated| {
+            if existing.contains(&id) {
+                return false;
+            }
             Self::picker_lock(
                 target,
                 bypass,

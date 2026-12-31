@@ -1377,6 +1377,7 @@ impl Root {
                                     .flex()
                                     .items_center()
                                     .justify_center()
+                                    .px(px(8.))
                                     .invisible()
                                     .group_hover(stream_group, |style| style.visible())
                                     .child(
@@ -1384,13 +1385,15 @@ impl Root {
                                             .px(px(12.))
                                             .py(px(6.))
                                             .rounded(px(super::theme_radii().round_or(16.)))
-                                            .bg(color("--opacity-black-60"))
+                                            .max_w_full()
+                                            .truncate()
+                                            .bg(gpui::rgba(0x111214ee))
                                             .text_size(px(14.))
                                             .line_height(px(18.))
                                             .font_weight(FontWeight(500.))
-                                            .text_color(color("--white"))
+                                            .text_color(gpui::rgba(0xffffffff))
                                             .child(if allowed {
-                                                dc_intl::t!("uQZTBV")
+                                                dc_intl::t!("zW6Hyu")
                                             } else {
                                                 dc_intl::t!("pgUTZC")
                                             }),
@@ -1416,7 +1419,7 @@ impl Root {
                                 )
                                 .child(text(
                                     if allowed {
-                                        dc_intl::t!("uQZTBV")
+                                        dc_intl::t!("zW6Hyu")
                                     } else {
                                         dc_intl::t!("pgUTZC")
                                     },

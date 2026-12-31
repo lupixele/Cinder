@@ -571,13 +571,6 @@ impl QuickReaction {
         }
     }
 
-    pub(super) fn track_key(&self) -> String {
-        match self {
-            Self::Unicode(emoji) => emoji.surrogates.to_owned(),
-            Self::Custom { id, .. } => id.to_string(),
-        }
-    }
-
     pub(super) fn short_name(&self) -> &str {
         match self {
             Self::Unicode(emoji) => emoji.names[0],
@@ -606,6 +599,33 @@ impl QuickReaction {
 #[cfg(test)]
 pub(super) fn message_items(own: bool) -> Vec<Item> {
     message_items_saved(own, SavedState::default())
+}
+
+fn nitro_for_new_reaction(
+    tier: dc_state::premium::PremiumType,
+    local: bool,
+    animated: bool,
+) -> Option<&'static str> {
+    use dc_state::premium::Feature;
+    if !local && !tier.has(Feature::EmojisEverywhere) {
+        Some("You need Nitro to react with emoji from another server.")
+    } else if animated && !tier.has(Feature::AnimatedEmojis) {
+        Some("You need Nitro to add an animated emoji reaction.")
+    } else {
+        None
+    }
+}
+
+#[test]
+fn nitro_messages_distinguish_external_and_animated_emoji() {
+    use dc_state::premium::PremiumType;
+    let free = PremiumType::None;
+    assert!(nitro_for_new_reaction(free, false, false).unwrap().contains("another server"));
+    assert!(nitro_for_new_reaction(free, true, true).unwrap().contains("animated"));
+    assert_eq!(nitro_for_new_reaction(free, true, false), None);
+    for tier in [PremiumType::Classic, PremiumType::Basic, PremiumType::Nitro] {
+        assert_eq!(nitro_for_new_reaction(tier, false, true), None);
+    }
 }
 
 pub(super) fn parse_reaction_route(emoji: &str) -> (&str, Option<Id>) {
@@ -1650,6 +1670,9 @@ impl Root {
         if let Some(emoji) = dc_tokens::emoji_by_name(key) {
             return Some(QuickReaction::Unicode(emoji));
         }
+        if self.whatsapp_only_view() {
+            return None;
+        }
         match self.emoji_lookup(key)? {
             super::picker::Item::Unicode(idx) => dc_tokens::emoji_data::EMOJIS
                 .get(usize::from(idx))
@@ -2184,12 +2207,6 @@ impl Root {
                 })
             });
             let add = !already_me;
-            if add {
-                let key = emoji_id
-                    .map(|id| id.to_string())
-                    .unwrap_or_else(|| emoji_route.to_owned());
-                self.track_reaction(&key);
-            }
             self.send_and_apply_reaction(
                 channel,
                 message,
@@ -2205,6 +2222,33 @@ impl Root {
         cx.notify();
     }
 
+    /// Use the destination of the message, which can differ from the open server.
+    /// A normal reaction already on the message can be joined without owning the emoji.
+    pub(super) fn reaction_nitro_notice(
+        &self,
+        channel: Id,
+        message: Id,
+        emoji: Id,
+        burst: bool,
+    ) -> Option<&'static str> {
+        let tier = self.account_premium();
+        if tier.is_subscriber() {
+            return None;
+        }
+        let existing = !burst && self.stores.messages.get(&channel)
+            .and_then(|messages| messages.iter().find(|m| m.id == message))
+            .is_some_and(|m| m.reactions.iter().any(|r| r.emoji_id == Some(emoji) && r.count > 0));
+        if existing {
+            return None;
+        }
+        // Unknown application emoji and packs have their own rules. Let Discord decide.
+        let (source, animated) = self.stores.guilds.iter().find_map(|guild| {
+            guild.emojis.iter().find(|e| e.id == emoji)
+                .map(|e| (guild.id, e.animated))
+        })?;
+        nitro_for_new_reaction(tier, Some(source) == self.reaction_guild(channel), animated)
+    }
+
     pub(super) fn send_and_apply_reaction(
         &mut self,
         channel: Id,
@@ -2212,12 +2256,34 @@ impl Root {
         op: ReactionOp,
         cx: &mut Context<Self>,
     ) {
+        if dc_whatsapp::ids::is_wa_id(channel) {
+            if op.burst || parse_reaction_route(&op.emoji).1.is_some() {
+                self.put_app_toast("Choose a standard emoji for WhatsApp.".to_owned(), false, cx);
+                return;
+            }
+            // WhatsApp replaces our previous reaction. Wait for the worker's full list
+            // instead of applying Discord's independent per-emoji optimistic toggles.
+            if self.requests.send(Request::React {
+                channel, message, emoji: op.emoji, add: op.add, location: op.location,
+                burst: false, user: None,
+            }).is_err() {
+                self.put_app_toast("Could not send WhatsApp reaction.".to_owned(), false, cx);
+            }
+            return;
+        }
         if op.add {
             let (name, emoji_id) = parse_reaction_route(&op.emoji);
+            if let Some(id) = emoji_id
+                && let Some(reason) = self.reaction_nitro_notice(channel, message, id, op.burst)
+            {
+                self.put_app_toast(reason.to_owned(), false, cx);
+                return;
+            }
+            self.track_reaction(&op.emoji);
             match emoji_id {
                 Some(id) => self.request_image(
                     format!("emoji-id:{id}"),
-                    format!("https://cdn.discordapp.com/emojis/{id}.webp?size=96&quality=lossless"),
+                    super::media_image::custom_reaction_emoji_url(id, false, false),
                 ),
                 None => self.request_emoji_image(name),
             }

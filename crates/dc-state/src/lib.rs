@@ -2073,6 +2073,12 @@ pub fn fit_rounded(
     (width, height)
 }
 
+fn reaction_clock_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
 /// The snowflake's creation time in milliseconds since the Unix epoch.
 fn snowflake_ms(id: Id) -> u64 {
     (id >> 22) + 1_420_070_400_000
@@ -5261,6 +5267,7 @@ impl Stores {
         let animated = data["emoji"]["animated"].as_bool().unwrap_or(false);
         // A super reaction (`burst`, or `type: 1`) counts apart from the plain ones (module 383233).
         let burst = data["burst"].as_bool().unwrap_or(false) || data["type"].as_u64() == Some(1);
+        message.extra.reaction_changed_ms = reaction_clock_ms();
         let found = message
             .reactions
             .iter()
@@ -5330,6 +5337,7 @@ impl Stores {
         else {
             return;
         };
+        message.extra.reaction_changed_ms = reaction_clock_ms();
         let found = message
             .reactions
             .iter()
@@ -5377,6 +5385,10 @@ impl Stores {
             return;
         };
         self.interactions.message_changed(message);
+        if let Some(reactions) = data["reactions"].as_array() {
+            known.reactions = reactions.iter().filter_map(Reaction::from_value).collect();
+            known.extra.reaction_changed_ms = reaction_clock_ms();
+        }
         if let Some(content) = text(&data["content"]) {
             known.content = content;
             known.edited = data["edited_timestamp"].is_string();
@@ -5980,6 +5992,20 @@ impl Stores {
         self.touch_channel(channel);
         let list = self.messages.entry(channel).or_default();
         let window = self.windows.entry(channel).or_default();
+        // A page requested before a click or gateway event can arrive after it.
+        // Merge only the live reactions, keeping the rest of each fetched message.
+        if spec.started_ms > 0 {
+            let recent: HashMap<_, _> = list.iter()
+                .filter(|m| m.extra.reaction_changed_ms >= spec.started_ms)
+                .map(|m| (m.id, m))
+                .collect();
+            for message in &mut fetched {
+                if let Some(known) = recent.get(&message.id) {
+                    message.reactions.clone_from(&known.reactions);
+                    message.extra.reaction_changed_ms = known.extra.reaction_changed_ms;
+                }
+            }
+        }
         window.load_complete(list, fetched, &loaded);
         if spec.truncate && spec.is_before() != spec.is_after() {
             let limit = spec
@@ -8093,6 +8119,36 @@ mod tests {
 
     fn reaction_event(user: &str) -> Value {
         json!({"channel_id": "23", "message_id": "5", "user_id": user, "emoji": {"name": "\u{1f44d}", "id": null}})
+    }
+
+    #[test]
+    fn late_history_cannot_undo_a_reaction_or_resurrect_a_removed_one() {
+        let mut stores = Stores::default();
+        let old = message("5", "x");
+        stores.dispatch("MESSAGE_CREATE", &old);
+        stores.apply_own_reaction(23, 5, "ok", None, true);
+        let start = stores.messages[&23][0].extra.reaction_changed_ms;
+        stores.load_messages_since(23, &json!([old]), start);
+        assert!(stores.messages[&23][0].reactions[0].me);
+        let mut reacted = message("5", "x");
+        reacted["reactions"] = json!([{"emoji":{"name":"ok"},"me":true,"count":1}]);
+        stores.apply_own_reaction(23, 5, "ok", None, false);
+        stores.load_messages_since(23, &json!([reacted]), start);
+        assert!(stores.messages[&23][0].reactions.is_empty());
+        stores.load_messages_since(23, &json!([reacted]), start + 60000);
+        assert_eq!(stores.messages[&23][0].reactions.len(), 1);
+    }
+
+    #[test]
+    fn message_updates_replace_reactions_only_when_included() {
+        let mut stores = Stores::default();
+        stores.dispatch("MESSAGE_CREATE", &message("5", "x"));
+        stores.dispatch("MESSAGE_UPDATE", &json!({"channel_id":"23","id":"5",
+            "reactions":[{"emoji":{"name":"ok"},"me":true,"count":1}]}));
+        stores.dispatch("MESSAGE_UPDATE", &json!({"channel_id":"23","id":"5","content":"edit"}));
+        assert!(stores.messages[&23][0].reactions[0].me);
+        stores.dispatch("MESSAGE_UPDATE", &json!({"channel_id":"23","id":"5","reactions":[]}));
+        assert!(stores.messages[&23][0].reactions.is_empty());
     }
 
     #[test]

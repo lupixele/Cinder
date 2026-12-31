@@ -687,11 +687,22 @@ impl WaCache {
         let path = self.chat_file(chat.channel_id);
         let mut list = log_for_update(&path)?;
         let target = list.iter_mut().find(|m| m.wa_id == target_wa_id)?;
-        target.reactions.retain(|r| r.sender_jid != sender_jid);
+        // A linked device's echo may use the phone JID or LID for the same account.
+        let own = self.canonical(&self.index.own_jid);
+        let sender_key = |jid: &str| {
+            let canonical = self.canonical(jid);
+            if jid == "me" || (!own.is_empty() && canonical == own) {
+                "me".to_owned()
+            } else {
+                canonical
+            }
+        };
+        let sender = sender_key(sender_jid);
+        target.reactions.retain(|r| sender_key(&r.sender_jid) != sender);
         if !emoji.is_empty() {
             target.reactions.push(WaReaction {
                 emoji: emoji.to_owned(),
-                sender_jid: sender_jid.to_owned(),
+                sender_jid: sender,
             });
         }
         let mut updated = target.clone();
@@ -1124,6 +1135,11 @@ mod tests {
 
         let reacted = cache.apply_reaction(jid, "w1", "me", "👍").unwrap();
         assert_eq!(reacted.reactions.len(), 1);
+        cache.index.own_jid = "15550009999@s.whatsapp.net".into();
+        let changed = cache.apply_reaction(jid, "w1", "15550009999@s.whatsapp.net", "new").unwrap();
+        assert_eq!(changed.reactions.len(), 1);
+        assert_eq!(changed.reactions[0].emoji, "new");
+        assert!(cache.apply_reaction(jid, "w1", "me", "").unwrap().reactions.is_empty());
 
         let own = "15550009999@s.whatsapp.net";
         let json = to_discord_message_json(&edited, Some(own), Some("Linked name"), Some("n1"));
