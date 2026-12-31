@@ -144,20 +144,32 @@ impl Root {
                 )
         };
         let body = if let Some(prefs) = wa {
+            let community = self.whatsapp.custom_server(guild).is_none();
             div().flex().flex_col().gap(px(16.)).py(px(16.))
                 .child(label(name.clone().into()))
                 .child(level(0, div().child("All messages").into_any_element()))
-                .child(level(1, div().child("Announcements only").into_any_element()))
+                .when(community, |body| {
+                    body.child(level(
+                        1,
+                        div().child("Announcements only").into_any_element(),
+                    ))
+                })
                 .child(level(2, div().child("Nothing").into_any_element()))
-                .child(toggle(
-                    "wa-announcement-badges",
-                    "Red announcement badges".into(),
-                    Some("Show unread announcement counts on the channel and community icon."),
-                    prefs.badges,
-                    false,
-                    Box::new(move |this| this.save_wa_alerts(guild, prefs.level, !prefs.badges)),
+                .when(community, |body| {
+                    body.child(toggle(
+                        "wa-announcement-badges",
+                        "Red announcement badges".into(),
+                        Some("Show unread announcement counts on the channel and community icon."),
+                        prefs.badges,
+                        false,
+                        Box::new(move |this| {
+                            this.save_wa_alerts(guild, prefs.level, !prefs.badges)
+                        }),
+                    ))
+                })
+                .child(description(
+                    "These settings apply to WhatsApp in Cinder on this device.",
                 ))
-                .child(description("These settings apply to WhatsApp in Cinder on this device."))
                 .into_any_element()
         } else {
             div()

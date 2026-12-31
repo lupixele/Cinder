@@ -6923,8 +6923,15 @@ impl Root {
         let items = if let Target::Guild(guild) = target
             && dc_whatsapp::ids::is_wa_id(guild)
         {
-            vec![Entry::Row(Row::new(Act::Notifications, dc_intl::tr("Notification Settings"))
-                .sub(self.wa_alerts(guild).label()))]
+            let mut rows = vec![];
+            if self.whatsapp.custom_server(guild).is_some() {
+                rows.push(Entry::Row(Row::new(Act::EditGroup, "Edit Custom Server")));
+            }
+            rows.push(Entry::Row(
+                Row::new(Act::Notifications, dc_intl::tr("Notification Settings"))
+                    .sub(self.wa_alerts(guild).label()),
+            ));
+            rows
         } else {
             self.with_target_plugin_rows(items, target)
         };
@@ -8215,6 +8222,11 @@ impl Root {
                 if let Some(guild) = self.guild_of_channel(channel) {
                     self.open_invite_in(guild, Some(channel), cx);
                 }
+            }
+            (Act::EditGroup, Target::Guild(guild))
+                if self.whatsapp.custom_server(guild).is_some() =>
+            {
+                self.edit_custom_server(guild, window, cx);
             }
             (Act::Notifications, Target::Guild(guild)) if dc_whatsapp::ids::is_wa_id(guild) => {
                 self.guild_notifications = Some(guild);

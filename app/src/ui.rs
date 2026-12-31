@@ -11976,7 +11976,7 @@ impl Root {
                     .cursor_pointer()
                     // `tX` of module 396655: at the server limit the upsell of module 716480 opens instead.
                     .on_click(cx.listener(|this, _, window, cx| {
-                        if this.at_guild_cap() {
+                        if !this.whatsapp_only_view() && this.at_guild_cap() {
                             this.open_guild_cap_upsell(cx);
                         } else {
                             this.open_add_server(window, cx);

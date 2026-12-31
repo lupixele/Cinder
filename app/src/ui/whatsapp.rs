@@ -35,7 +35,19 @@ enum JoinState {
     Failed,
 }
 
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub(super) struct CustomServer {
+    pub id: Id,
+    pub name: String,
+    pub groups: Vec<Id>,
+}
+
+fn server_key(own: &str) -> String {
+    format!("whatsapp.servers.{}", ids::user_id(own))
+}
+
 pub(in crate::ui) struct WhatsAppUiState {
+    pub(super) servers: Vec<CustomServer>,
     joins: HashMap<Id, JoinState>,
     pub(super) document_requests: HashMap<(Id, Id), std::time::Instant>,
     pub enabled: bool,
@@ -63,6 +75,7 @@ pub(in crate::ui) struct WhatsAppUiState {
 impl Default for WhatsAppUiState {
     fn default() -> Self {
         Self {
+            servers: Vec::new(),
             joins: HashMap::new(),
             document_requests: HashMap::new(),
             enabled: crate::storage::get(ENABLED)
@@ -92,6 +105,47 @@ impl Default for WhatsAppUiState {
 }
 
 impl WhatsAppUiState {
+    fn set_account(&mut self, jid: String) {
+        if self.own_jid == jid {
+            return;
+        }
+        self.document_requests.clear();
+        self.servers = (!jid.is_empty())
+            .then(|| crate::storage::get(&server_key(&jid)))
+            .flatten()
+            .and_then(|v| serde_json::from_value::<Vec<CustomServer>>(v).ok())
+            .unwrap_or_default();
+        self.servers
+            .retain(|s| matches!(ids::kind_of(s.id), Some(ids::WaIdKind::Guild)));
+        self.own_jid = jid;
+    }
+
+    pub(super) fn custom_server(&self, id: Id) -> Option<&CustomServer> {
+        self.servers.iter().find(|s| s.id == id)
+    }
+
+    pub(super) fn standalone(&self, chat: &WaChat) -> bool {
+        chat.kind == WaChatKind::Group
+            && chat.is_private_chat()
+            && (chat.joined == Some(true)
+                || (chat.joined.is_none()
+                    && chat.participants.iter().any(|p| p.jid == self.own_jid)))
+    }
+
+    pub(super) fn custom_parent(&self, chat: &WaChat) -> Option<Id> {
+        if !self.standalone(chat) {
+            return None;
+        }
+        self.servers
+            .iter()
+            .find(|s| s.groups.contains(&chat.channel_id))
+            .map(|s| s.id)
+    }
+
+    pub(super) fn save_servers(&self) {
+        crate::storage::set(&server_key(&self.own_jid), json!(self.servers));
+    }
+
     // Loaded messages retain a copy of their author even after the photo lookup finishes.
     pub(super) fn avatar_fallback(&self, user: &User) -> Option<(String, String)> {
         (user.avatar.as_deref() == Some("wa") && self.missing_avatars.contains(&user.id))
@@ -176,9 +230,13 @@ impl Root {
         let Some(chat) = self.whatsapp.chats.iter().find(|chat| chat.channel_id == channel) else {
             return true;
         };
-        chat.joined != Some(false) && chat.parent_jid.as_deref().is_none_or(|parent| {
-            self.wa_alerts(ids::community_guild_id(parent)).allows(chat.is_announcement)
-        })
+        let guild = chat
+            .parent_jid
+            .as_deref()
+            .map(ids::community_guild_id)
+            .or_else(|| self.whatsapp.custom_parent(chat));
+        chat.joined != Some(false)
+            && guild.is_none_or(|id| self.wa_alerts(id).allows(chat.is_announcement))
     }
 
     pub(super) fn wa_badge(&self, channel: Id) -> Option<u64> {
@@ -360,6 +418,7 @@ impl Root {
         if self.full_profile.is_some() {
             self.close_full_profile(cx);
         }
+        self.add_server = None;
         self.whatsapp.mode = mode;
         self.hovered_dm = None;
         self.apply_whatsapp_snapshot();
@@ -606,7 +665,12 @@ impl Root {
                 name,
                 activity,
             } => {
-                if !self.whatsapp.injected_dms.contains(&channel_id) {
+                if !self.whatsapp.injected_dms.contains(&channel_id)
+                    && !self
+                        .stores
+                        .guild_of_channel(channel_id)
+                        .is_some_and(|g| is_wa_id(g.id))
+                {
                     return;
                 }
                 if let Some(action) = activity {
@@ -648,12 +712,15 @@ impl Root {
                     ref own_name,
                 } = state
                 {
-                    self.whatsapp.own_jid = own_jid.clone();
+                    self.whatsapp.set_account(own_jid.clone());
                     self.whatsapp.own_name = own_name.clone();
                 }
                 if matches!(state, WaAuthState::LoggedOut(_)) {
                     self.whatsapp.joins.clear();
-                    self.whatsapp.own_jid.clear();
+                    self.whatsapp.set_account(String::new());
+                    if self.whatsapp_only_view() {
+                        self.add_server = None;
+                    }
                     self.whatsapp.own_name.clear();
                     self.whatsapp.own_about.clear();
                     self.whatsapp.connect_requested = false;
@@ -706,7 +773,7 @@ impl Root {
                     chats.iter().any(|c| c.channel_id == *channel && c.join_target().is_some())
                 });
                 self.whatsapp.chats = chats;
-                self.whatsapp.own_jid = own_jid;
+                self.whatsapp.set_account(own_jid);
                 self.whatsapp.own_name = own_name;
                 self.apply_whatsapp_snapshot();
                 if let Some(id) = redirect
@@ -766,7 +833,10 @@ impl Root {
                 if let Some(users) = self.whatsapp.typing.get_mut(&chat.channel_id) {
                     users.remove(&ids::user_id(&message.sender_jid));
                 }
-                if chat.is_private_chat() && !chat.archived {
+                if chat.is_private_chat()
+                    && !chat.archived
+                    && self.whatsapp.custom_parent(&chat).is_none()
+                {
                     let new_chat = !self.whatsapp.injected_dms.contains(&chat.channel_id);
                     self.ensure_chat_in_stores(&chat);
                     if new_chat {
@@ -903,10 +973,15 @@ impl Root {
                 if let Some(chat) = self.whatsapp.chats.iter_mut().find(|c| c.channel_id == channel_id) {
                     chat.admins_only = Some(admins_only);
                 }
+                let local = self
+                    .stores
+                    .guild_of_channel(channel_id)
+                    .and_then(|g| self.whatsapp.custom_server(g.id))
+                    .map(|s| s.id);
                 self.apply_wa_group_members(
                     channel_id,
-                    is_community_channel,
-                    guild_id,
+                    is_community_channel || local.is_some(),
+                    local.or(guild_id),
                     &participants,
                     cx,
                 );
@@ -1161,7 +1236,7 @@ impl Root {
         }
     }
 
-    fn apply_whatsapp_snapshot(&mut self) {
+    pub(super) fn apply_whatsapp_snapshot(&mut self) {
         if !self.whatsapp_only_view() {
             self.clear_whatsapp_from_stores();
             return;
@@ -1170,7 +1245,12 @@ impl Root {
         let account = self.whatsapp_account();
         self.stores.users.insert(account.id, account);
         let mut keep_dms = HashSet::new();
+        let mut local_channels: HashMap<Id, Vec<WaChat>> = HashMap::new();
         for chat in self.whatsapp.chats.clone() {
+            if let Some(parent) = self.whatsapp.custom_parent(&chat) {
+                local_channels.entry(parent).or_default().push(chat);
+                continue;
+            }
             if !chat.is_private_chat() {
                 continue;
             }
@@ -1223,7 +1303,8 @@ impl Root {
             let me = self.whatsapp_account();
             let me_id_str = me.id.to_string();
 
-            for comm in self.whatsapp.chats.clone() {
+            let mut servers = Vec::new();
+            for comm in &self.whatsapp.chats {
                 if comm.kind != WaChatKind::Community {
                     continue;
                 }
@@ -1231,9 +1312,17 @@ impl Root {
                 if comm.no_avatar {
                     self.whatsapp.missing_avatars.insert(guild_id);
                 }
+                let channels = subgroups_by_parent.remove(&comm.jid).unwrap_or_default();
+                let icon = !comm.no_avatar && !self.whatsapp.missing_avatars.contains(&guild_id);
+                servers.push((guild_id, &comm.name, icon, channels));
+            }
+            for server in &self.whatsapp.servers {
+                if let Some(channels) = local_channels.remove(&server.id) {
+                    servers.push((server.id, &server.name, false, channels));
+                }
+            }
+            for (guild_id, name, icon, mut channels) in servers {
                 keep_guilds.insert(guild_id);
-
-                let mut channels = subgroups_by_parent.remove(&comm.jid).unwrap_or_default();
                 channels.sort_by(|a, b| {
                     b.is_announcement
                         .cmp(&a.is_announcement)
@@ -1253,13 +1342,11 @@ impl Root {
                     })
                     .collect();
 
-                let icon_val = (!comm.no_avatar
-                    && !self.whatsapp.missing_avatars.contains(&guild_id))
-                .then_some("wa");
+                let icon_val = icon.then_some("wa");
                 let guild_json = json!({
                     "id": guild_id.to_string(),
                     "properties": {
-                        "name": comm.name,
+                        "name": name,
                         "default_message_notifications": 0,
                         "owner_id": me_id_str,
                         "icon": icon_val,
@@ -1341,7 +1428,10 @@ impl Root {
                     dm.owner_id = owner_id;
                 }
             }
-        } else if let Some(gid) = guild_id {
+        } else if let Some(gid) = guild_id
+            && self.channel == Some(channel_id)
+            && self.guild == Some(gid)
+        {
             let mut admins = Vec::new();
             let mut members = Vec::new();
             for p in participants {
