@@ -28,6 +28,8 @@ pub struct CacheIndex {
 }
 
 pub struct WaCache {
+    // The phone can return a requested message after it was revoked locally.
+    pub(crate) requested_files: HashMap<(String, String), std::time::Instant>,
     root: PathBuf,
     pending_cleanup: Vec<PathBuf>,
     pub(crate) contacts_pending: bool,
@@ -65,6 +67,7 @@ impl WaCache {
             }
         };
         let mut cache = Self {
+            requested_files: HashMap::new(),
             root,
             index,
             index_writable,
@@ -603,6 +606,28 @@ impl WaCache {
             chat.last_message_ts_ms = chat.last_message_ts_ms.max(msg.timestamp_ms);
             chat.last_message_id = chat.last_message_id.max(msg.synthetic_id);
         }
+    }
+
+    /// Reconcile a resend in place. Never insert a new message or replace local edits.
+    pub(crate) fn restore_media(&self, incoming: WaMessage) -> Option<WaMessage> {
+        let media = incoming.media.filter(|media| media.can_download())?;
+        let path = self.chat_file(incoming.channel_id);
+        let mut list = log_for_update(&path)?;
+        let old = list.iter_mut().find(|row| {
+            row.wa_id == incoming.wa_id
+                && row.chat_jid == incoming.chat_jid
+                && row.channel_id == incoming.channel_id
+                && row.from_me == incoming.from_me
+                && (row.from_me
+                    || self.canonical(&row.sender_jid) == self.canonical(&incoming.sender_jid))
+        })?;
+        if !old.needs_history_media() {
+            return None;
+        }
+        old.media = Some(media);
+        let mut updated = old.clone();
+        self.refresh_author(&mut updated);
+        write_jsonl_messages(&path, &list).then_some(updated)
     }
 
     /// Bulk-imports historical messages for a chat without quadratic file rewrites.

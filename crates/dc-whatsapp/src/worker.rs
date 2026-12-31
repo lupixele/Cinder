@@ -12,6 +12,7 @@ use tokio::sync::{Mutex, mpsc};
 use tracing::{debug, info, warn};
 use wacore::proto_helpers::MessageBuilderExt;
 use wacore::types::events::Event;
+use wacore::types::message::{MessageInfo, MessageSource};
 use wacore_binary::{Jid, JidExt};
 use waproto::whatsapp as wa;
 use whatsapp_rust::bot::{Bot, BotHandle};
@@ -55,6 +56,11 @@ pub enum WaCommand {
         read: Option<u64>,
     },
     RefreshContacts,
+    RecoverDocument {
+        channel_id: u64,
+        message_id: u64,
+        result: tokio::sync::oneshot::Sender<Result<(), &'static str>>,
+    },
     Media {
         preview: bool,
         allow_fallback: bool,
@@ -391,6 +397,27 @@ pub fn spawn(
                             let _ = client.chatstate().send_composing(&jid).await;
                         });
                     }
+                }
+                WaCommand::RecoverDocument {
+                    channel_id,
+                    message_id,
+                    result,
+                } => {
+                    let Some(client) = state.client.clone() else {
+                        let _ = result.send(Err("Connect to WhatsApp and try again."));
+                        continue;
+                    };
+                    let cache = state.cache.clone();
+                    let tx = evt_tx.clone();
+                    tokio::spawn(async move {
+                        let request =
+                            request_document(&client, &cache, &tx, channel_id, message_id);
+                        let sent =
+                            tokio::time::timeout(std::time::Duration::from_secs(15), request)
+                                .await
+                                .unwrap_or(Err("Could not reach WhatsApp. Try again."));
+                        let _ = result.send(sent);
+                    });
                 }
                 WaCommand::Media { channel_id, message_id, preview, allow_fallback, pdf_limit, result } => {
                     let guard = state.cache.lock().await;
@@ -1335,7 +1362,16 @@ async fn ingest_message_batch(
             .msg_lookup
             .get(&synthetic_id)
             .is_some_and(|(chat, id)| chat == &chat_jid && id == &wa_msg.wa_id);
-        if seen {
+        let requested = inbound.info.unavailable_request_id.is_some()
+            && guard
+                .requested_files
+                .contains_key(&(chat_jid.clone(), wa_msg.wa_id.clone()));
+        if seen || requested {
+            // Phone resends arrive as ordinary messages. Enrich the cached row
+            // without incrementing unread counts or replacing edits and reactions.
+            if let Some(restored) = guard.restore_media(wa_msg) {
+                let _ = tx.send(WaEvent::MessageEdited(restored));
+            }
             continue;
         }
         guard.upsert_message(&wa_msg);
@@ -1637,6 +1673,181 @@ async fn fetch_and_emit_avatar(
             synthetic_id,
             image_key,
         });
+    }
+}
+
+fn document_request_info(row: &WaMessage, index: &crate::cache::CacheIndex) -> Option<MessageInfo> {
+    let chat = row.chat_jid.parse::<Jid>().ok()?;
+    let sender = if row.from_me {
+        &index.own_jid
+    } else {
+        &row.sender_jid
+    };
+    if sender.is_empty() || sender.ends_with("@g.us") || row.wa_id.is_empty() {
+        return None;
+    }
+    let alternate = |jid: &str| {
+        index
+            .jid_aliases
+            .get(jid)
+            .or_else(|| {
+                index
+                    .jid_aliases
+                    .iter()
+                    .find(|(_, phone)| *phone == jid)
+                    .map(|(lid, _)| lid)
+            })
+            .and_then(|alias| alias.parse::<Jid>().ok())
+    };
+    Some(MessageInfo {
+        id: row.wa_id.as_str().into(),
+        timestamp: wacore::time::from_millis(row.timestamp_ms.try_into().ok()?)?,
+        source: MessageSource {
+            is_group: chat.is_group(),
+            is_from_me: row.from_me,
+            sender: sender.parse().ok()?,
+            sender_alt: alternate(sender),
+            recipient_alt: if row.from_me && !chat.is_group() {
+                alternate(&row.chat_jid)
+            } else {
+                None
+            },
+            chat,
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+}
+
+async fn request_document(
+    client: &Arc<Client>,
+    cache: &Arc<Mutex<WaCache>>,
+    tx: &mpsc::UnboundedSender<WaEvent>,
+    channel: u64,
+    message: u64,
+) -> Result<(), &'static str> {
+    let path = cache.lock().await.chat_file(channel);
+    let row = tokio::task::spawn_blocking(move || WaCache::lookup_media(&path, message))
+        .await
+        .ok()
+        .flatten()
+        .filter(|row| row.channel_id == channel)
+        .ok_or("This message is no longer available.")?;
+    let mut guard = cache.lock().await;
+    if !guard
+        .index
+        .msg_lookup
+        .get(&message)
+        .is_some_and(|(chat, id)| chat == &row.chat_jid && id == &row.wa_id)
+    {
+        return Err("Reopen the chat and try again.");
+    }
+    // A history response may have completed while the card was on screen.
+    if row.media.as_ref().is_some_and(|media| media.can_download()) {
+        let _ = tx.send(WaEvent::MessageEdited(row));
+        return Ok(());
+    }
+    let info = document_request_info(&row, &guard.index)
+        .ok_or("WhatsApp is missing the original sender for this file.")?;
+    guard
+        .requested_files
+        .retain(|_, started| started.elapsed().as_secs() < 600);
+    guard
+        .requested_files
+        .insert((row.chat_jid, row.wa_id), std::time::Instant::now());
+    drop(guard);
+    // Page history excludes its anchor. A targeted request to our own
+    // primary device also covers the newest (or only) message in the chat.
+    client
+        .retry_pdo_placeholder_resend_request(&Arc::new(info))
+        .await
+        .map(|_| ())
+        .map_err(|_| "Could not request the file. Check your WhatsApp connection.")
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    #[test]
+    fn phone_resend_restores_only_the_original_group_file() {
+        let dir =
+            std::env::temp_dir().join(format!("wa-resend-{}-{}", std::process::id(), now_ms()));
+        let mut cache = WaCache::open(dir.clone());
+        cache.index.own_jid = "111@s.whatsapp.net".into();
+        cache
+            .index
+            .jid_aliases
+            .insert("222@lid".into(), "333@s.whatsapp.net".into());
+        let jid = "123456@g.us";
+        let chat = cache.ensure_chat(jid, WaChatKind::Group, Some("Group"));
+        let time = 1_700_000_000_000;
+        let row = WaMessage {
+            preview: None,
+            media: None,
+            wa_id: "file".into(),
+            synthetic_id: ids::message_id(jid, "file", time),
+            chat_jid: jid.into(),
+            channel_id: chat.channel_id,
+            sender_jid: "222@lid".into(),
+            sender_name: "Test".into(),
+            from_me: false,
+            timestamp_ms: time,
+            content: "[Document: workbook.xlsx]".into(),
+            edited: true,
+            edited_at_ms: Some(time + 1),
+            reply_to_wa_id: Some("earlier".into()),
+            reply_to_synthetic_id: None,
+            reactions: vec![crate::model::WaReaction {
+                emoji: "👍".into(),
+                sender_jid: "me".into(),
+            }],
+        };
+        cache.upsert_message(&row);
+        let info = document_request_info(&row, &cache.index).unwrap();
+        assert!(info.source.is_group && !info.source.is_from_me);
+        assert_eq!(info.source.chat.to_string(), jid);
+        assert_eq!(info.source.sender.to_string(), row.sender_jid);
+        assert_eq!(
+            info.source.sender_alt.unwrap().to_string(),
+            "333@s.whatsapp.net"
+        );
+        assert_eq!(info.timestamp.as_millis() as u64, time);
+        assert_eq!(info.id.to_string(), "file");
+        let mut resend = row.clone();
+        resend.sender_jid.clear();
+        assert!(document_request_info(&resend, &cache.index).is_none());
+        resend.from_me = true;
+        let own = document_request_info(&resend, &cache.index).unwrap();
+        assert!(own.source.is_from_me);
+        assert_eq!(own.source.sender.to_string(), cache.index.own_jid);
+        let mut message = wa::Message::default();
+        let file = message.document_message.get_or_insert_default();
+        file.file_name = Some("workbook.xlsx".into());
+        file.direct_path = Some("/file".into());
+        file.media_key = Some(vec![1; 32].into());
+        file.file_sha256 = Some(vec![2; 32].into());
+        file.file_enc_sha256 = Some(vec![3; 32].into());
+        resend.media = crate::media::Media::extract(&message);
+        resend.reactions.clear();
+        resend.synthetic_id += 1;
+        resend.edited = false;
+        assert!(cache.restore_media(resend.clone()).is_none());
+        resend.from_me = false;
+        resend.sender_jid = "444@lid".into();
+        assert!(cache.restore_media(resend.clone()).is_none());
+        resend.sender_jid = "333@s.whatsapp.net".into();
+        let restored = cache.restore_media(resend.clone()).unwrap();
+        assert!(!restored.needs_history_media());
+        assert_eq!(restored.synthetic_id, row.synthetic_id);
+        assert_eq!(restored.reactions, row.reactions);
+        assert!(restored.edited);
+        assert!(cache.restore_media(resend.clone()).is_none());
+        assert_eq!(cache.read_chat_messages(chat.channel_id).len(), 1);
+        cache.apply_revoke(jid, "file").unwrap();
+        assert!(cache.restore_media(resend).is_none());
+        assert!(cache.read_chat_messages(chat.channel_id).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 

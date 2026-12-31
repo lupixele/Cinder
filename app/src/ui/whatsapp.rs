@@ -37,6 +37,7 @@ enum JoinState {
 
 pub(in crate::ui) struct WhatsAppUiState {
     joins: HashMap<Id, JoinState>,
+    pub(super) document_requests: HashMap<(Id, Id), std::time::Instant>,
     pub enabled: bool,
     pub mode: WaViewMode,
     pub last_discord_target: (Option<Id>, Option<Id>),
@@ -63,6 +64,7 @@ impl Default for WhatsAppUiState {
     fn default() -> Self {
         Self {
             joins: HashMap::new(),
+            document_requests: HashMap::new(),
             enabled: crate::storage::get(ENABLED)
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -272,6 +274,48 @@ impl Root {
         )
     }
 
+    pub(super) fn request_wa_document(&mut self, channel: Id, message: Id, cx: &mut Context<Self>) {
+        let key = (channel, message);
+        if !self.whatsapp_only_view() || self.whatsapp.document_requests.contains_key(&key) {
+            return;
+        }
+        let (result, response) = tokio::sync::oneshot::channel();
+        let command = WaCommand::RecoverDocument {
+            channel_id: channel,
+            message_id: message,
+            result,
+        };
+        if self.requests.send(Request::WhatsApp(command)).is_err() {
+            self.put_app_toast("Connect to WhatsApp and try again.".into(), false, cx);
+            return;
+        }
+        let started = std::time::Instant::now();
+        self.whatsapp.document_requests.insert(key, started);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            // MessageEdited completes a successful request, even if the phone
+            // replies before the request acknowledgement gets back here.
+            let reason = match response.await {
+                Ok(Ok(())) => {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(30))
+                        .await;
+                    "Your phone didn’t return the file. Open WhatsApp on your phone and retry."
+                }
+                Ok(Err(reason)) => reason,
+                Err(_) => "WhatsApp disconnected. Reconnect and try again.",
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.whatsapp.document_requests.get(&key) == Some(&started) {
+                    this.whatsapp.document_requests.remove(&key);
+                    this.put_app_toast(reason.to_owned(), false, cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn ensure_wa_connected(&mut self) {
         if self.whatsapp.enabled && !self.whatsapp.connect_requested {
             self.whatsapp.connect_requested = true;
@@ -307,6 +351,7 @@ impl Root {
             }
             WaViewMode::WhatsApp => {
                 self.whatsapp.last_wa_target = (self.guild, self.channel);
+                self.whatsapp.document_requests.clear();
             }
         }
 
@@ -759,6 +804,16 @@ impl Root {
                     return;
                 }
                 let json = self.whatsapp_message(&message, None);
+                let key = (message.channel_id, message.synthetic_id);
+                let download = self
+                    .whatsapp
+                    .document_requests
+                    .contains_key(&key)
+                    .then(|| dc_state::Attachment::from_value(&json["attachments"][0]))
+                    .flatten()
+                    .filter(|file| {
+                        file.url.starts_with("wa://media/") && !file.url.ends_with("/preview")
+                    });
                 self.apply_update(
                     Update::Dispatch {
                         name: "MESSAGE_UPDATE".to_owned(),
@@ -766,11 +821,18 @@ impl Root {
                     },
                     cx,
                 );
+                if let Some(file) = download {
+                    self.whatsapp.document_requests.remove(&key);
+                    self.download_attachment(&file, cx);
+                }
             }
             WaEvent::MessageDeleted {
                 channel_id,
                 message_id,
             } => {
+                self.whatsapp
+                    .document_requests
+                    .remove(&(channel_id, message_id));
                 if !self.whatsapp.enabled {
                     return;
                 }
@@ -917,6 +979,7 @@ impl Root {
     }
 
     fn clear_whatsapp_from_stores(&mut self) {
+        self.whatsapp.document_requests.clear();
         self.whatsapp.online.clear();
         self.whatsapp.typing.clear();
         if !self.whatsapp.watching.is_empty() {

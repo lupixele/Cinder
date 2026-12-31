@@ -469,8 +469,14 @@ impl Root {
         let name = attachment.display_name();
         let group = SharedString::from(format!("generic-file-{}-{}", message.id, attachment.id));
         let whatsapp = dc_whatsapp::ids::is_wa_id(message.channel_id);
-        let unavailable = whatsapp && attachment.url.is_empty();
-        let pdf = !unavailable && super::pdf_preview::is_pdf(attachment);
+        let needs_phone = whatsapp && attachment.url.is_empty();
+        let channel = message.channel_id;
+        let message_id = message.id;
+        let requesting = self
+            .whatsapp
+            .document_requests
+            .contains_key(&(channel, message_id));
+        let pdf = !needs_phone && super::pdf_preview::is_pdf(attachment);
         let name_click = attachment.clone();
         let hit_url = attachment.url.clone();
         let hit_label = name.clone();
@@ -524,14 +530,22 @@ impl Root {
                             .text_size(px(16.))
                             .line_height(px(20.))
                             .font_weight(FontWeight::NORMAL)
-                            .text_color(color(if unavailable {
+                            .text_color(color(if requesting {
                                 "--text-strong"
                             } else {
                                 "--text-link"
                             }))
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .when(!unavailable, |name| {
+                            .when(needs_phone && !requesting, |name| {
+                                name.cursor_pointer()
+                                    .hover(|style| style.underline())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.request_wa_document(channel, message_id, cx);
+                                    }))
+                            })
+                            .when(!needs_phone, |name| {
                                 name.cursor_pointer()
                                     .hover(|style| style.underline())
                                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -559,15 +573,26 @@ impl Root {
                             })
                             .child(name),
                     )
-                    .children((unavailable || !whatsapp || attachment.size != 0).then(|| {
+                    .children((needs_phone || !whatsapp || attachment.size != 0).then(|| {
                         div()
                             .parity("attachment-file-size")
+                            .id(("attachment-size", attachment.id))
+                            .when(needs_phone && !requesting, |size| {
+                                size.cursor_pointer()
+                                    .hover(|style| style.underline())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.request_wa_document(channel, message_id, cx);
+                                    }))
+                            })
                             .text_size(px(12.))
                             .line_height(px(16.))
                             .font_weight(FontWeight::NORMAL)
                             .text_color(color("--text-muted"))
-                            .child(if unavailable {
-                                "Download unavailable".to_owned()
+                            .child(if requesting {
+                                "Requesting from phone…".to_owned()
+                            } else if needs_phone {
+                                "Download from phone".to_owned()
                             } else {
                                 super::components::humanize_filesize(attachment.size)
                             })
@@ -589,7 +614,7 @@ impl Root {
         });
         // Not in the pinned client: ZipPreview's row under a `.zip` file (`flex-wrap`, a full-width row after the name;
         // `plugin_hooks/zip_preview.rs`).
-        let zip_preview = if unavailable {
+        let zip_preview = if needs_phone {
             None
         } else {
             self.zip_preview_inline(message.id, attachment, cx)
@@ -677,13 +702,17 @@ impl Root {
                 cx,
             ));
         }
-        if !unavailable {
+        if !requesting {
             let download = attachment.clone();
             let target = button("file-download", "lb_download")
                 .parity("attachment-file-download")
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.download_attachment(&download, cx);
+                    if needs_phone {
+                        this.request_wa_document(channel, message_id, cx);
+                    } else {
+                        this.download_attachment(&download, cx);
+                    }
                 }));
             buttons = buttons.child(self.with_tip(
                 format!("file-download-tip-{}", attachment.id),
@@ -699,15 +728,15 @@ impl Root {
             .w(px(432.))
             .max_w_full()
             .child(card)
-            .when(!unavailable, |card| {
+            .when(!needs_phone, |card| {
                 card.children(self.favorite_anything_star(
                     format!("file-fav-any-{}", attachment.id),
                     group,
                     attachment,
                     cx,
                 ))
-                .child(buttons)
             })
+            .children((!requesting).then_some(buttons))
             .into_any_element()
     }
 
