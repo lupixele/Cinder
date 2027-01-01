@@ -27,6 +27,23 @@ pub(crate) struct Popout {
     pub scroll: gpui::ScrollHandle,
 }
 
+/// Frames a 304px profile popout card: unthemed unframed cards use the active floating-panel border
+/// instead of flat 2px card padding so dark banners and bodies keep their edges under System24.
+pub(super) fn popout_card_frame<T: Styled>(card: T, framed: bool, themed: bool) -> T {
+    if !themed
+        && !framed
+        && let Some(layout) = super::theme_layout().filter(|layout| layout.border_width > 0.)
+    {
+        return card.border(px(layout.border_width)).border_color(
+            layout
+                .border_color
+                .map(gpui::rgba)
+                .unwrap_or_else(|| color("--border-normal")),
+        );
+    }
+    card.p(px(2.))
+}
+
 pub(super) fn profile_key(user: Id) -> String {
     format!("profile:{user}")
 }
@@ -192,6 +209,7 @@ impl Root {
         left: bool,
         cx: &mut Context<Self>,
     ) {
+        if self.open_whatsapp_profile(user, cx) { return; }
         // Not in the pinned client: AlwaysExpandProfiles (Equicord `src/equicordplugins/alwaysExpandProfiles`) opens
         // the full profile in place of the popout (the popout's `openUserProfileModal` is called at once).
         if crate::plugin_on!("AlwaysExpandProfiles") {
@@ -246,6 +264,7 @@ impl Root {
     /// `user`'s name or avatar was pressed: the popout's reads start before the click lands. The official popout does
     /// the same on mouse down (`handlePreload` of module 453903 with the `preload` of module 342296).
     pub(super) fn press_profile(&mut self, user: Id) {
+        if self.whatsapp_profile_target(user).is_some() { return; }
         if self.stores.current_user.is_none() || crate::plugin_on!("AlwaysExpandProfiles") {
             return;
         }
@@ -921,17 +940,20 @@ impl Root {
         } else {
             vec![super::shadow_border_in(light), super::shadow_high_in(light)]
         };
-        let card = div()
-            .id("profile-popout")
-            .on_hover(cx.listener(|this, inside: &bool, _, cx| {
-                this.profile_effect_hover("popout", *inside, cx);
-            }))
-            .occlude()
-            .relative()
-            .w(px(304.))
-            .max_h(window.viewport_size().height - px(20. + height_cut))
-            .p(px(2.))
-            .children(frame_back)
+        let card = super::profile::popout_card_frame(
+            div()
+                .id("profile-popout")
+                .on_hover(cx.listener(|this, inside: &bool, _, cx| {
+                    this.profile_effect_hover("popout", *inside, cx);
+                }))
+                .occlude()
+                .relative()
+                .w(px(304.))
+                .max_h(window.viewport_size().height - px(20. + height_cut)),
+            framed.is_some(),
+            themed,
+        )
+        .children(frame_back)
             .rounded(px(crate::ui::theme_radius(8.)))
             .bg(linear_gradient(
                 180.,

@@ -231,6 +231,9 @@ impl Root {
     /// or Create Events, Active Threads by Manage Threads and a thread being open, Show All Channels by a Community
     /// server. Create Event also opens for anyone with a voice channel they may host an event in (`A.p_`, not read).
     fn guild_entry_shown(&self, guild: Id, entry: Entry) -> bool {
+        if dc_whatsapp::ids::is_wa_id(guild) {
+            return entry == Entry::Notifications;
+        }
         let Some(known) = self.stores.guild(guild) else {
             return true;
         };

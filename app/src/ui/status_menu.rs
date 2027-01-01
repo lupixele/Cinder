@@ -325,6 +325,10 @@ fn menu_surface(cx_name: &str) -> gpui::Rgba {
 
 impl Root {
     pub(super) fn toggle_status_popout(&mut self, cx: &mut Context<Self>) {
+        if self.whatsapp_only_view() {
+            self.open_whatsapp_profile(self.whatsapp_account().id, cx);
+            return;
+        }
         let opening = self.status_popout.is_none();
         self.status_popout = match self.status_popout {
             Some(_) => None,
@@ -827,13 +831,14 @@ impl Root {
         let status = self.live_status().to_owned();
         let icon_default: Hsla = palette.token("--interactive-text-default").into();
         let icon_muted: Hsla = palette.token("--interactive-icon-default").into();
-        let menu_bg = palette.token(if themed {
+        let system24_cards = !themed && super::theme_layout().is_some();
+        let menu_bg = palette.token(if themed || system24_cards {
             "--user-profile-overlay-background"
         } else {
             "--background-surface-highest"
         });
         let menu_border = palette.token("--user-profile-border");
-        let sep_color = palette.token(if themed {
+        let sep_color = palette.token(if themed || system24_cards {
             "--user-profile-border"
         } else {
             "--border-subtle"
@@ -1062,12 +1067,13 @@ impl Root {
             );
 
         let separator = || div().my(px(8.)).h(px(1.)).mx(px(8.)).bg(sep_color);
+        let menu_boxed = themed || system24_cards;
         let group = |rows: Vec<AnyElement>| {
             div()
                 .p(px(8.))
                 .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(menu_bg)
-                .when(themed, |this| this.border_1().border_color(menu_border))
+                .when(menu_boxed, |this| this.border_1().border_color(menu_border))
                 .flex()
                 .flex_col()
                 .children(rows)
@@ -1379,24 +1385,27 @@ impl Root {
             )
             .children(effect);
 
-        let card = div()
-            .id("status-popout")
-            // Module 993382: `isHoveringOrFocusing` of the popout shows Copy Username.
-            .group("status-popout")
-            // The account popout opens with `animation: FADE` above its target (module 993382).
-            .popout("status-popout", PopKind::Fade, PopSide::Top)
-            .on_hover(cx.listener(|this, inside: &bool, _, cx| {
-                this.profile_effect_hover("status-popout", *inside, cx);
-            }))
-            .occlude()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-            .relative()
-            .w(px(304.))
-            .max_h((viewport.height - px(popout_top + popout_bottom + height_cut)).max(px(164.)))
-            .p(px(2.))
-            .children(frame_back)
+        let card = super::profile::popout_card_frame(
+            div()
+                .id("status-popout")
+                // Module 993382: `isHoveringOrFocusing` of the popout shows Copy Username.
+                .group("status-popout")
+                // The account popout opens with `animation: FADE` above its target (module 993382).
+                .popout("status-popout", PopKind::Fade, PopSide::Top)
+                .on_hover(cx.listener(|this, inside: &bool, _, cx| {
+                    this.profile_effect_hover("status-popout", *inside, cx);
+                }))
+                .occlude()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                .relative()
+                .w(px(304.))
+                .max_h((viewport.height - px(popout_top + popout_bottom + height_cut)).max(px(164.))),
+            framed.is_some(),
+            themed,
+        )
+        .children(frame_back)
             .rounded(px(crate::ui::theme_radius(8.)))
             .bg(linear_gradient(
                 180.,

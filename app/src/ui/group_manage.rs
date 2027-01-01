@@ -327,13 +327,14 @@ impl Root {
         // typing pill is drawn in the online colour.
         let me = self.stores.current_user.as_ref().map(|user| user.id);
         // Not in the pinned client: SilentTyping's `hideDmListTypingIndicators` (`plugin_hooks/silent_typing.rs`).
-        let typing = !super::plugin_hooks::silent_typing_hides_dm_list()
+        let wa_typing = self.wa_typing_label(id);
+        let typing = if self.whatsapp_only_view() { wa_typing.is_some() } else { !super::plugin_hooks::silent_typing_hides_dm_list()
             && self
                 .stores
                 .typing_users(id, std::time::Instant::now())
                 .iter()
-                .any(|user| Some(*user) != me);
-        let online = channel
+                .any(|user| Some(*user) != me) };
+        let online = !self.whatsapp_only_view() && channel
             .recipients
             .iter()
             .any(|user| self.stores.status(*user) == "online");
@@ -475,7 +476,11 @@ impl Root {
                             // Not in the pinned client: MessagePeek's last message in place of the member count
                             // (`plugin_hooks/message_peek.rs`).
                             .children(
-                                match self
+                                if let Some(label) = wa_typing {
+                                    Some(div().mt(px(-2.)).text_size(px(12.)).line_height(px(16.))
+                                        .max_w_full().truncate().text_color(color("--status-positive"))
+                                        .child(label.to_owned()).into_any_element())
+                                } else { match self
                                     .message_peek(channel, None, false, hovered, look.text, cx)
                                 {
                                     super::plugin_hooks::Peek::Keep => Some(
@@ -497,7 +502,7 @@ impl Root {
                                             .child(line)
                                             .into_any_element(),
                                     ),
-                                },
+                                } },
                             ),
                     )
                     .children(timer.filter(|_| !hovered).map(|start| {

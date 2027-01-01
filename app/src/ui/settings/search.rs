@@ -157,6 +157,9 @@ pub(super) fn page_matches(page: Page, label: &str, query: &str) -> bool {
     if page == Page::Gravecord {
         return matches_any(query, GRAVECORD_TITLES);
     }
+    if page == Page::WhatsApp {
+        return matches_any(query, &["enable whatsapp", "linked devices", "pair code", "qr code", "sync chats", "log out"]);
+    }
     if page == Page::Plugins {
         return matches_any(query, PLUGINS_TITLES);
     }
@@ -318,6 +321,9 @@ mod tests {
                 page_matches(Page::Gravecord, "Gravecord", query),
                 "expected Gravecord to match {query:?}"
             );
+        }
+        for query in ["whatsapp", "linked devices", "pair code", "qr code"] {
+            assert!(page_matches(Page::WhatsApp, "WhatsApp", query));
         }
         assert!(page_matches(Page::Plugins, "Plugins", "backup & restore"));
         assert!(!page_matches(

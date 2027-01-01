@@ -379,7 +379,7 @@ impl Root {
         count: usize,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if crate::plugins::bypassed() {
+        if dc_whatsapp::ids::is_wa_id(message.channel_id) || crate::plugins::bypassed() {
             return None;
         }
         let clickable = crate::plugins::with(read)?;

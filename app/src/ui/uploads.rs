@@ -723,6 +723,9 @@ impl Root {
         guild: Option<dc_state::Id>,
         channel: dc_state::Id,
     ) -> bool {
+        if self.wa_posting_restriction(channel).is_some() {
+            return false;
+        }
         if self.spoiler_gating_channel() == Some(channel) {
             return false;
         }

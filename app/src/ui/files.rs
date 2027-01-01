@@ -24,6 +24,10 @@ pub(super) enum Kind {
 /// `i` in module 949244, for attachments without a picture size: audio by name, then the plaintext list by the last
 /// dot-separated part of the name, exactly as written.
 pub(super) fn kind(attachment: &Attachment) -> Kind {
+    let whatsapp = dc_whatsapp::ids::is_wa_id(attachment.id);
+    if whatsapp && attachment.url.is_empty() {
+        return Kind::Other;
+    }
     if attachment.is_image() {
         return Kind::Image;
     }
@@ -36,7 +40,8 @@ pub(super) fn kind(attachment: &Attachment) -> Kind {
         .iter()
         .any(|extension| lower.ends_with(extension))
     {
-        return Kind::Audio;
+        // The audio player fetches HTTP URLs. WhatsApp downloads go through its worker.
+        return if whatsapp { Kind::Other } else { Kind::Audio };
     }
     let last = name.rsplit('.').next().unwrap_or_default();
     if name.contains('.') && PLAINTEXT.contains(&last)
@@ -443,7 +448,15 @@ impl Root {
     ) -> AnyElement {
         let name = attachment.display_name();
         let group = SharedString::from(format!("generic-file-{}-{}", message.id, attachment.id));
-        let pdf = super::pdf_preview::is_pdf(attachment);
+        let whatsapp = dc_whatsapp::ids::is_wa_id(message.channel_id);
+        let needs_phone = whatsapp && attachment.url.is_empty();
+        let channel = message.channel_id;
+        let message_id = message.id;
+        let requesting = self
+            .whatsapp
+            .document_requests
+            .contains_key(&(channel, message_id));
+        let pdf = !needs_phone && super::pdf_preview::is_pdf(attachment);
         let name_click = attachment.clone();
         let hit_url = attachment.url.clone();
         let hit_label = name.clone();
@@ -452,11 +465,12 @@ impl Root {
             .images
             .get(&super::uploads::kind_icon_key(kind))
             .cloned();
-        let own = self
-            .stores
-            .current_user
-            .as_ref()
-            .is_some_and(|me| me.id == message.author.id);
+        let own = !whatsapp
+            && self
+                .stores
+                .current_user
+                .as_ref()
+                .is_some_and(|me| me.id == message.author.id);
         let removable = own && (message.attachments.len() > 1 || !message.content.is_empty());
         let card = div()
             .parity_with_border("attachment-file-card", 1.)
@@ -500,42 +514,73 @@ impl Root {
                             .text_size(px(16.))
                             .line_height(px(20.))
                             .font_weight(FontWeight::NORMAL)
-                            .text_color(color("--text-link"))
+                            .text_color(color(if requesting {
+                                "--text-strong"
+                            } else {
+                                "--text-link"
+                            }))
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .cursor_pointer()
-                            .hover(|style| style.underline())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                if pdf {
-                                    this.open_pdf_preview(name_click.clone(), cx);
-                                } else {
-                                    this.download_attachment(&name_click, cx);
-                                }
-                            }))
-                            .on_mouse_up(
-                                MouseButton::Right,
-                                cx.listener(move |this, event: &gpui::MouseUpEvent, _, _| {
-                                    this.menu_hit = Some((
-                                        event.position,
-                                        super::menu::Hit::Link {
-                                            url: hit_url.clone(),
-                                            label: hit_label.clone(),
-                                        },
-                                    ));
-                                }),
-                            )
+                            .when(needs_phone && !requesting, |name| {
+                                name.cursor_pointer()
+                                    .hover(|style| style.underline())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.request_wa_document(channel, message_id, cx);
+                                    }))
+                            })
+                            .when(!needs_phone, |name| {
+                                name.cursor_pointer()
+                                    .hover(|style| style.underline())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        if pdf {
+                                            this.open_pdf_preview(name_click.clone(), cx);
+                                        } else {
+                                            this.download_attachment(&name_click, cx);
+                                        }
+                                    }))
+                                    .on_mouse_up(
+                                        MouseButton::Right,
+                                        cx.listener(
+                                            move |this, event: &gpui::MouseUpEvent, _, _| {
+                                                this.menu_hit = Some((
+                                                    event.position,
+                                                    super::menu::Hit::Link {
+                                                        url: hit_url.clone(),
+                                                        label: hit_label.clone(),
+                                                    },
+                                                ));
+                                            },
+                                        ),
+                                    )
+                            })
                             .child(name),
                     )
-                    .child(
+                    .children((needs_phone || !whatsapp || attachment.size != 0).then(|| {
                         div()
                             .parity("attachment-file-size")
+                            .id(("attachment-size", attachment.id))
+                            .when(needs_phone && !requesting, |size| {
+                                size.cursor_pointer()
+                                    .hover(|style| style.underline())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.request_wa_document(channel, message_id, cx);
+                                    }))
+                            })
                             .text_size(px(12.))
                             .line_height(px(16.))
                             .font_weight(FontWeight::NORMAL)
                             .text_color(color("--text-muted"))
-                            .child(super::components::humanize_filesize(attachment.size)),
-                    ),
+                            .child(if requesting {
+                                "Requesting from phone…".to_owned()
+                            } else if needs_phone {
+                                "Download from phone".to_owned()
+                            } else {
+                                super::components::humanize_filesize(attachment.size)
+                            })
+                    })),
             );
         let card = card.when(pdf, |card| {
             let file = attachment.clone();
@@ -553,7 +598,12 @@ impl Root {
         });
         // Not in the pinned client: ZipPreview's row under a `.zip` file (`flex-wrap`, a full-width row after the name;
         // `plugin_hooks/zip_preview.rs`).
-        let card = match self.zip_preview_inline(message.id, attachment, cx) {
+        let zip_preview = if needs_phone {
+            None
+        } else {
+            self.zip_preview_inline(message.id, attachment, cx)
+        };
+        let card = match zip_preview {
             Some(row) => card.flex_wrap().child(row),
             None => card,
         };
@@ -636,19 +686,25 @@ impl Root {
                 cx,
             ));
         }
-        let download = attachment.clone();
-        let target = button("file-download", "lb_download")
-            .parity("attachment-file-download")
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.download_attachment(&download, cx);
-            }));
-        buttons = buttons.child(self.with_tip(
-            format!("file-download-tip-{}", attachment.id),
-            Tip::text("Download", Side::Top),
-            target,
-            cx,
-        ));
+        if !requesting {
+            let download = attachment.clone();
+            let target = button("file-download", "lb_download")
+                .parity("attachment-file-download")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    if needs_phone {
+                        this.request_wa_document(channel, message_id, cx);
+                    } else {
+                        this.download_attachment(&download, cx);
+                    }
+                }));
+            buttons = buttons.child(self.with_tip(
+                format!("file-download-tip-{}", attachment.id),
+                Tip::text("Download", Side::Top),
+                target,
+                cx,
+            ));
+        }
         div()
             .id(group.clone())
             .group(group.clone())
@@ -656,13 +712,15 @@ impl Root {
             .w(px(432.))
             .max_w_full()
             .child(card)
-            .children(self.favorite_anything_star(
-                format!("file-fav-any-{}", attachment.id),
-                group,
-                attachment,
-                cx,
-            ))
-            .child(buttons)
+            .when(!needs_phone, |card| {
+                card.children(self.favorite_anything_star(
+                    format!("file-fav-any-{}", attachment.id),
+                    group,
+                    attachment,
+                    cx,
+                ))
+            })
+            .children((!requesting).then_some(buttons))
             .into_any_element()
     }
 

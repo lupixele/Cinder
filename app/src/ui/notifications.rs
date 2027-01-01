@@ -471,6 +471,11 @@ impl Root {
 
     /// Returns whether the message was announced: a notification, a sound, a flash or an activity toast.
     pub(super) fn notify_message(&mut self, message: &Value, cx: &mut Context<Self>) -> bool {
+        if let Some(channel) = message["channel_id"].as_str().and_then(|id| id.parse().ok())
+            && !self.wa_alert_allowed(channel, message["author"]["id"].as_str().and_then(|id| id.parse().ok()))
+        {
+            return false;
+        }
         self.speak_incoming(message, cx);
         // Keep the message, unread tracking and accessibility independent of
         // the notification. A quiet account also silences plugin toasts and

@@ -799,7 +799,7 @@ impl Root {
         user: &'a User,
         guild: Option<Id>,
     ) -> Option<&'a AvatarDecoration> {
-        if super::plugin_hooks::declutter::hides_avatar_decoration() {
+        if dc_whatsapp::ids::is_wa_id(user.id) || super::plugin_hooks::declutter::hides_avatar_decoration() {
             return None;
         }
         // Module 854627 / 215689: resolve global decoration from UserStore rather than a
@@ -840,7 +840,7 @@ impl Root {
         &'a self,
         message: &'a dc_state::Message,
     ) -> Option<&'a AvatarDecoration> {
-        if message.webhook_id.is_some() {
+        if dc_whatsapp::ids::is_wa_id(message.channel_id) || message.webhook_id.is_some() {
             return None;
         }
         self.equipped_decoration_in(&message.author, self.message_decoration_guild(message))
@@ -851,6 +851,9 @@ impl Root {
         user: &User,
         guild: Option<Id>,
     ) -> (String, String) {
+        if let Some(source) = self.whatsapp.avatar_fallback(user) {
+            return source;
+        }
         // Not in the pinned client: UserPFP's `overrideServerAvatars` (`plugin_hooks/userpfp.rs`).
         let server = guild
             .and_then(|guild| self.stores.members.get(guild, user.id))
@@ -872,6 +875,9 @@ impl Root {
         guild: Option<Id>,
         side: u32,
     ) -> (String, String) {
+        if let Some(source) = self.whatsapp.avatar_fallback(user) {
+            return source;
+        }
         let member =
             guild.and_then(|guild| Some((guild, self.stores.members.get(guild, user.id)?)));
         let server_avatar = member.is_some_and(|(_, member)| member.avatar.is_some());
@@ -892,6 +898,7 @@ impl Root {
         guild: Option<Id>,
         side: u32,
     ) -> Option<(String, String)> {
+        if dc_whatsapp::ids::is_wa_id(user.id) { return None; }
         // Not in the pinned client: UserPFP's moving avatar, or none over a custom one (`plugin_hooks/userpfp.rs`).
         match super::plugin_hooks::userpfp_live_avatar(user) {
             Some(Some(source)) => Some(source),
@@ -1703,8 +1710,13 @@ impl Root {
         let geometry = opts.size.geometry();
         let guild = opts.guild;
         let hovered = opts.hovered;
-        let live = if opts.avatar_override.is_some() {
-            None
+        let live = if let Some(image) = opts.avatar_override.as_ref() {
+            (hovered && self.pref_on("animate_gifs", true)
+                && !super::motion::reduced()
+                && super::motion::window_active()
+                && super::motion::window_visible()
+                && gif_tiles::animated(image.bytes()))
+                .then(|| (format!("avatar-preview:{}:{}", opts.tile_scope, image.id), image.clone()))
         } else if let Some(plays) = plays {
             self.speaking_live_image(user, guild, geometry.base, plays, cx)
         } else if guild == self.guild {

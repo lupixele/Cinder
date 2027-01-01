@@ -44,6 +44,9 @@ pub(super) fn experiment_enabled(root: &Root) -> bool {
 
 /// Whether the picker's intention supports Nitro emoji packs (`200589.js` `z` / `307731.js` `Re`).
 pub(super) fn intention_allows_packs(target: Target) -> bool {
+    if matches!(target, Target::Reaction { channel, .. } if dc_whatsapp::ids::is_wa_id(channel)) {
+        return false;
+    }
     !matches!(
         target,
         Target::GiftConfetti

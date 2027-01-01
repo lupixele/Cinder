@@ -26,6 +26,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use templates::{CATEGORY, TEMPLATES, VOICE, create_body};
 
+mod whatsapp;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Step {
     /// `AGE_GATE` of module 109766: the birthday step an account without a date of birth starts with
@@ -44,6 +46,7 @@ pub(crate) enum Step {
 pub(crate) struct AddServer {
     /// The dialog's number: a server made from it closes this dialog and no later one.
     pub dialog: u64,
+    whatsapp: Option<whatsapp::Draft>,
     pub step: Step,
     pub template: usize,
     pub form: GuildForm,
@@ -182,13 +185,15 @@ impl Root {
             ));
             editor
         };
+        let whatsapp = self.whatsapp_only_view();
         let invite = field("https://discord.gg/hTKzmak", cx);
-        let topic = field(dc_intl::t("xGOYA8"), cx);
+        let topic = field(if whatsapp { "Search groups" } else { dc_intl::t("xGOYA8") }, cx);
         // GAP: module 109766's flow (`ea`) starts at the birthday step for an account without a date of birth, but
         // module 596339 opens that NUF modal only for an account with no servers outside the desktop app
         // (`!isPlatformEmbedded`), so the desktop rail never reaches it; only the harness (`birthday nuf`) shows it.
         self.add_server = Some(AddServer {
             dialog: self.next_guild_form(),
+            whatsapp: whatsapp.then(|| whatsapp::Draft::new(&self.whatsapp.own_jid)),
             step: Step::Pick,
             template: 0,
             form,
@@ -199,7 +204,11 @@ impl Root {
             scroll: ScrollHandle::new(),
             _events: events,
         });
-        window.focus(&self.focus, cx);
+        if whatsapp {
+            self.add_server_step(Step::Customize, window, cx);
+        } else {
+            window.focus(&self.focus, cx);
+        }
         cx.notify();
     }
 
@@ -212,7 +221,7 @@ impl Root {
         // Module 430690 builds a step anew each time it comes up, so Customize Your Server starts with the suggested
         // name and no picture. A server already on its way is not the step's (`create.rs`).
         let form = (step == Step::Customize && self.add_server.is_some()).then(|| {
-            let name = self.guild_name_suggestion();
+            let name = if self.whatsapp_only_view() { String::new() } else { self.guild_name_suggestion() };
             self.guild_form(&name, window, cx)
         });
         if let Some(add) = self.add_server.as_mut() {
@@ -250,6 +259,12 @@ impl Root {
         let Some(add) = self.add_server.as_ref() else {
             return;
         };
+        if add.whatsapp.is_some() {
+            if !add.topic.read(cx).focus_handle(cx).is_focused(window) {
+                self.save_custom_server(cx);
+            }
+            return;
+        }
         match add.step {
             Step::Customize => {
                 // Sent as typed, spaces and all: the server trims it or says what is wrong.
@@ -481,6 +496,9 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let add = self.add_server.as_ref()?;
+        if let Some(draft) = &add.whatsapp {
+            return Some(self.custom_server_editor(add, draft, window, cx));
+        }
         let (invite, topic) = (add.invite.clone(), add.topic.clone());
         let name_ready = !add.form.name.read(cx).text().is_empty();
         let topic_nonempty = !topic.read(cx).text().trim().is_empty();
@@ -969,6 +987,15 @@ impl Root {
                 )
                 .into_any_element(),
         };
+        Some(Self::add_server_shell(header, body, footer, cx))
+    }
+
+    fn add_server_shell(
+        header: AnyElement,
+        body: AnyElement,
+        footer: AnyElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let modal = div()
             .parity_with_border("add-server", 1.)
             .id("add-server")
@@ -987,26 +1014,24 @@ impl Root {
             .child(footer);
         // The legacy modal root (`root__KoJTP` in the capture, `EO` in module 935462).
         let pose = crate::ui::motion::legacy_modal_pose("add-server", "add-server-layer", false);
-        Some(
-            deferred(
-                div()
-                    .id("add-server-layer")
-                    .occlude()
-                    .absolute()
-                    .inset_0()
-                    .bg(pose.dim(color("--background-scrim")))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.add_server = None;
-                        cx.notify();
-                    }))
-                    .child(modal.posed(pose)),
-            )
-            .with_priority(1)
-            .into_any_element(),
+        deferred(
+            div()
+                .id("add-server-layer")
+                .occlude()
+                .absolute()
+                .inset_0()
+                .bg(pose.dim(color("--background-scrim")))
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.add_server = None;
+                    cx.notify();
+                }))
+                .child(modal.posed(pose)),
         )
+        .with_priority(1)
+        .into_any_element()
     }
 
     /// The 680x464 NUF modal shell of module 109766 (`modal_3h-1-Q`: 240x464 blue-gradient

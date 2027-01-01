@@ -5704,6 +5704,9 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         self.open_context_menu(Target::Guild(guild), at, cx);
+        if dc_whatsapp::ids::is_wa_id(guild) {
+            return;
+        }
         if let Some(menu) = &mut self.context.open {
             let available = std::mem::take(&mut menu.items);
             let mut items = Vec::new();
@@ -7082,7 +7085,21 @@ impl Root {
         let items = self.with_voice_chat_utilities_row(items, target);
         let items = self.with_wait_for_slot_row(items, target);
         let items = self.with_multi_server_vc_row(items, target);
-        let items = self.with_target_plugin_rows(items, target);
+        let items = if let Target::Guild(guild) = target
+            && dc_whatsapp::ids::is_wa_id(guild)
+        {
+            let mut rows = vec![];
+            if self.whatsapp.custom_server(guild).is_some() {
+                rows.push(Entry::Row(Row::new(Act::EditGroup, "Edit Custom Server")));
+            }
+            rows.push(Entry::Row(
+                Row::new(Act::Notifications, dc_intl::tr("Notification Settings"))
+                    .sub(self.wa_alerts(guild).label()),
+            ));
+            rows
+        } else {
+            self.with_target_plugin_rows(items, target)
+        };
         self.close_all_context_menus_keeping_hover(hover_owner.as_deref());
         let hover_owner = hover_owner.filter(|owner| self.hover_popout.shown(owner));
         if let Some(owner) = hover_owner.as_ref() {
@@ -8397,6 +8414,15 @@ impl Root {
                 if let Some(guild) = self.guild_of_channel(channel) {
                     self.open_invite_in(guild, Some(channel), cx);
                 }
+            }
+            (Act::EditGroup, Target::Guild(guild))
+                if self.whatsapp.custom_server(guild).is_some() =>
+            {
+                self.edit_custom_server(guild, window, cx);
+            }
+            (Act::Notifications, Target::Guild(guild)) if dc_whatsapp::ids::is_wa_id(guild) => {
+                self.guild_notifications = Some(guild);
+                cx.notify();
             }
             (Act::HideMuted, Target::Guild(guild)) => {
                 let hide = !self.hide_muted(guild);

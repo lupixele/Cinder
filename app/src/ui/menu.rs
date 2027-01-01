@@ -1523,10 +1523,7 @@ impl Root {
         let can = |permission| place.and_then(|channel| self.can_in_chat(channel, permission));
         let manage_messages = can(dc_state::permissions::MANAGE_MESSAGES) == Some(true);
         let own_message = found.is_some_and(|known| {
-            self.stores
-                .current_user
-                .as_ref()
-                .is_some_and(|me| me.id == known.author.id)
+            self.chat_self_id(known.channel_id) == Some(known.author.id)
         });
         SavedState {
             bookmarked: state.is_some(),
@@ -1720,6 +1717,9 @@ impl Root {
     fn resolve_quick_reaction(&self, key: &str) -> Option<QuickReaction> {
         if let Some(emoji) = dc_tokens::emoji_by_name(key) {
             return Some(QuickReaction::Unicode(emoji));
+        }
+        if self.whatsapp_only_view() {
+            return None;
         }
         match self.emoji_lookup(key)? {
             super::picker::Item::Unicode(idx) => dc_tokens::emoji_data::EMOJIS
@@ -2329,6 +2329,21 @@ impl Root {
         op: ReactionOp,
         cx: &mut Context<Self>,
     ) {
+        if dc_whatsapp::ids::is_wa_id(channel) {
+            if op.burst || parse_reaction_route(&op.emoji).1.is_some() {
+                self.put_app_toast("Choose a standard emoji for WhatsApp.".to_owned(), false, cx);
+                return;
+            }
+            // WhatsApp replaces our previous reaction. Wait for the worker's full list
+            // instead of applying Discord's independent per-emoji optimistic toggles.
+            if self.requests.send(Request::React {
+                channel, message, emoji: op.emoji, add: op.add, location: op.location,
+                burst: false, user: None,
+            }).is_err() {
+                self.put_app_toast("Could not send WhatsApp reaction.".to_owned(), false, cx);
+            }
+            return;
+        }
         if op.add {
             let (name, emoji_id) = parse_reaction_route(&op.emoji);
             if let Some(id) = emoji_id
@@ -3253,11 +3268,7 @@ impl Root {
         if self.try_open_inline_mention_menu(at, cx) {
             return;
         }
-        let own = self
-            .stores
-            .current_user
-            .as_ref()
-            .is_some_and(|me| me.id == message.author.id);
+        let own = self.chat_self_id(message.channel_id) == Some(message.author.id);
         let id = message.id;
         let hit = self
             .menu_hit

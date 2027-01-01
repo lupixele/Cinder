@@ -1049,22 +1049,25 @@ impl Root {
         } else {
             vec![super::shadow_border_in(light), super::shadow_high_in(light)]
         };
-        let card = div()
-            .parity("user-popout")
-            .id("profile-popout")
-            .aria_label(dc_intl::format(
-                "KRe1Fk",
-                &[("name", dc_intl::Arg::Str(display_name.as_str().into()))],
-            ))
-            .on_hover(cx.listener(|this, inside: &bool, _, cx| {
-                this.profile_effect_hover("popout", *inside, cx);
-            }))
-            .occlude()
-            .relative()
-            .w(px(304.))
-            .max_h(window.viewport_size().height - px(20. + height_cut))
-            .p(px(2.))
-            .children(frame_back)
+        let card = super::profile::popout_card_frame(
+            div()
+                .parity("user-popout")
+                .id("profile-popout")
+                .aria_label(dc_intl::format(
+                    "KRe1Fk",
+                    &[("name", dc_intl::Arg::Str(display_name.as_str().into()))],
+                ))
+                .on_hover(cx.listener(|this, inside: &bool, _, cx| {
+                    this.profile_effect_hover("popout", *inside, cx);
+                }))
+                .occlude()
+                .relative()
+                .w(px(304.))
+                .max_h(window.viewport_size().height - px(20. + height_cut)),
+            framed.is_some(),
+            palette.themed,
+        )
+        .children(frame_back)
             .rounded(px(crate::ui::theme_radius(8.)))
             .bg(linear_gradient(
                 180.,

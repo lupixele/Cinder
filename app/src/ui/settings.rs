@@ -125,6 +125,7 @@ pub(super) enum Page {
     Experiments,
     /// The Gravecord group (`tester.rs`, `mods.rs`, `themes.rs`): not in the pinned client.
     Gravecord,
+    WhatsApp,
     Plugins,
     Themes,
 }
@@ -171,6 +172,8 @@ impl Entry {
     fn icon_path(&self) -> SharedString {
         if self.page == Page::Gravecord {
             SharedString::from(crate::branding::home_path())
+        } else if self.page == Page::WhatsApp {
+            SharedString::from("icons/chat_bubble.svg")
         } else {
             SharedString::from(format!("icons/settings_{}.svg", self.icon))
         }
@@ -263,13 +266,14 @@ const SECTIONS: &[(Option<&str>, &[Entry])] = &[
     ),
 ];
 
-/// The Gravecord group: Gravecord (`tester.rs`), Plugins (`mods.rs`) and Themes (`themes.rs`), which the pinned
+/// The Cinder group contains settings for the client, WhatsApp, plugins and themes, which the pinned
 /// client does not have. It goes after the official groups and before Developer and Log Out, so the official entries
 /// keep their places; its labels are not official messages, so it stays out of `SECTIONS`.
 const GRAVECORD_SECTION: (Option<&str>, &[Entry]) = (
     Some("Cinder"),
     &[
         entry(Page::Gravecord, "Cinder", "gravecord"),
+        entry(Page::WhatsApp, "WhatsApp", "whatsapp"),
         entry(Page::Plugins, "Plugins", "plugins"),
         entry(Page::Themes, "Themes", "appearance"),
     ],
@@ -1376,7 +1380,7 @@ impl Root {
     pub(crate) fn open_settings_page(&mut self, slug: &str, cx: &mut Context<Self>) {
         self.open_settings(cx);
         let (page, subpage) = match slug {
-            "updates" => (Some(Page::Gravecord), None),
+            "updates" | "gravecord" => (Some(Page::Gravecord), None),
             "report-a-bug" => (Some(Page::Gravecord), Some(actions::Subpage::ReportBug)),
             "backup-restore" | "backup" => {
                 (Some(Page::Plugins), Some(actions::Subpage::BackupRestore))
@@ -2982,6 +2986,10 @@ impl Root {
         ]
     }
 
+    pub(super) fn whatsapp_settings_open(&self) -> bool {
+        self.settings.as_ref().is_some_and(|open| open.page == Page::WhatsApp)
+    }
+
     fn settings_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(open) = self.settings.as_ref() else {
             return div().into_any_element();
@@ -3048,6 +3056,31 @@ impl Root {
                     Some(actions::Subpage::ReportBug) => self.report_bug_page(cx),
                     _ => self.gravecord_page(cx),
                 },
+                Page::WhatsApp => {
+                    let mut rows = vec![
+                        category_header("WhatsApp", true, &[], None).into_any_element(),
+                        self.switch_row(
+                            super::whatsapp::ENABLED,
+                            "Enable WhatsApp",
+                            false,
+                            &[("Show the Discord and WhatsApp switch beside Inbox. Turning this off disconnects this device without logging you out.", false)],
+                            self.whatsapp.enabled,
+                            false,
+                            panel_width,
+                            window,
+                            cx,
+                        ).into_any_element(),
+                    ];
+                    if self.whatsapp.enabled {
+                        rows.push(
+                            div()
+                                .mt(px(16.))
+                                .child(self.whatsapp_status_banner(window, cx))
+                                .into_any_element(),
+                        );
+                    }
+                    rows
+                }
                 Page::Plugins => match nested_subpage {
                     Some(actions::Subpage::BackupRestore) => self.backup_page(cx),
                     _ => unreachable!(),
@@ -3829,6 +3862,7 @@ mod tests {
 
     #[test]
     fn page_slugs_match_the_capture_names() {
+        assert_eq!(super::page_slug("WhatsApp"), "whatsapp");
         assert_eq!(super::page_slug("Voice & Video"), "voice-video");
         assert_eq!(super::page_slug("Data & Privacy"), "data-privacy");
     }
@@ -3963,12 +3997,12 @@ mod scroll_tests {
     }
 
     #[test]
-    fn gravecord_section_has_three_entries() {
+    fn cinder_section_includes_whatsapp_alongside_client_settings() {
         assert_eq!(GRAVECORD_SECTION.0, Some("Cinder"));
         let labels: Vec<&str> = GRAVECORD_SECTION.1.iter().map(|e| e.label).collect();
         let pages: Vec<Page> = GRAVECORD_SECTION.1.iter().map(|e| e.page).collect();
-        assert_eq!(labels, vec!["Cinder", "Plugins", "Themes"]);
-        assert_eq!(pages, vec![Page::Gravecord, Page::Plugins, Page::Themes]);
+        assert_eq!(labels, vec!["Cinder", "WhatsApp", "Plugins", "Themes"]);
+        assert_eq!(pages, vec![Page::Gravecord, Page::WhatsApp, Page::Plugins, Page::Themes]);
     }
 }
 

@@ -79,7 +79,7 @@ impl Root {
     /// `getLastEditableMessage`: your newest message that can be edited (module 697470: sent, a user message, not a
     /// voice message, a poll or a forward).
     pub(super) fn last_editable_message(&self, channel: Id) -> Option<&Message> {
-        let me = self.stores.current_user.as_ref()?.id;
+        let me = self.chat_self_id(channel)?;
         self.stores
             .messages
             .get(&channel)?

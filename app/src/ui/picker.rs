@@ -1011,11 +1011,12 @@ impl Root {
         if let Some(index) = ids.iter().position(|id| Some(*id) == active) {
             ids[..=index].rotate_right(1);
         }
+        let whatsapp = matches!(target, Target::Reaction { channel, .. } if dc_whatsapp::ids::is_wa_id(channel));
         let external = nitro_packs::intention_allows_packs(target);
         let guilds = ids
             .iter()
             .copied()
-            .filter(|id| external || Some(*id) == active)
+            .filter(|id| !whatsapp && (external || Some(*id) == active))
             .filter_map(|id| self.stores.guild(id));
         let declutter_emoji = super::plugin_hooks::declutter::hides_unavailable_emoji_picker();
         let packs_enabled = nitro_packs::experiment_enabled(self)
@@ -1086,7 +1087,7 @@ impl Root {
         let item_allowed = |item: &Item| -> bool {
             match item {
                 Item::Custom { id, animated, .. } => {
-                    (external
+                    !whatsapp && (external
                         || active
                             .and_then(|id| self.stores.guild(id))
                             .is_some_and(|g| g.has_emoji(*id)))
@@ -1300,7 +1301,8 @@ impl Root {
         }
         let hovered = first_cell(&rows);
         // Not in the pinned client: SuperReactionTweaks' `superReactByDefault` (`plugin_hooks/super_reaction_tweaks.rs`).
-        let burst = matches!(target, Target::Reaction { .. }) && self.super_react_by_default();
+        let burst = matches!(target, Target::Reaction { channel, .. } if !dc_whatsapp::ids::is_wa_id(channel))
+            && self.super_react_by_default();
         self.picker = Some(Picker {
             resize: None,
             width: PICKER_WIDTH,
@@ -2930,7 +2932,7 @@ impl Root {
                         )
                     }),
             )
-            .when(reaction, |this| {
+            .when(reaction && !self.whatsapp_only_view(), |this| {
                 // `label_pfW0SY`: the Super Reactions toggle, a 32px circle.
                 let burst = self.picker.as_ref().is_some_and(|picker| picker.burst);
                 this.child(

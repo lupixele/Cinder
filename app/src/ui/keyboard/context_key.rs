@@ -122,8 +122,8 @@ impl Root {
             .messages
             .get(&channel)
             .and_then(|list| list.iter().find(|known| known.id == message))
-            .zip(self.stores.current_user.as_ref())
-            .is_some_and(|(known, me)| known.author.id == me.id);
+            .zip(self.chat_self_id(channel))
+            .is_some_and(|(known, me)| known.author.id == me);
         self.open_menu(Anchor::Pointer(centre(bounds)), message, own, cx);
         true
     }

@@ -4,7 +4,7 @@
 //! Geometry is measured in `design/dom/channel/voice-view-*-darker-cozy.json`; the grid sizing is module 511205.
 
 use super::lottie_icon::{self, Anim};
-use super::motion::{PopKind, PopSide, Popout as _};
+use super::motion::{PopKind, PopSide, Popout as _, Transitions as _};
 use super::tooltip::{Body, Side, Tip};
 use super::video_tiles::{self, Candidate, TileKind};
 use super::{Root, color, icon};
@@ -1502,6 +1502,7 @@ impl Root {
             now,
         );
         idle.hold("popup", self.panel.popout.is_some(), now);
+        idle.hold("participants", self.vv.participants_open, now);
         idle.hold("soundboard-tip", self.vv.soundboard_nux_up.get(), now);
         idle.hold(
             "interact",
@@ -1872,6 +1873,15 @@ impl Root {
         })
     }
 
+    /// Animated `0.0` (strip hidden) to `1.0` (strip shown) factor for focus mode and the members toggle.
+    fn focus_strip_t(&self, strip_open: bool) -> f32 {
+        super::motion::value(
+            super::motion::key(&("call-focus-strip", self.vv.popout_render)),
+            if strip_open { 1. } else { 0. },
+            super::motion::css(240., super::motion::Ease::Bezier(0.2, 0., 0., 1.)).full_motion(),
+        )
+    }
+
     /// Focus mode (module 699707): the tile large in the middle, a responsive strip of thumbnails above the
     /// bar. A click on the large tile, or Grid View, goes back to the grid.
     fn focus_body(
@@ -1893,15 +1903,22 @@ impl Root {
         // whole area, as large as its 16:9 fits.
         // `showParticipants: participantsOpen && (!j || N)` of module 540462, `j` being the layouts that share the
         // column with the chat (`MINIMUM`, `NORMAL`): there the focused tile has the whole area to itself.
-        let strip_shown = !others.is_empty() && self.focus_strip_shown(width, height);
-        let strip_top = height - 192.;
-        let (main_top, main_bottom) = if strip_shown {
-            // Reserve 44px between the focused tile and the 112px strip so the 32px Hide Members pill
-            // sits cleanly in the gap with 6px vertical clearance on both sides.
-            (80., strip_top - 44.)
+        let strip_can_show = !others.is_empty()
+            && height > 384.
+            && width >= 140.
+            && (self.call_layout_is_full()
+                || (self.vv.shown_call.0 == 0 && self.activities.any_in(self.vv.shown_call.1)));
+        let strip_shown = strip_can_show && self.focus_strip_shown(width, height);
+        let strip_t = if strip_can_show {
+            self.focus_strip_t(strip_shown)
         } else {
-            (0., height)
+            0.
         };
+        let strip_top = height - 192.;
+        // Reserve 44px between the focused tile and the 112px strip so the 32px Hide Members pill
+        // sits cleanly in the gap with 6px vertical clearance on both sides, gliding smoothly on toggle.
+        let main_top = 80. * strip_t;
+        let main_bottom = height + ((strip_top - 44.) - height) * strip_t;
         let room = (main_bottom - main_top).max(1.);
         // `ea`: a stream's tile takes its picture's shape once the picture's size is known (`onVideoResize`), so the
         // zoom controls and the other corners sit on the picture's own corners; anything else is 16:9.
@@ -1957,8 +1974,8 @@ impl Root {
         if cameras.is_none() && !self.vv.outside {
             self.call_cameras.cancel();
         }
-        let strip = strip_shown
-            .then(|| self.focus_strip(people, width, strip_top, cx))
+        let strip = (strip_t > 0.01)
+            .then(|| self.focus_strip(people, width, strip_top + (1. - strip_t) * 140., strip_t, cx))
             .flatten();
         div()
             .absolute()
@@ -1969,7 +1986,7 @@ impl Root {
                     .left_0()
                     .right_0()
                     .top(px(main_top))
-                    .h(px(main_bottom - main_top))
+                    .h(px((main_bottom - main_top).max(1.)))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -2008,6 +2025,7 @@ impl Root {
         people: &[Participant],
         width: f32,
         top: f32,
+        opacity: f32,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let strip = self.vv.strip.layout(
@@ -2054,6 +2072,7 @@ impl Root {
                 .right(px(8.))
                 .top(px(top))
                 .h(px(112.))
+                .opacity(opacity.clamp(0., 1.))
                 .overflow_hidden()
                 .flex()
                 .justify_center()
@@ -2075,7 +2094,16 @@ impl Root {
         use super::activity_host::{VoiceAppSurfaceState, activity_stage_box};
         self.activities.stage_seen |= !self.vv.popout_render;
         self.vv.controls_bottom.set(0.);
-        let strip_shown = !people.is_empty() && self.focus_strip_shown(width, height);
+        let strip_can_show = !people.is_empty()
+            && height > 384.
+            && width >= 140.
+            && (self.call_layout_is_full() || (self.vv.shown_call.0 == 0 && self.activities.any_in(self.vv.shown_call.1)));
+        let strip_shown = strip_can_show && self.focus_strip_shown(width, height);
+        let strip_t = if strip_can_show {
+            self.focus_strip_t(strip_shown)
+        } else {
+            0.
+        };
         let stage = activity_stage_box(width, height, strip_shown, self.activity_fills_stage());
         let has_page = self
             .activities
@@ -2087,8 +2115,8 @@ impl Root {
         } else {
             VoiceAppSurfaceState::Loading
         });
-        let strip = strip_shown
-            .then(|| self.focus_strip(people, width, height - 192., cx))
+        let strip = (strip_t > 0.01)
+            .then(|| self.focus_strip(people, width, (height - 192.) + (1. - strip_t) * 140., strip_t, cx))
             .flatten();
         div()
             .absolute()
@@ -2133,19 +2161,19 @@ impl Root {
             return None;
         }
         let strip_shown = !self.vv.members_hidden;
+        let strip_t = self.focus_strip_t(strip_shown);
         let strip_top = height - 192.;
-        let (main_top, main_bottom) = if strip_shown {
-            (80., strip_top - 44.)
-        } else {
-            (0., height)
-        };
-        let room = (main_bottom - main_top).max(1.);
         let aspect = self.focus_aspect(&people[index]);
-        let main_width = (room * aspect).min(width);
-        let main_height = (main_width / aspect).floor();
-        let tile_bottom = main_top + (room + main_height) / 2.;
-        let toggle_top = focus_toggle_top(strip_shown, tile_bottom, strip_top, height, main_height);
-        Some(self.members_toggle_pill(toggle_top, fade_t, cx))
+        let open_room = ((strip_top - 44.) - 80.).max(1.);
+        let open_h = ((open_room * aspect).min(width) / aspect).floor();
+        let open_bottom = 80. + (open_room + open_h) / 2.;
+        let open_top = focus_toggle_top(true, open_bottom, strip_top, height, open_h);
+        let closed_room = height.max(1.);
+        let closed_h = ((closed_room * aspect).min(width) / aspect).floor();
+        let closed_bottom = (closed_room + closed_h) / 2.;
+        let closed_top = focus_toggle_top(false, closed_bottom, strip_top, height, closed_h);
+        let toggle_top = closed_top + (open_top - closed_top) * strip_t;
+        Some(self.members_toggle_pill(toggle_top, strip_t, fade_t, cx))
     }
 
     /// The pill under the focused activity: in every layout over 384px high (`et` of module 699707: `!Z && (!ee || K)`).
@@ -2161,23 +2189,26 @@ impl Root {
         if people.is_empty() || width < 140. || (!shown && fade_t <= 0.01) {
             return None;
         }
-        let top = super::activity_host::activity_stage_box(
-            width,
-            height,
-            self.focus_strip_shown(width, height),
-            self.activity_fills_stage(),
-        )
-        .toggle_top?;
-        Some(self.members_toggle_pill(top, fade_t, cx))
+        let fills = self.activity_fills_stage();
+        let open_top = super::activity_host::activity_stage_box(width, height, true, fills).toggle_top?;
+        let closed_top =
+            super::activity_host::activity_stage_box(width, height, false, fills).toggle_top?;
+        let strip_t = self.focus_strip_t(!self.vv.members_hidden);
+        let top = closed_top + (open_top - closed_top) * strip_t;
+        Some(self.members_toggle_pill(top, strip_t, fade_t, cx))
     }
 
     fn members_toggle_pill(
         &self,
         toggle_top: f32,
+        strip_t: f32,
         fade_t: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let members_open = !self.vv.members_hidden;
+        let chevron = mid_icon("clips_chevron_down", 24., "--white").with_transformation(
+            gpui::Transformation::rotate(gpui::radians((1. - strip_t) * std::f32::consts::PI)),
+        );
         div()
             .absolute()
             .left_0()
@@ -2189,8 +2220,13 @@ impl Root {
             .child(
                 div()
                     .id("call-members-toggle-wrap")
-                    .occlude()
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                        cx.stop_propagation();
+                    })
+                    .on_mouse_down(gpui::MouseButton::Right, |_, _, cx| {
+                        cx.stop_propagation();
+                    })
+                    .on_mouse_up(gpui::MouseButton::Right, |_, _, cx| {
                         cx.stop_propagation();
                     })
                     .on_click(|_, _, cx| cx.stop_propagation())
@@ -2207,14 +2243,17 @@ impl Root {
                             ),
                             div()
                                 .id("call-members-toggle")
-                                .occlude()
                                 .h(px(32.))
                                 .px(px(8.))
-                                .rounded_full()
+                                .rounded(px(crate::ui::theme_radius(9999.)))
                                 .border_1()
-                                .border_color(color("--border-subtle"))
-                                .bg(color("--primary-630"))
-                                .hover(|style| style.bg(color("--primary-700")))
+                                .border_color(mid("--border-subtle"))
+                                .bg(mid("--primary-630"))
+                                .hover(|style| style.bg(mid("--primary-700")))
+                                .transition(
+                                    super::motion::Props::BACKGROUND,
+                                    super::motion::css(150., super::motion::Ease::EaseOut),
+                                )
                                 .shadow(vec![super::shadow_high()])
                                 .flex()
                                 .items_center()
@@ -2223,16 +2262,8 @@ impl Root {
                                 .on_hover(cx.listener(|this, inside: &bool, _, cx| {
                                     this.set_control_hover("call-members-toggle", *inside, cx);
                                 }))
-                                .child(icon(
-                                    if members_open {
-                                        "clips_chevron_down"
-                                    } else {
-                                        "clips_chevron_up"
-                                    },
-                                    24.,
-                                    "--white",
-                                ))
-                                .child(icon("members", 24., "--white"))
+                                .child(chevron)
+                                .child(mid_icon("members", 24., "--white"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.vv.members_hidden = !this.vv.members_hidden;
@@ -2260,18 +2291,10 @@ impl Root {
         if self.vv.popout_render {
             (0., 0.)
         } else if self.vv.fullscreen {
-            let chat_open = self
-                .call
-                .as_ref()
-                .is_some_and(|c| c.guild != 0 && self.vv.chat_open.contains(&c.channel));
-            if chat_open || self.controls_shown() {
-                super::theme_layout().map_or((0., 0.), |l| {
-                    let inset = vc_panel_inset(Some(l));
-                    (l.gap + inset, l.gap + inset)
-                })
-            } else {
-                (0., 0.)
-            }
+            super::theme_layout().map_or((0., 0.), |l| {
+                let inset = vc_panel_inset(Some(l));
+                (l.gap + inset, l.gap + inset)
+            })
         } else if let Some(layout) = super::theme_layout() {
             let inset = vc_panel_inset(Some(layout));
             let title_h = if super::plugin_hooks::collapsible_ui::title_bar_collapsed() {
@@ -2376,9 +2399,8 @@ impl Root {
             0.
         };
         let chat_width = chat_frame.map_or(0., |f| f.full_width);
-        // Hide panel chrome (border, label, outer/inner gaps) in fullscreen when controls are idle
-        // and chat is closed so streams fill the entire screen unobstructed.
-        let frame_layout = layout.filter(|_| chat || self.controls_shown());
+        // Keep fullscreen panel chrome steady instead of toggling margins on hover/idle.
+        let frame_layout = layout;
         let docked = frame_layout.is_some() && chat && docked_possible;
         let docked_layout = frame_layout.filter(|_| docked);
         let pad = frame_layout.map_or(0., |l| l.gap);

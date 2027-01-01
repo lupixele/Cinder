@@ -437,7 +437,7 @@ impl Root {
 
 #[cfg(windows)]
 #[test]
-fn detects_pdf_cards_from_discord_attachments() {
+fn detects_pdf_cards_from_discord_and_whatsapp() {
     for (url, name, mime, expected) in [
         (
             "https://cdn.discordapp.com/attachments/1/2/file.PDF",
@@ -446,12 +446,12 @@ fn detects_pdf_cards_from_discord_attachments() {
             true,
         ),
         (
-            "https://cdn.discordapp.com/attachments/1/2",
+            "wa://media/1/2",
             "handout",
             "application/pdf; version=1.7",
             true,
         ),
-        ("https://cdn.discordapp.com/attachments/1/3", "file.pdf.zip", "application/zip", false),
+        ("wa://media/1/3", "file.pdf.zip", "application/zip", false),
     ] {
         let file = Attachment::from_value(&serde_json::json!({
             "id":"2", "filename":name, "content_type":mime, "url":url, "size":123

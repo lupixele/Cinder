@@ -85,6 +85,7 @@ dc-keyword = { path = "crates/dc-keyword" }
 dc-voice = { path = "crates/dc-voice" }
 dc-webhost = { path = "crates/dc-webhost" }
 dc-webauthn = { path = "crates/dc-webauthn" }
+dc-whatsapp = { path = "crates/dc-whatsapp" }
 dc-winaudio = { path = "crates/dc-winaudio" }
 
 [profile.dev]

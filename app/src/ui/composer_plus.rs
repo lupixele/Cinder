@@ -157,6 +157,14 @@ impl Root {
         guild_id: Id,
         channel_id: Id,
     ) -> Option<permissions::ChatInput> {
+        if dc_whatsapp::ids::is_wa_id(channel_id) {
+            let disabled = self.wa_posting_restriction(channel_id).is_some();
+            return Some(permissions::ChatInput {
+                permissions: if disabled { 0 } else { permissions::SEND_MESSAGES | permissions::ATTACH_FILES },
+                disabled,
+                previewing: false,
+            });
+        }
         let guild = self.stores.guild(guild_id)?;
         let me = self.stores.me()?;
         let lurking = self.is_lurking_guild(guild.id);
@@ -188,7 +196,11 @@ impl Root {
     /// The open guild channel's or thread's text area (module 989161 `nS`); `None` in a DM, where it is never
     /// disabled.
     pub(super) fn chat_input(&self) -> Option<permissions::ChatInput> {
-        self.chat_input_for(self.guild?, self.channel?)
+        let channel = self.channel?;
+        if self.guild.is_none() && self.wa_posting_restriction(channel).is_some() {
+            return Some(permissions::ChatInput { permissions: 0, disabled: true, previewing: false });
+        }
+        self.chat_input_for(self.guild?, channel)
     }
 
     /// The composer of the open channel takes no input: no typing, pasting, uploading or sending.

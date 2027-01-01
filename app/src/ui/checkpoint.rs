@@ -5445,7 +5445,9 @@ impl Root {
                 .p(px(8.))
                 .rounded(px(crate::ui::theme_radius(8.)))
                 .bg(menu_bg)
-                .when(themed, |this| this.border_1().border_color(menu_border))
+                .when(themed || super::theme_layout().is_some(), |this| {
+                    this.border_1().border_color(menu_border)
+                })
                 .flex()
                 .flex_col()
                 .child(

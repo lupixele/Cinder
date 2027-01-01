@@ -112,8 +112,9 @@ impl Root {
                 )
                 .child(switch(on))
         };
+        let wa = dc_whatsapp::ids::is_wa_id(guild).then(|| self.wa_alerts(guild));
         let level = |value: u64, text: AnyElement| {
-            let picked = settings.message_notifications == value;
+            let picked = wa.map_or(settings.message_notifications, |prefs| prefs.level) == value;
             div()
                 .id(SharedString::from(format!("guild-level-{value}")))
                 .relative()
@@ -121,7 +122,11 @@ impl Root {
                 .pl(px(32.))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.patch_guild_setting(guild, "message_notifications", json!(value));
+                    if let Some(prefs) = wa {
+                        this.save_wa_alerts(guild, value, prefs.badges);
+                    } else {
+                        this.patch_guild_setting(guild, "message_notifications", json!(value));
+                    }
                     cx.notify();
                 }))
                 .child(
@@ -138,7 +143,36 @@ impl Root {
                         .child(text),
                 )
         };
-        let body = div()
+        let body = if let Some(prefs) = wa {
+            let community = self.whatsapp.custom_server(guild).is_none();
+            div().flex().flex_col().gap(px(16.)).py(px(16.))
+                .child(label(name.clone().into()))
+                .child(level(0, div().child("All messages").into_any_element()))
+                .when(community, |body| {
+                    body.child(level(
+                        1,
+                        div().child("Announcements only").into_any_element(),
+                    ))
+                })
+                .child(level(2, div().child("Nothing").into_any_element()))
+                .when(community, |body| {
+                    body.child(toggle(
+                        "wa-announcement-badges",
+                        "Red announcement badges".into(),
+                        Some("Show unread announcement counts on the channel and community icon."),
+                        prefs.badges,
+                        false,
+                        Box::new(move |this| {
+                            this.save_wa_alerts(guild, prefs.level, !prefs.badges)
+                        }),
+                    ))
+                })
+                .child(description(
+                    "These settings apply to WhatsApp in Cinder on this device.",
+                ))
+                .into_any_element()
+        } else {
+            div()
             .id("guild-notifications-body")
             .h(px(444.))
             .mt(px(2.))
@@ -305,7 +339,8 @@ impl Root {
                     )
                     .child(div().h(px(40.))),
             )
-            .into_any_element();
+            .into_any_element()
+        };
         Some(modal::render(
             modal::Spec {
                 id: "guild-notifications-modal",

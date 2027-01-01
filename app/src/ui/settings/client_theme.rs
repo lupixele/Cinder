@@ -2709,10 +2709,13 @@ mod tests {
                 let _ = draw_quads(cx);
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 let (quads_on, _) = draw_quads(cx);
-                assert!(
-                    has_hc_page_divider(&quads_on),
-                    "high-contrast mode must draw 1px --border-subtle page/member dividers"
-                );
+                // System24 uses bordered floating panels instead of edge-to-edge 1px dividers.
+                if crate::ui::theme_layout().is_none() {
+                    assert!(
+                        has_hc_page_divider(&quads_on),
+                        "high-contrast mode must draw 1px --border-subtle page/member dividers"
+                    );
+                }
                 assert!(
                     has_hc_reaction_border(&quads_on),
                     "high-contrast mode must draw 1px --border-subtle border on non-reacted reactions"

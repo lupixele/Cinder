@@ -318,8 +318,10 @@ impl Root {
                 .private_channels
                 .iter()
                 .any(|dm| dm.id == channel);
-            self.stores.calls.connect_channel(channel, private, false);
-            self.calls_after_dispatch_effects();
+            if !dc_whatsapp::ids::is_wa_id(channel) {
+                self.stores.calls.connect_channel(channel, private, false);
+                self.calls_after_dispatch_effects();
+            }
         }
         // The DM welcome shows mutual servers from the other person's profile.
         let recipient = self
@@ -330,7 +332,9 @@ impl Root {
         if recipient.is_some_and(|(_, bot)| bot) {
             self.request_authorized_apps();
         }
-        if let Some((user, _)) = recipient {
+        if let Some((user, _)) = recipient
+            && !dc_whatsapp::ids::is_wa_id(user)
+        {
             // 917445 `E`: not again while it is in and fresh.
             let route = self.dm_profile_route(user);
             self.fetch_user_profile(user, route);
@@ -365,13 +369,19 @@ impl Root {
     /// The Direct Messages button and the server step past the list's end: `AppViewStore.getHomeLink()` (module
     /// 619921), the Home page last shown, or Friends when that was a DM that has since been closed.
     pub(super) fn open_last_home(&mut self, cx: &mut Context<Self>) {
+        let wa_only = self.whatsapp_only_view();
         let page = super::last_channel::home_target(|channel| {
-            self.stores
-                .private_channels
-                .iter()
-                .any(|dm| dm.id == channel)
+            (!wa_only || dc_whatsapp::ids::is_wa_id(channel))
+                && self
+                    .stores
+                    .private_channels
+                    .iter()
+                    .any(|dm| dm.id == channel)
         });
         self.open_home_page(page, cx);
+        if wa_only && self.channel.is_none() {
+            self.friends_tab = super::friends::FriendsTab::WhatsApp;
+        }
         self.request_images();
         cx.notify();
     }
@@ -697,7 +707,18 @@ impl Root {
             .is_some_and(|open| open.target == super::context_menu::Target::Dm(id));
         let row_selected = selected || context_menu_open;
         // Module 935154: a Twitch or YouTube stream shows as the streaming status.
-        let status = self.display_status(recipient.id, None);
+        let wa = self.whatsapp_only_view() && dc_whatsapp::ids::is_wa_id(id);
+        let wa_typing = self.wa_typing_label(id).map(str::to_owned);
+        let wa_online = self.wa_online(id);
+        let status = if wa {
+            if wa_online || wa_typing.is_some() {
+                "online".to_owned()
+            } else {
+                super::member_avatars::HIDDEN_STATUS.to_owned()
+            }
+        } else {
+            self.display_status(recipient.id, None)
+        };
         let look = row_look_with_menu(
             selected,
             hovered,
@@ -713,11 +734,11 @@ impl Root {
         let tint = look.row;
         let row_height = self.dm_row_height();
         // Not in the pinned client: SilentTyping's `hideDmListTypingIndicators` (`plugin_hooks/silent_typing.rs`).
-        let typing = !super::plugin_hooks::silent_typing_hides_dm_list()
+        let typing = if wa { wa_typing.is_some() } else { !super::plugin_hooks::silent_typing_hides_dm_list()
             && self
                 .stores
                 .typing_users(id, std::time::Instant::now())
-                .contains(&recipient.id);
+                .contains(&recipient.id) };
         let slide = super::theme_interactions::slide(super::theme_interactions::Row::Dm, id);
         let group = SharedString::from(format!("dm-row-{id}"));
         // `Pinned` (flag 2048 of the "@me" channel override, `xl` of module 816662).
@@ -1026,8 +1047,12 @@ impl Root {
                                             }),
                                     )
                                 })
+                                .when_some(wa_typing.or_else(|| wa_online.then(|| "online".to_owned())), |row, label| {
+                                    row.child(div().max_w_full().truncate().text_size(px(12.))
+                                        .line_height(px(16.)).text_color(color("--status-positive")).child(label))
+                                })
                                 .children(
-                                    (!system)
+                                    (!system && !wa)
                                         .then(|| {
                                             // Module 181254 draws module 342312's `ActivityStatus` here
                                             // (BetterActivities). While the recipient is actively in a DM call,
@@ -1191,6 +1216,9 @@ impl Root {
     pub(super) fn home_links(&self) -> HomeLinks {
         use super::plugin_hooks::{declutter, questify};
 
+        if self.whatsapp_only_view() {
+            return HomeLinks::default();
+        }
         HomeLinks {
             requests: self.stores.message_requests_entry_visible(),
             shop: !declutter::hides_home_link("shop"),
@@ -1201,6 +1229,7 @@ impl Root {
     }
 
     pub(super) fn home_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let wa_only = self.whatsapp_only_view();
         let links = self.home_links();
         let shop_selected = self.shop_active();
         let quests_selected = self.quests_active();
@@ -1217,10 +1246,21 @@ impl Root {
         // "@me" override flag) come first, each group newest first.
         #[allow(unused_mut)]
         let mut listed = dc_state::private_channels::sorted_channels(&self.stores);
-        let no_private_channels = listed.is_empty();
+        if wa_only {
+            listed.retain(|channel| self.whatsapp.injected_dms.contains(&channel.id));
+            // WhatsApp message IDs use a different timestamp shift from Discord snowflakes.
+            let times: std::collections::HashMap<_, _> = self.whatsapp.chats.iter()
+                .map(|chat| (chat.channel_id, chat.last_message_ts_ms)).collect();
+            listed.sort_by_cached_key(|channel| {
+                let last = self.stores.read_states.latest.get(&channel.id).copied()
+                    .unwrap_or_default().max(channel.last_message_id);
+                std::cmp::Reverse((times.get(&channel.id).copied().unwrap_or_default()
+                    .max(dc_whatsapp::ids::message_time_ms(last)), last))
+            });
+        }
         // Not in the pinned client: PinDMs' categories above the plain list, whose pinned conversations leave it
         // (`plugin_hooks/pin_dms.rs`). `None` while the plugin is off.
-        let pins = self.pin_dms_layout();
+        let pins = if wa_only { None } else { self.pin_dms_layout() };
         let mut pin_sections: Vec<AnyElement> = Vec::new();
         let mut dm_collapsed = false;
         let mut dm_foldable = false;
@@ -1255,17 +1295,22 @@ impl Root {
                     && (channel.kind == 3 || self.stores.dm_recipient(channel).is_some())
             })
             .collect();
-        let ids: Vec<Id> = listed.iter().map(|channel| channel.id).collect();
-        let far = far_dm_rows(&ids);
-        let row_height = px(self.dm_row_height());
-        let rows: Vec<AnyElement> = listed
-            .into_iter()
-            .filter_map(|channel| match far.get(&channel.id) {
-                Some(&height) if height == row_height => Some(far_dm_row(height)),
-                // Refresh every row once if a density change moved it into view.
-                _ => self.dm_row(channel, cx),
-            })
-            .collect();
+        let rows: Vec<AnyElement> = if wa_only {
+            listed.into_iter().filter_map(|channel| self.dm_row(channel, cx)).collect()
+        } else {
+            let ids: Vec<Id> = listed.iter().map(|channel| channel.id).collect();
+            let far = far_dm_rows(&ids);
+            let row_height = px(self.dm_row_height());
+            listed
+                .into_iter()
+                .filter_map(|channel| match far.get(&channel.id) {
+                    Some(&height) if height == row_height => Some(far_dm_row(height)),
+                    // Refresh every row once if a density change moved it into view.
+                    _ => self.dm_row(channel, cx),
+                })
+                .collect()
+        };
+        let no_private_channels = rows.is_empty();
         div()
             .parity("sidebar")
             .min_h(px(0.))
@@ -1296,7 +1341,11 @@ impl Root {
                             .w_full()
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_quick_switcher(window, cx);
+                                if this.whatsapp_only_view() {
+                                    this.search_whatsapp_contacts(window, cx);
+                                } else {
+                                    this.open_quick_switcher(window, cx);
+                                }
                             }))
                             .h(px(32.))
                             // `.searchBarComponent_u88IQl` (599618): 12px inline padding, one line ellipsized by the
@@ -1325,7 +1374,7 @@ impl Root {
                                     .parity("find-button-label")
                                     .min_w_0()
                                     .truncate()
-                                    .child(dc_intl::tr("Find or start a conversation")),
+                                    .child(if wa_only { "Search chats" } else { dc_intl::tr("Find or start a conversation") }),
                             )
                             .children(self.tutorial_direct_messages_tip(cx)),
                     ),
@@ -1357,7 +1406,7 @@ impl Root {
                                 self.home_link(
                                     "friends",
                                     "home_friends",
-                                    dc_intl::tr("Friends"),
+                                    if wa_only { dc_intl::tr("Chats") } else { dc_intl::tr("Friends") },
                                     friends_selected,
                                 )
                                 .cursor_pointer()
@@ -1369,7 +1418,7 @@ impl Root {
                                 )),
                             )
                             // 596339 `Iy` sits after Friends; 309199 `SM`: it shows while the requests or the spam list is not empty.
-                            .children(links.requests.then(|| {
+                            .children((!wa_only && links.requests).then(|| {
                                 self.home_link(
                                     "message-requests",
                                     "message_requests_envelope",
@@ -1381,7 +1430,7 @@ impl Root {
                                     cx.listener(|this, _, _, cx| this.open_message_requests(cx)),
                                 )
                             }))
-                            .child({
+                            .children((!wa_only).then(|| {
                                 // Modules 432458 (`_gLFXov`) + 105390 (`MA` / `Ag` / `fY`) + 99462: Nitro tab offer badge.
                                 let now_secs = std::time::SystemTime::now()
                                     .duration_since(std::time::UNIX_EPOCH)
@@ -1546,7 +1595,7 @@ impl Root {
                                 )
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| this.open_nitro(cx)))
-                            })
+                            }))
                             .children(links.shop.then(|| {
                                 // `fN` of module 596339: the marketing's badge, until the Shop is
                                 // selected or its version is dismissed (module 352373).
@@ -1669,7 +1718,7 @@ impl Root {
                                     // `headerActions_Bce46W` (4px apart) in the `enlarge-target-size` capture
                                     // (active-now-watch/switch-fixture): More (module 830507 `j`) and Create DM, each a 24px box with
                                     // its 16px icon 4px in, 2px above the header's own box.
-                                    .child(
+                                    .when(!wa_only, |header| header.child(
                                         div()
                                             .flex_none()
                                             .ml(px(4.))
@@ -1704,7 +1753,7 @@ impl Root {
                                                     cx,
                                                 ),
                                             ),
-                                    ),
+                                    )),
                             )
                             .children(rows)
                             .when(no_private_channels, |list| {
@@ -1771,7 +1820,7 @@ impl Root {
         self.friends_fall_back_to_add(cx);
         let people = self.friends_people(window, cx);
         let page_w = self.page_width_for(f32::from(window.viewport_size().width));
-        let wide = f32::from(window.viewport_size().width) > 1200. && page_w >= 680.;
+        let wide = !self.whatsapp_only_view() && f32::from(window.viewport_size().width) > 1200. && page_w >= 680.;
         let layout = super::theme_layout();
         let header: AnyElement = match layout {
             Some(layout) => {

@@ -416,6 +416,7 @@ impl Root {
     }
 
     pub(super) fn open_channel_messages_reselecting(&mut self, channel: Id, same_channel: bool) {
+        self.whatsapp_channel_opened(channel);
         super::motion::arrival::clear();
         super::motion::reactions::clear();
         self.jump.pending = None;

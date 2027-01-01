@@ -46,6 +46,7 @@ dc-voice.workspace = true
 realfft.workspace = true
 dc-webhost.workspace = true
 dc-webauthn.workspace = true
+dc-whatsapp.workspace = true
 gpui = { path = "../vendor/zed/crates/gpui", default-features = false, features = ["windows-manifest"] }
 gpui_platform = { path = "../vendor/zed/crates/gpui_platform" }
 crc32fast = "1.5"

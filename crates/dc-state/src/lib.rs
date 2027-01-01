@@ -5442,6 +5442,10 @@ impl Stores {
             return;
         };
         self.interactions.message_changed(message);
+        if let Some(reactions) = data["reactions"].as_array() {
+            known.reactions = reactions.iter().filter_map(Reaction::from_value).collect();
+            known.extra.reaction_changed_ms = reaction_clock_ms();
+        }
         if let Some(content) = text(&data["content"]) {
             known.content = content;
             known.edited = data["edited_timestamp"].is_string();
@@ -8343,6 +8347,18 @@ mod tests {
         assert!(stores.messages[&23][0].reactions.is_empty());
         stores.load_messages_since(23, &json!([reacted]), start + 60000);
         assert_eq!(stores.messages[&23][0].reactions.len(), 1);
+    }
+
+    #[test]
+    fn message_updates_replace_reactions_only_when_included() {
+        let mut stores = Stores::default();
+        stores.dispatch("MESSAGE_CREATE", &message("5", "x"));
+        stores.dispatch("MESSAGE_UPDATE", &json!({"channel_id":"23","id":"5",
+            "reactions":[{"emoji":{"name":"ok"},"me":true,"count":1}]}));
+        stores.dispatch("MESSAGE_UPDATE", &json!({"channel_id":"23","id":"5","content":"edit"}));
+        assert!(stores.messages[&23][0].reactions[0].me);
+        stores.dispatch("MESSAGE_UPDATE", &json!({"channel_id":"23","id":"5","reactions":[]}));
+        assert!(stores.messages[&23][0].reactions.is_empty());
     }
 
     #[test]

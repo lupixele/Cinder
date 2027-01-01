@@ -115,6 +115,7 @@ fn member_guild(asked: &[Id], body: &serde_json::Value) -> Option<Id> {
 impl Root {
     /// Reads `user`'s profile with `route` into `profile:<user>`, as `fetchProfile` decides.
     pub(super) fn fetch_user_profile(&mut self, user: Id, route: String) {
+        if dc_whatsapp::ids::is_wa_id(user) { return; }
         let key = format!("profile:{user}");
         let have = self
             .fetched
