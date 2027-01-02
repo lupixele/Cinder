@@ -46,6 +46,78 @@ fn server_key(own: &str) -> String {
     format!("whatsapp.servers.{}", ids::user_id(own))
 }
 
+fn build_wa_member_list_payload(
+    gid: Id,
+    participants: &[WaParticipant],
+    missing_avatars: &HashSet<Id>,
+    is_online: impl Fn(Id) -> bool,
+) -> Option<Value> {
+    if participants.is_empty() {
+        return None;
+    }
+    let mut admins = Vec::new();
+    let mut online_members = Vec::new();
+    let mut offline_members = Vec::new();
+    let mut online_count = 0usize;
+    for p in participants {
+        let online = is_online(p.user_id);
+        if online {
+            online_count += 1;
+        }
+        let item = json!({
+            "member": {
+                "user": {
+                    "id": p.user_id.to_string(),
+                    "username": phone_username(&p.jid),
+                    "global_name": p.name,
+                    "avatar": (!missing_avatars.contains(&p.user_id)).then_some("wa"),
+                },
+                "roles": [],
+                "presence": {
+                    "status": if online { "online" } else { "offline" },
+                    "activities": []
+                }
+            }
+        });
+        if p.is_admin || p.is_super_admin {
+            admins.push(item);
+        } else if online {
+            online_members.push(item);
+        } else {
+            offline_members.push(item);
+        }
+    }
+    let mut groups = Vec::new();
+    let mut items = Vec::new();
+    if !admins.is_empty() {
+        groups.push(json!({"id": "admins", "count": admins.len()}));
+        items.push(json!({"group": {"id": "admins"}}));
+        items.extend(admins);
+    }
+    if !online_members.is_empty() {
+        groups.push(json!({"id": "online", "count": online_members.len()}));
+        items.push(json!({"group": {"id": "online"}}));
+        items.extend(online_members);
+    }
+    if !offline_members.is_empty() {
+        groups.push(json!({"id": "offline", "count": offline_members.len()}));
+        items.push(json!({"group": {"id": "offline"}}));
+        items.extend(offline_members);
+    }
+    Some(json!({
+        "guild_id": gid.to_string(),
+        "id": "everyone",
+        "member_count": participants.len(),
+        "online_count": online_count,
+        "groups": groups,
+        "ops": [{
+            "op": "SYNC",
+            "range": [0, items.len().saturating_sub(1)],
+            "items": items,
+        }]
+    }))
+}
+
 pub(in crate::ui) struct WhatsAppUiState {
     pub(super) servers: Vec<CustomServer>,
     joins: HashMap<Id, JoinState>,
@@ -57,6 +129,7 @@ pub(in crate::ui) struct WhatsAppUiState {
     pub auth: WaAuthState,
     watching: Vec<String>,
     online: HashSet<Id>,
+    online_users: HashSet<Id>,
     typing: HashMap<Id, HashMap<Id, (std::time::Instant, String)>>,
     pub chats: Vec<WaChat>,
     pub own_jid: String,
@@ -87,6 +160,7 @@ impl Default for WhatsAppUiState {
             auth: WaAuthState::Disconnected,
             watching: Vec::new(),
             online: HashSet::new(),
+            online_users: HashSet::new(),
             typing: HashMap::new(),
             chats: Vec::new(),
             own_jid: String::new(),
@@ -460,6 +534,7 @@ impl Root {
             return None;
         }
         let in_wa = self.whatsapp.mode == WaViewMode::WhatsApp;
+        let border_w = super::theme_layout().map_or(1., |layout| layout.border_width.max(1.));
         let segment = |id: &'static str, selected: bool| {
             div()
                 .id(id)
@@ -474,7 +549,7 @@ impl Root {
                 .text_size(px(13.))
                 .line_height(px(18.))
                 .font_weight(FontWeight(600.))
-                .border_1()
+                .border(px(border_w))
                 .border_color(color("--border-subtle"))
                 .when(selected, |item| {
                     item.border_color(color("--border-hover"))
@@ -484,6 +559,7 @@ impl Root {
                 .when(!selected, |item| {
                     item.text_color(color("--text-default")).hover(|hover| {
                         hover
+                            .border_color(color("--border-hover"))
                             .bg(color("--background-mod-subtle"))
                             .text_color(color("--text-strong"))
                     })
@@ -636,6 +712,7 @@ impl Root {
                     }));
             }
         }
+        self.sync_whatsapp_presence();
     }
 
     pub(in crate::ui) fn whatsapp_event(&mut self, event: WaEvent, cx: &mut Context<Self>) {
@@ -651,15 +728,49 @@ impl Root {
             return;
         }
         match event {
-            WaEvent::Presence { channel_id, online } => {
-                if !self.whatsapp.injected_dms.contains(&channel_id) {
+            WaEvent::Presence {
+                channel_id,
+                user_id,
+                online,
+            } => {
+                let mut changed = false;
+                if let Some(cid) = channel_id
+                    && self.whatsapp.injected_dms.contains(&cid)
+                {
+                    if online {
+                        changed |= self.whatsapp.online.insert(cid);
+                    } else {
+                        changed |= self.whatsapp.online.remove(&cid);
+                        if self.whatsapp.typing.remove(&cid).is_some() {
+                            changed = true;
+                        }
+                    }
+                }
+                changed |= if online {
+                    self.whatsapp.online_users.insert(user_id)
+                } else {
+                    self.whatsapp.online_users.remove(&user_id)
+                };
+                if !changed {
                     return;
                 }
-                if online {
-                    self.whatsapp.online.insert(channel_id);
-                } else {
-                    self.whatsapp.online.remove(&channel_id);
-                    self.whatsapp.typing.remove(&channel_id);
+                self.stores.dispatch(
+                    "PRESENCE_UPDATE",
+                    &json!({
+                        "user": { "id": user_id.to_string() },
+                        "status": if online { "online" } else { "offline" },
+                        "activities": [],
+                    }),
+                );
+                if let (Some(gid), Some(cid)) = (self.guild, self.channel)
+                    && is_wa_id(gid)
+                    && let Some(idx) = self
+                        .whatsapp
+                        .chats
+                        .iter()
+                        .position(|c| c.channel_id == cid && c.participants.iter().any(|p| p.user_id == user_id))
+                {
+                    self.rebuild_wa_group_member_list_for_chat(gid, idx);
                 }
                 cx.notify();
             }
@@ -1060,6 +1171,7 @@ impl Root {
     fn clear_whatsapp_from_stores(&mut self) {
         self.whatsapp.document_requests.clear();
         self.whatsapp.online.clear();
+        self.whatsapp.online_users.clear();
         self.whatsapp.typing.clear();
         if !self.whatsapp.watching.is_empty() {
             self.whatsapp.watching.clear();
@@ -1436,66 +1548,62 @@ impl Root {
             && self.channel == Some(channel_id)
             && self.guild == Some(gid)
         {
-            let mut admins = Vec::new();
-            let mut members = Vec::new();
-            for p in participants {
-                let item = json!({
-                    "member": {
-                        "user": {
-                            "id": p.user_id.to_string(),
-                            "username": phone_username(&p.jid),
-                            "global_name": p.name,
-                            "avatar": (!self.whatsapp.missing_avatars.contains(&p.user_id)).then_some("wa"),
-                        },
-                        "roles": [],
-                        "presence": { "status": "offline", "activities": [] }
-                    }
-                });
-                if p.is_admin || p.is_super_admin {
-                    admins.push(item);
-                } else {
-                    members.push(item);
-                }
+            if let Some(idx) = self
+                .whatsapp
+                .chats
+                .iter()
+                .position(|c| c.channel_id == channel_id)
+            {
+                self.rebuild_wa_group_member_list_for_chat(gid, idx);
+            } else {
+                self.dispatch_wa_member_list(gid, participants);
             }
-            let mut groups = Vec::new();
-            let mut items = Vec::new();
-            if !admins.is_empty() {
-                groups.push(json!({"id": "admins", "count": admins.len()}));
-                items.push(json!({"group": {"id": "admins"}}));
-                items.extend(admins);
-            }
-            if !members.is_empty() {
-                groups.push(json!({"id": "online", "count": members.len()}));
-                items.push(json!({"group": {"id": "online"}}));
-                items.extend(members);
-            }
-            let total = participants.len();
-            if !items.is_empty() {
-                self.stores.dispatch(
-                    "GUILD_MEMBER_LIST_UPDATE",
-                    &json!({
-                        "guild_id": gid.to_string(),
-                        "id": "everyone",
-                        "member_count": total,
-                        "online_count": total,
-                        "groups": groups,
-                        "ops": [{
-                            "op": "SYNC",
-                            "range": [0, items.len().saturating_sub(1)],
-                            "items": items,
-                        }]
-                    }),
-                );
-            }
+        }
+        if self.channel == Some(channel_id) {
+            self.sync_whatsapp_presence();
         }
         cx.notify();
     }
 
+    fn rebuild_wa_group_member_list_for_chat(&mut self, gid: Id, chat_idx: usize) {
+        let Some(chat) = self.whatsapp.chats.get(chat_idx) else {
+            return;
+        };
+        let wa_only = self.whatsapp_only_view();
+        let own_id =
+            (!self.whatsapp.own_jid.is_empty()).then(|| ids::user_id(&self.whatsapp.own_jid));
+        let online_users = &self.whatsapp.online_users;
+        let missing_avatars = &self.whatsapp.missing_avatars;
+        let payload = build_wa_member_list_payload(gid, &chat.participants, missing_avatars, |id| {
+            wa_only && (own_id == Some(id) || online_users.contains(&id))
+        });
+        if let Some(payload) = payload {
+            self.stores.dispatch("GUILD_MEMBER_LIST_UPDATE", &payload);
+        }
+    }
+
+    fn dispatch_wa_member_list(&mut self, gid: Id, participants: &[WaParticipant]) {
+        let wa_only = self.whatsapp_only_view();
+        let own_id =
+            (!self.whatsapp.own_jid.is_empty()).then(|| ids::user_id(&self.whatsapp.own_jid));
+        let online_users = &self.whatsapp.online_users;
+        let missing_avatars = &self.whatsapp.missing_avatars;
+        let payload = build_wa_member_list_payload(gid, participants, missing_avatars, |id| {
+            wa_only && (own_id == Some(id) || online_users.contains(&id))
+        });
+        if let Some(payload) = payload {
+            self.stores.dispatch("GUILD_MEMBER_LIST_UPDATE", &payload);
+        }
+    }
+
     fn sync_whatsapp_presence(&mut self) {
+        // Cap per-group presence subscriptions so opening a large community does not spam WhatsApp.
+        const MAX_GROUP_PRESENCE_PEERS: usize = 64;
         let connected = self.whatsapp_only_view()
             && matches!(self.whatsapp.auth, WaAuthState::Connected { .. });
         let mut peers: Vec<_> = if connected {
-            self.whatsapp
+            let mut list: Vec<_> = self
+                .whatsapp
                 .chats
                 .iter()
                 .filter(|c| {
@@ -1504,9 +1612,30 @@ impl Root {
                         && self.whatsapp.injected_dms.contains(&c.channel_id)
                 })
                 .map(|c| c.jid.clone())
-                .collect()
+                .collect();
+            if let Some(open_channel) = self.channel
+                && is_wa_id(open_channel)
+                && let Some(chat) = self
+                    .whatsapp
+                    .chats
+                    .iter()
+                    .find(|c| c.channel_id == open_channel)
+                && matches!(chat.kind, WaChatKind::Group | WaChatKind::CommunitySubgroup)
+            {
+                let mut participants: Vec<_> = chat
+                    .participants
+                    .iter()
+                    .filter(|p| !p.jid.is_empty() && p.jid != self.whatsapp.own_jid)
+                    .collect();
+                participants.sort_by_key(|p| !(p.is_admin || p.is_super_admin));
+                for p in participants.into_iter().take(MAX_GROUP_PRESENCE_PEERS) {
+                    list.push(p.jid.clone());
+                }
+            }
+            list
         } else {
             self.whatsapp.online.clear();
+            self.whatsapp.online_users.clear();
             self.whatsapp.typing.clear();
             Vec::new()
         };
@@ -1514,6 +1643,11 @@ impl Root {
         peers.sort_unstable();
         peers.dedup();
         if peers != self.whatsapp.watching {
+            // Unsubscribed peers stop sending Unavailable updates, so drop their stale online state.
+            let watched_users: HashSet<Id> = peers.iter().map(|jid| ids::user_id(jid)).collect();
+            let watched_dms: HashSet<Id> = peers.iter().map(|jid| ids::dm_channel_id(jid)).collect();
+            self.whatsapp.online_users.retain(|uid| watched_users.contains(uid));
+            self.whatsapp.online.retain(|cid| watched_dms.contains(cid));
             self.whatsapp.watching = peers.clone();
             let _ = self
                 .requests
@@ -1535,6 +1669,16 @@ impl Root {
 
     pub(super) fn wa_online(&self, channel: Id) -> bool {
         self.whatsapp_only_view() && self.whatsapp.online.contains(&channel)
+    }
+
+    pub(super) fn wa_user_online(&self, user: Id) -> bool {
+        if !self.whatsapp_only_view() {
+            return false;
+        }
+        if !self.whatsapp.own_jid.is_empty() && user == ids::user_id(&self.whatsapp.own_jid) {
+            return true;
+        }
+        self.whatsapp.online_users.contains(&user)
     }
 
     pub(in crate::ui) fn open_whatsapp_dm_user(&mut self, user_id: Id, cx: &mut Context<Self>) {
@@ -1880,6 +2024,116 @@ mod tests {
     }
 }
 
+
+#[cfg(all(test, feature = "capture"))]
+#[test]
+fn wa_group_members_track_online_users_and_split_online_offline() {
+    let mut app = gpui::TestAppContext::single();
+    let (requests, _rx) = crate::net::request_channel();
+    let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+    let (root, cx) = app.add_window_view(|_, cx| Root::new(requests, updates, cx));
+    let gid = ids::community_guild_id("120363000@g.us");
+    let cid = ids::community_channel_id("120363001@g.us");
+    let admin = WaParticipant {
+        jid: "111@s.whatsapp.net".into(),
+        user_id: ids::user_id("111@s.whatsapp.net"),
+        name: "Admin".into(),
+        is_admin: true,
+        is_super_admin: false,
+    };
+    let peer = WaParticipant {
+        jid: "222@s.whatsapp.net".into(),
+        user_id: ids::user_id("222@s.whatsapp.net"),
+        name: "Peer".into(),
+        is_admin: false,
+        is_super_admin: false,
+    };
+    root.update(cx, |root, cx| {
+        root.whatsapp.enabled = true;
+        root.whatsapp.mode = WaViewMode::WhatsApp;
+        root.whatsapp.auth = WaAuthState::Connected {
+            own_jid: "999@s.whatsapp.net".into(),
+            own_name: "Me".into(),
+        };
+        root.whatsapp.own_jid = "999@s.whatsapp.net".into();
+        let me = WaParticipant {
+            jid: "999@s.whatsapp.net".into(),
+            user_id: ids::user_id("999@s.whatsapp.net"),
+            name: "Me".into(),
+            is_admin: false,
+            is_super_admin: false,
+        };
+        root.guild = Some(gid);
+        root.channel = Some(cid);
+        root.whatsapp.chats.push(WaChat {
+            jid: "120363001@g.us".into(),
+            channel_id: cid,
+            kind: WaChatKind::CommunitySubgroup,
+            name: "General".into(),
+            parent_jid: Some("120363000@g.us".into()),
+            is_announcement: false,
+            joined: Some(true),
+            admins_only: Some(false),
+            pinned: false,
+            archived: false,
+            unread_count: 0,
+            read_through: 0,
+            last_message_ts_ms: 0,
+            last_message_id: 0,
+            participants: vec![me.clone(), admin.clone(), peer.clone()],
+            no_avatar: false,
+        });
+        assert!(root.wa_user_online(me.user_id));
+        root.sync_whatsapp_presence();
+        root.rebuild_wa_group_member_list_for_chat(gid, 0);
+        let list = root
+            .stores
+            .member_lists
+            .list(gid, "everyone")
+            .expect("member list");
+        assert_eq!(
+            list.groups,
+            vec![
+                ("admins".to_owned(), 1),
+                ("online".to_owned(), 1),
+                ("offline".to_owned(), 1),
+            ]
+        );
+        root.whatsapp_event(
+            WaEvent::Presence {
+                channel_id: None,
+                user_id: peer.user_id,
+                online: true,
+            },
+            cx,
+        );
+        // Duplicate Available update is a no-op.
+        root.whatsapp_event(
+            WaEvent::Presence {
+                channel_id: None,
+                user_id: peer.user_id,
+                online: true,
+            },
+            cx,
+        );
+        assert!(root.wa_user_online(peer.user_id));
+        assert_eq!(root.stores.status(peer.user_id), "online");
+        let list = root
+            .stores
+            .member_lists
+            .list(gid, "everyone")
+            .expect("member list");
+        assert_eq!(
+            list.groups,
+            vec![("admins".to_owned(), 1), ("online".to_owned(), 2)]
+        );
+        // Switching away unsubscribes peers and clears stale online status.
+        root.channel = None;
+        root.sync_whatsapp_presence();
+        assert!(!root.wa_user_online(peer.user_id));
+        assert!(root.wa_user_online(me.user_id));
+    });
+}
 
 #[test]
 fn announcement_alerts_and_badges_are_independent() {

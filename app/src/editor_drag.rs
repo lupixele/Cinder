@@ -302,7 +302,7 @@ impl Laid {
         };
         let local = point(at.x, at.y - tops[index]);
         let found = match line {
-            Line::Plain(wrapped, _) => closest_plain(wrapped, local, self.line_height()),
+            Line::Plain(wrapped, ..) => closest_plain(wrapped, local, self.line_height()),
             Line::Rich(_) => line.closest(local, self.line_height()),
         };
         self.real_offset(self.shown_offset(*start) + found)

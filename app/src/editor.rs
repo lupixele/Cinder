@@ -2176,7 +2176,10 @@ fn shape(editor: &Editor, width: Option<Pixels>, window: &Window) -> Vec<(Line, 
         }
         let shaped = system.shape_text(SharedString::from(shown), size, &runs, width, None);
         if let Some(line) = shaped.ok().and_then(|mut lines| lines.pop()) {
-            lines.push((Line::Plain(line, shift), offset));
+            lines.push((
+                Line::Plain(line, shift, runs, std::cell::RefCell::new(None)),
+                offset,
+            ));
         }
         offset += paragraph.len() + 1;
     }
@@ -2482,20 +2485,28 @@ impl Element for EditorElement {
             }
         }
         let tops = laid.paragraph_tops();
-        let selected_text = crate::ui::color("--text-0");
+        let selected_text = (!matches!(style.selection, StyleColor::Fixed(_)))
+            .then(crate::ui::selection_text_color)
+            .flatten();
         for (index, (line, start)) in laid.lines.iter().enumerate() {
             let origin = bounds.origin + point(px(0.), tops[index]);
             let base = laid.shown_offset(*start);
             let from = laid.shown_offset(selection.start).saturating_sub(base);
             let to = laid.shown_offset(selection.end).saturating_sub(base);
-            line.paint_selected(
-                origin,
-                px(style.line_height),
-                &(from..to),
-                selected_text.into(),
-                window,
-                cx,
-            );
+            if let Some(selected_text) = selected_text
+                && from < to
+            {
+                line.paint_selected(
+                    origin,
+                    px(style.line_height),
+                    &(from..to),
+                    selected_text,
+                    window,
+                    cx,
+                );
+            } else {
+                line.paint(origin, px(style.line_height), window, cx);
+            }
         }
         paint_squiggles(&laid, &marks, bounds.origin, &style, window);
         // Blink paints no caret over a range selection.
@@ -2523,7 +2534,7 @@ fn squiggle_segments(
     height: Pixels,
 ) -> impl Iterator<Item = (Pixels, Pixels, Pixels)> {
     let shift = match line {
-        Line::Plain(_, shift) => *shift,
+        Line::Plain(_, shift, ..) => *shift,
         Line::Rich(_) => px(0.),
     };
     line.rects(range.start, range.end, height)
@@ -2560,7 +2571,7 @@ fn paint_squiggles(
         let (from, to) = (mark.start - start, mark.end - start);
         // (row top, x start, x end) pieces, joined while they stay on one row.
         let (ascent, descent) = match line {
-            Line::Plain(line, _) => {
+            Line::Plain(line, ..) => {
                 let layout = &line.unwrapped_layout;
                 (layout.ascent.round(), layout.descent.round())
             }
@@ -3259,7 +3270,7 @@ mod navigation_tests {
                 let mut wraps = 0;
                 for width in [580., 145., 97., 210., 580.] {
                     let lines = shape(editor, Some(px(width)), window);
-                    let [(line @ Line::Plain(wrapped, _), 0)] = lines.as_slice() else {
+                    let [(line @ Line::Plain(wrapped, ..), 0)] = lines.as_slice() else {
                         panic!("expected a single plain paragraph");
                     };
                     let layout = &wrapped.unwrapped_layout;

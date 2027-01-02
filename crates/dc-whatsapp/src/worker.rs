@@ -120,7 +120,8 @@ pub struct WaSnapshot {
 #[derive(Clone, Debug)]
 pub enum WaEvent {
     Presence {
-        channel_id: u64,
+        channel_id: Option<u64>,
+        user_id: u64,
         online: bool,
     },
     Typing {
@@ -888,17 +889,20 @@ async fn handle_wa_event(
         Event::Presence(update) => {
             let guard = cache.lock().await;
             let jid = guard.canonical(&update.from.to_string());
-            if let Some(chat) = guard.index.chats.get(&jid)
-                && chat.kind == WaChatKind::Dm
-            {
-                let _ = tx.send(WaEvent::Presence {
-                    channel_id: chat.channel_id,
-                    online: matches!(
-                        update.status,
-                        wacore::types::presence::PresenceStatus::Available
-                    ),
-                });
-            }
+            let channel_id = guard
+                .index
+                .chats
+                .get(&jid)
+                .filter(|chat| chat.kind == WaChatKind::Dm)
+                .map(|chat| chat.channel_id);
+            let _ = tx.send(WaEvent::Presence {
+                channel_id,
+                user_id: ids::user_id(&jid),
+                online: matches!(
+                    update.status,
+                    wacore::types::presence::PresenceStatus::Available
+                ),
+            });
         }
         Event::ChatPresence(update) if !update.source.is_from_me => {
             use wacore::types::presence::ChatActivity;

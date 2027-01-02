@@ -952,6 +952,14 @@ impl Root {
     /// The status a group's member list shows (408593 `rN`): the account's and a friend's own. Anyone else is drawn
     /// offline, even when a shared server tells their presence.
     fn group_member_status(&self, user: Id) -> String {
+        if self.whatsapp_only_view() && self.channel.is_some_and(dc_whatsapp::ids::is_wa_id) {
+            return if self.wa_user_online(user) {
+                "online"
+            } else {
+                "offline"
+            }
+            .to_owned();
+        }
         let me = self.stores.current_user.as_ref().map(|me| me.id) == Some(user);
         if me
             || (self.stores.relationships.get(&user) == Some(&RELATIONSHIP_FRIEND)

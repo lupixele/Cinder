@@ -8889,7 +8889,15 @@ impl Root {
                     premium_since,
                     ..
                 } => {
-                    let status = if self.shows_presence(user.id) {
+                    let status = if self.whatsapp_only_view()
+                        && self.guild.is_some_and(dc_whatsapp::ids::is_wa_id)
+                    {
+                        if self.wa_user_online(user.id) {
+                            "online"
+                        } else {
+                            "offline"
+                        }
+                    } else if self.shows_presence(user.id) {
                         self.stores
                             .presence
                             .get(user.id, self.guild)

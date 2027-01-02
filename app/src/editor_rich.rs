@@ -18,9 +18,10 @@ use super::{EditorStyle, TokenSpan};
 use crate::bidi::Bidi;
 use crate::inline::shape_runs;
 use gpui::{
-    App, Bounds, Corners, Hsla, Pixels, Point, ShapedLine, SharedString, TextAlign, TextRun,
-    TransformationMatrix, Window, WrappedLine, fill, point, px, size,
+    App, Bounds, ContentMask, Corners, Hsla, Pixels, Point, ShapedLine, SharedString, TextAlign,
+    TextRun, TransformationMatrix, Window, WrappedLine, fill, point, px, size,
 };
+use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -54,8 +55,15 @@ pub struct Pill {
 }
 
 pub(super) enum Line {
-    /// A paragraph of one size, moved down by the shift (subtext sits on the 16px line's baseline).
-    Plain(WrappedLine, Pixels),
+    /// A paragraph of one size, moved down by the shift (subtext sits on the 16px line's baseline), with its runs
+    /// kept so selected glyphs can be repainted in `--text-0` without losing font/decoration styling, plus a lazy
+    /// cache of the recolored line so drags/repaints do not re-shape every frame.
+    Plain(
+        WrappedLine,
+        Pixels,
+        Vec<TextRun>,
+        RefCell<Option<(Hsla, WrappedLine)>>,
+    ),
     Rich(RichLine),
 }
 
@@ -227,25 +235,37 @@ pub(super) fn direction_text<'a>(
 }
 
 enum Body {
-    Text(ShapedLine, Option<CodePiece>),
-    Token(ShapedLine, TokenBox),
+    Text(
+        ShapedLine,
+        Option<CodePiece>,
+        Vec<TextRun>,
+        RefCell<Option<(Hsla, ShapedLine)>>,
+    ),
+    Token(
+        ShapedLine,
+        TokenBox,
+        Vec<TextRun>,
+        RefCell<Option<(Hsla, ShapedLine)>>,
+    ),
     Atom {
         look: Rc<AtomLook>,
         label: Option<ShapedLine>,
+        label_run: Option<TextRun>,
+        selected_label: RefCell<Option<(Hsla, ShapedLine)>>,
     },
 }
 
 impl Line {
     pub(super) fn height(&self, line_height: Pixels) -> Pixels {
         match self {
-            Line::Plain(line, _) => line.size(line_height).height.max(line_height),
+            Line::Plain(line, ..) => line.size(line_height).height.max(line_height),
             Line::Rich(rich) => (line_height * rich.rows.len() as f32).max(line_height),
         }
     }
 
     pub(super) fn width(&self, line_height: Pixels) -> Pixels {
         match self {
-            Line::Plain(line, _) => line.size(line_height).width,
+            Line::Plain(line, ..) => line.size(line_height).width,
             Line::Rich(rich) => rich
                 .rows
                 .iter()
@@ -256,7 +276,7 @@ impl Line {
 
     pub(super) fn position(&self, local: usize, line_height: Pixels) -> Option<Point<Pixels>> {
         match self {
-            Line::Plain(line, _) => line.position_for_index(local, line_height),
+            Line::Plain(line, ..) => line.position_for_index(local, line_height),
             Line::Rich(rich) => {
                 let index = rich.rows.iter().rposition(|row| row.start <= local)?;
                 Some(point(rich.caret_x(index, local), line_height * index as f32))
@@ -266,7 +286,7 @@ impl Line {
 
     pub(super) fn closest(&self, at: Point<Pixels>, line_height: Pixels) -> usize {
         match self {
-            Line::Plain(line, _) => line
+            Line::Plain(line, ..) => line
                 .closest_index_for_position(at, line_height)
                 .unwrap_or_else(|nearest| nearest),
             Line::Rich(rich) => {
@@ -276,11 +296,11 @@ impl Line {
                 for piece in &row.pieces {
                     if at.x < piece.x + piece.width {
                         return match &piece.body {
-                            Body::Text(shaped, _) => {
+                            Body::Text(shaped, ..) => {
                                 piece.range.start
                                     + text_index(shaped, piece.right_to_left, at.x - piece.x)
                             }
-                            Body::Token(shaped, look) => {
+                            Body::Token(shaped, look, ..) => {
                                 piece.range.start
                                     + text_index(
                                         shaped,
@@ -331,7 +351,7 @@ impl Line {
     pub(super) fn rects(&self, from: usize, to: usize, line_height: Pixels) -> Vec<Bounds<Pixels>> {
         let mut result = Vec::new();
         match self {
-            Line::Plain(line, _) => {
+            Line::Plain(line, ..) => {
                 let layout = &line.unwrapped_layout;
                 let ends = line
                     .wrap_boundaries
@@ -395,7 +415,7 @@ impl Line {
         cx: &mut App,
     ) {
         match self {
-            Line::Plain(line, shift) => {
+            Line::Plain(line, shift, ..) => {
                 let at = point(origin.x, origin.y + *shift);
                 let _ = line.paint(at, line_height, TextAlign::Left, None, window, cx);
             }
@@ -405,7 +425,7 @@ impl Line {
                     for piece in &row.pieces {
                         let left = origin.x + piece.x;
                         match &piece.body {
-                            Body::Text(shaped, code) => {
+                            Body::Text(shaped, code, ..) => {
                                 let mut text_top = top;
                                 if let Some(code) = code {
                                     paint_code_box(code, piece, left, top, window);
@@ -422,7 +442,7 @@ impl Line {
                                     cx,
                                 );
                             }
-                            Body::Token(shaped, look) => {
+                            Body::Token(shaped, look, ..) => {
                                 paint_token_box(look, shaped, left, top, line_height, window);
                                 let _ = shaped.paint(
                                     point(left + look.text_dx(), top + px(TOKEN_TOP)),
@@ -433,7 +453,7 @@ impl Line {
                                     cx,
                                 );
                             }
-                            Body::Atom { look, label } => {
+                            Body::Atom { look, label, .. } => {
                                 paint_atom(
                                     look,
                                     label.as_ref(),
@@ -452,17 +472,410 @@ impl Line {
         }
     }
 
-    /// Paints text runs once using upstream `gpui.patch` line painting.
+    /// Paints text runs, recoloring only glyphs inside `selection` to `color` via masked
+    /// re-shaped copies so run boundaries (kerning/ligatures) stay identical.
     pub(super) fn paint_selected(
         &self,
         origin: Point<Pixels>,
         line_height: Pixels,
-        _selection: &Range<usize>,
-        _color: Hsla,
+        selection: &Range<usize>,
+        color: Hsla,
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.paint(origin, line_height, window, cx);
+        if selection.is_empty() {
+            return self.paint(origin, line_height, window, cx);
+        }
+        match self {
+            Line::Plain(wrapped, shift, runs, cache) => {
+                let len = wrapped.len();
+                let from = selection.start.min(len);
+                let to = selection.end.min(len);
+                if from >= to {
+                    let at = point(origin.x, origin.y + *shift);
+                    let _ = wrapped.paint(at, line_height, TextAlign::Left, None, window, cx);
+                    return;
+                }
+                let at = point(origin.x, origin.y + *shift);
+                // Recoloring only changes `color`; fonts, lengths, and decorations stay identical,
+                // so the original line's rects match the recolored line's glyph positions.
+                let mut cached = cache.borrow_mut();
+                if cached.as_ref().is_none_or(|(c, _)| *c != color) {
+                    let recolored = recolor_runs(runs, color);
+                    let Ok(mut shaped_sel) = window.text_system().shape_text(
+                        wrapped.text.clone(),
+                        wrapped.unwrapped_layout.font_size,
+                        &recolored,
+                        wrapped.wrap_width,
+                        None,
+                    ) else {
+                        drop(cached);
+                        let _ = wrapped.paint(at, line_height, TextAlign::Left, None, window, cx);
+                        return;
+                    };
+                    let Some(selected) = shaped_sel.pop() else {
+                        drop(cached);
+                        let _ = wrapped.paint(at, line_height, TextAlign::Left, None, window, cx);
+                        return;
+                    };
+                    *cached = Some((color, selected));
+                }
+                let selected = &cached.as_ref().expect("populated above").1;
+                if from == 0 && to == len {
+                    let _ = selected.paint(at, line_height, TextAlign::Left, None, window, cx);
+                    return;
+                }
+                let rects = self.rects(from, to, line_height);
+                let row_count = wrapped.wrap_boundaries.len() + 1;
+                let max_sel_right = rects
+                    .iter()
+                    .map(|rect| rect.right())
+                    .fold(px(0.), Pixels::max);
+                let left = at.x - px(4.);
+                let right = at.x
+                    + wrapped
+                        .wrap_width
+                        .unwrap_or(wrapped.unwrapped_layout.width)
+                        .max(wrapped.size(line_height).width)
+                        .max(max_sel_right)
+                    + px(8.);
+                let lh = f32::from(line_height).max(1.);
+                for row_ix in 0..row_count {
+                    let row_top = at.y + line_height * row_ix as f32;
+                    let mask_top = if row_ix == 0 {
+                        row_top - px(4.)
+                    } else {
+                        row_top
+                    };
+                    let mask_bottom = if row_ix + 1 == row_count {
+                        row_top + line_height + px(4.)
+                    } else {
+                        row_top + line_height
+                    };
+                    let mask_h = mask_bottom - mask_top;
+                    let mut intervals: Vec<(Pixels, Pixels)> = rects
+                        .iter()
+                        .filter(|rect| {
+                            rect.size.width > px(0.)
+                                && (f32::from(rect.top()) / lh).round() as usize == row_ix
+                        })
+                        .map(|rect| (at.x + rect.left(), at.x + rect.right()))
+                        .collect();
+                    intervals.sort_by(|a, b| f32::from(a.0).total_cmp(&f32::from(b.0)));
+                    let merged = merge_intervals(intervals);
+                    if merged.is_empty() {
+                        paint_masked_wrapped(
+                            wrapped,
+                            at,
+                            line_height,
+                            Bounds::new(point(left, mask_top), size(right - left, mask_h)),
+                            window,
+                            cx,
+                        );
+                        continue;
+                    }
+                    let mut cursor = left;
+                    for (sel_left, sel_right) in merged {
+                        if sel_left > cursor {
+                            paint_masked_wrapped(
+                                wrapped,
+                                at,
+                                line_height,
+                                Bounds::new(
+                                    point(cursor, mask_top),
+                                    size(sel_left - cursor, mask_h),
+                                ),
+                                window,
+                                cx,
+                            );
+                        }
+                        paint_masked_wrapped(
+                            &selected,
+                            at,
+                            line_height,
+                            Bounds::new(
+                                point(sel_left, mask_top),
+                                size(sel_right - sel_left, mask_h),
+                            ),
+                            window,
+                            cx,
+                        );
+                        cursor = sel_right;
+                    }
+                    if right > cursor {
+                        paint_masked_wrapped(
+                            wrapped,
+                            at,
+                            line_height,
+                            Bounds::new(point(cursor, mask_top), size(right - cursor, mask_h)),
+                            window,
+                            cx,
+                        );
+                    }
+                }
+            }
+            Line::Rich(rich) => {
+                for (index, row) in rich.rows.iter().enumerate() {
+                    let top = origin.y + line_height * index as f32;
+                    for piece in &row.pieces {
+                        let left = origin.x + piece.x;
+                        match &piece.body {
+                            Body::Text(shaped, code, runs, cache) => {
+                                let mut text_top = top;
+                                if let Some(code) = code {
+                                    paint_code_box(code, piece, left, top, window);
+                                    text_top += code.style.shift;
+                                } else {
+                                    text_top += rich.shift;
+                                }
+                                paint_shaped_selected(
+                                    PaintSelected {
+                                        shaped,
+                                        runs,
+                                        cache,
+                                        origin: point(left, text_top),
+                                        line_height,
+                                        row_top: top,
+                                        range: &piece.range,
+                                        right_to_left: piece.right_to_left,
+                                        plain_shape: code.is_some(),
+                                        selection,
+                                        color,
+                                    },
+                                    window,
+                                    cx,
+                                );
+                            }
+                            Body::Token(shaped, look, runs, cache) => {
+                                paint_token_box(look, shaped, left, top, line_height, window);
+                                paint_shaped_selected(
+                                    PaintSelected {
+                                        shaped,
+                                        runs,
+                                        cache,
+                                        origin: point(left + look.text_dx(), top + px(TOKEN_TOP)),
+                                        line_height,
+                                        row_top: top,
+                                        range: &piece.range,
+                                        right_to_left: piece.right_to_left,
+                                        plain_shape: true,
+                                        selection,
+                                        color,
+                                    },
+                                    window,
+                                    cx,
+                                );
+                            }
+                            Body::Atom {
+                                look,
+                                label,
+                                label_run,
+                                selected_label,
+                            } => {
+                                let image = paint_atom_decoration(
+                                    look,
+                                    left,
+                                    top,
+                                    piece.width,
+                                    line_height,
+                                    window,
+                                    cx,
+                                );
+                                if image {
+                                    continue;
+                                }
+                                let mut text_left = left;
+                                if let Some(pill) = &look.pill {
+                                    text_left += pill.padding_x;
+                                    if let Some((_, _, room)) = &look.icon {
+                                        text_left += *room;
+                                    }
+                                }
+                                if let Some(label) = label {
+                                    let selected = selection.start < piece.range.end
+                                        && selection.end > piece.range.start;
+                                    if selected
+                                        && let Some(label_run) = label_run
+                                    {
+                                        let mut cached = selected_label.borrow_mut();
+                                        if cached.as_ref().is_none_or(|(c, _)| *c != color) {
+                                            let recolored = recolor_runs(
+                                                std::slice::from_ref(label_run),
+                                                color,
+                                            );
+                                            let sel_label = window.text_system().shape_line(
+                                                label.text.clone(),
+                                                label.font_size,
+                                                &recolored,
+                                                None,
+                                            );
+                                            *cached = Some((color, sel_label));
+                                        }
+                                        let _ = cached.as_ref().expect("populated above").1.paint(
+                                            point(text_left, top),
+                                            line_height,
+                                            TextAlign::Left,
+                                            None,
+                                            window,
+                                            cx,
+                                        );
+                                    } else {
+                                        let _ = label.paint(
+                                            point(text_left, top),
+                                            line_height,
+                                            TextAlign::Left,
+                                            None,
+                                            window,
+                                            cx,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn recolor_runs(runs: &[TextRun], color: Hsla) -> Vec<TextRun> {
+    runs.iter()
+        .map(|run| {
+            let mut copy = run.clone();
+            copy.color = color;
+            copy
+        })
+        .collect()
+}
+
+fn merge_intervals(intervals: Vec<(Pixels, Pixels)>) -> Vec<(Pixels, Pixels)> {
+    let mut out: Vec<(Pixels, Pixels)> = Vec::with_capacity(intervals.len());
+    for (start, end) in intervals {
+        if let Some(last) = out.last_mut()
+            && start <= last.1
+        {
+            last.1 = last.1.max(end);
+        } else {
+            out.push((start, end));
+        }
+    }
+    out
+}
+
+fn paint_masked_wrapped(
+    line: &WrappedLine,
+    origin: Point<Pixels>,
+    line_height: Pixels,
+    mask: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if mask.size.width <= px(0.) || mask.size.height <= px(0.) {
+        return;
+    }
+    window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+        let _ = line.paint(origin, line_height, TextAlign::Left, None, window, cx);
+    });
+}
+
+struct PaintSelected<'a> {
+    shaped: &'a ShapedLine,
+    runs: &'a [TextRun],
+    cache: &'a RefCell<Option<(Hsla, ShapedLine)>>,
+    origin: Point<Pixels>,
+    line_height: Pixels,
+    row_top: Pixels,
+    range: &'a Range<usize>,
+    right_to_left: bool,
+    plain_shape: bool,
+    selection: &'a Range<usize>,
+    color: Hsla,
+}
+
+fn paint_shaped_selected(p: PaintSelected<'_>, window: &mut Window, cx: &mut App) {
+    let from = p.selection.start.max(p.range.start) - p.range.start;
+    let to = p.selection.end.min(p.range.end) - p.range.start;
+    if from >= to {
+        let _ = p
+            .shaped
+            .paint(p.origin, p.line_height, TextAlign::Left, None, window, cx);
+        return;
+    }
+    // `recolor_runs` preserves `len` and all non-color run properties so `shape_runs` (including
+    // RTL mark placement) matches the original piece's glyph geometry.
+    let mut cached = p.cache.borrow_mut();
+    if cached.as_ref().is_none_or(|(c, _)| *c != p.color) {
+        let recolored = recolor_runs(p.runs, p.color);
+        let shaped = if p.plain_shape {
+            window.text_system().shape_line(
+                p.shaped.text.clone(),
+                p.shaped.font_size,
+                &recolored,
+                None,
+            )
+        } else {
+            shape_runs(
+                p.shaped.font_size,
+                &p.shaped.text,
+                recolored,
+                p.right_to_left,
+                window,
+            )
+        };
+        *cached = Some((p.color, shaped));
+    }
+    let selected = &cached.as_ref().expect("populated above").1;
+    if from == 0 && to == p.shaped.len() {
+        let _ = selected.paint(p.origin, p.line_height, TextAlign::Left, None, window, cx);
+        return;
+    }
+    let (a, b) = (
+        text_x(p.shaped, p.right_to_left, from),
+        text_x(p.shaped, p.right_to_left, to),
+    );
+    let sel_left = p.origin.x + a.min(b);
+    let sel_right = p.origin.x + a.max(b);
+    let left = p.origin.x - px(4.);
+    let right = p.origin.x + p.shaped.width.max(a.max(b)) + px(8.);
+    let mask_top = p.row_top - px(4.);
+    let mask_h = p.line_height + px(8.);
+    if sel_left > left {
+        window.with_content_mask(
+            Some(ContentMask {
+                bounds: Bounds::new(point(left, mask_top), size(sel_left - left, mask_h)),
+            }),
+            |window| {
+                let _ =
+                    p.shaped
+                        .paint(p.origin, p.line_height, TextAlign::Left, None, window, cx);
+            },
+        );
+    }
+    if sel_right > sel_left {
+        window.with_content_mask(
+            Some(ContentMask {
+                bounds: Bounds::new(
+                    point(sel_left, mask_top),
+                    size(sel_right - sel_left, mask_h),
+                ),
+            }),
+            |window| {
+                let _ = selected.paint(p.origin, p.line_height, TextAlign::Left, None, window, cx);
+            },
+        );
+    }
+    if right > sel_right {
+        window.with_content_mask(
+            Some(ContentMask {
+                bounds: Bounds::new(point(sel_right, mask_top), size(right - sel_right, mask_h)),
+            }),
+            |window| {
+                let _ =
+                    p.shaped
+                        .paint(p.origin, p.line_height, TextAlign::Left, None, window, cx);
+            },
+        );
     }
 }
 
@@ -645,8 +1058,8 @@ impl Piece {
     fn x_at(&self, local: usize) -> Pixels {
         let at = local - self.range.start;
         match &self.body {
-            Body::Text(shaped, _) => self.x + text_x(shaped, self.right_to_left, at),
-            Body::Token(shaped, look) => {
+            Body::Text(shaped, ..) => self.x + text_x(shaped, self.right_to_left, at),
+            Body::Token(shaped, look, ..) => {
                 self.x + look.text_dx() + text_x(shaped, self.right_to_left, at)
             }
             Body::Atom { .. } if (at == 0) != self.right_to_left => self.x,
@@ -775,7 +1188,12 @@ pub(super) fn rich_line(
         Text(Range<usize>),
         Code(Range<usize>, Box<ShapedLine>),
         Token(Range<usize>, Box<ShapedLine>, TokenBox),
-        Atom(Range<usize>, Rc<AtomLook>, Option<Box<ShapedLine>>, Pixels),
+        Atom(
+            Range<usize>,
+            Rc<AtomLook>,
+            Option<(Box<ShapedLine>, TextRun)>,
+            Pixels,
+        ),
     }
     let mut items = Vec::new();
     let mut at = 0;
@@ -799,13 +1217,13 @@ pub(super) fn rich_line(
                 let shaped = system.shape_line(
                     SharedString::from(look.label.clone()),
                     font_size,
-                    &[run],
+                    std::slice::from_ref(&run),
                     None,
                 );
                 let padding = look.pill.map_or(px(0.), |pill| pill.padding_x);
                 let room = look.icon.as_ref().map_or(px(0.), |(_, _, room)| *room);
                 let width = shaped.width + padding * 2. + room;
-                (Some(Box::new(shaped)), width)
+                (Some((Box::new(shaped), run)), width)
             }
         };
         items.push(Item::Atom(range.clone(), look.clone(), label, box_width));
@@ -1010,10 +1428,11 @@ pub(super) fn rich_line(
                         continue;
                     }
                     let right_to_left = right_to_left(&(from..to), &levels);
+                    let piece_runs = slice_runs(runs, &(from..to));
                     let shaped = shape_runs(
                         font_size,
                         &paragraph[from..to],
-                        slice_runs(runs, &(from..to)),
+                        piece_runs.clone(),
                         right_to_left,
                         window,
                     );
@@ -1023,7 +1442,7 @@ pub(super) fn rich_line(
                         x,
                         width,
                         right_to_left,
-                        body: Body::Text(shaped, None),
+                        body: Body::Text(shaped, None, piece_runs, RefCell::new(None)),
                     });
                     x += width;
                 }
@@ -1032,13 +1451,14 @@ pub(super) fn rich_line(
                     if from >= to {
                         continue;
                     }
+                    let piece_runs = slice_runs(runs, &(from..to));
                     let shaped = if from == range.start && to == range.end {
                         (**shaped).clone()
                     } else {
                         system.shape_line(
                             SharedString::from(paragraph[from..to].to_owned()),
                             code.map_or(font_size, |(_, style)| style.size),
-                            &slice_runs(runs, &(from..to)),
+                            &piece_runs,
                             None,
                         )
                     };
@@ -1053,7 +1473,7 @@ pub(super) fn rich_line(
                         x,
                         width,
                         right_to_left: right_to_left(&(from..to), &levels),
-                        body: Body::Text(shaped, look),
+                        body: Body::Text(shaped, look, piece_runs, RefCell::new(None)),
                     });
                     x += width;
                 }
@@ -1061,13 +1481,14 @@ pub(super) fn rich_line(
                     if range.start < start || range.start >= end {
                         continue;
                     }
+                    let piece_runs = slice_runs(runs, range);
                     let width = look.advance(shaped.width);
                     pieces.push(Piece {
                         range: range.clone(),
                         x,
                         width,
                         right_to_left: right_to_left(range, &levels),
-                        body: Body::Token((**shaped).clone(), *look),
+                        body: Body::Token((**shaped).clone(), *look, piece_runs, RefCell::new(None)),
                     });
                     x += width;
                 }
@@ -1075,6 +1496,10 @@ pub(super) fn rich_line(
                     if range.start < start || range.start >= end {
                         continue;
                     }
+                    let (label, label_run) = match label {
+                        Some((shaped, run)) => (Some((**shaped).clone()), Some(run.clone())),
+                        None => (None, None),
+                    };
                     pieces.push(Piece {
                         range: range.clone(),
                         x,
@@ -1082,7 +1507,9 @@ pub(super) fn rich_line(
                         right_to_left: right_to_left(range, &levels),
                         body: Body::Atom {
                             look: look.clone(),
-                            label: label.as_deref().cloned(),
+                            label,
+                            label_run,
+                            selected_label: RefCell::new(None),
                         },
                     });
                     x += *width;
@@ -1245,5 +1672,44 @@ mod token_tests {
         // The answer: -2 margin, no border or padding on the left, 4 padding, 1 border, 2 margin on the right.
         assert_eq!(TokenBox::of(&tokens, 1).advance(px(40.)), px(45.));
         assert_eq!(TokenBox::of(&tokens, 1).text_dx(), px(-2.));
+    }
+
+    #[test]
+    fn recolor_runs_replaces_only_color_and_keeps_font_and_decorations() {
+        let original = TextRun {
+            len: 7,
+            font: gpui::font("DM Mono"),
+            color: gpui::rgb(0xcccccc).into(),
+            background_color: Some(gpui::rgb(0x111111).into()),
+            underline: Some(gpui::UnderlineStyle {
+                color: None,
+                thickness: px(1.),
+                wavy: false,
+            }),
+            strikethrough: Some(gpui::StrikethroughStyle {
+                color: None,
+                thickness: px(1.),
+            }),
+        };
+        let target: Hsla = gpui::rgb(0x141414).into();
+        let recolored = recolor_runs(std::slice::from_ref(&original), target);
+        assert_eq!(recolored.len(), 1);
+        assert_eq!(recolored[0].color, target);
+        assert_eq!(recolored[0].len, original.len);
+        assert_eq!(recolored[0].font, original.font);
+        assert_eq!(recolored[0].background_color, original.background_color);
+        assert_eq!(recolored[0].underline, original.underline);
+        assert_eq!(recolored[0].strikethrough, original.strikethrough);
+    }
+
+    #[test]
+    fn merge_intervals_joins_touching_and_overlapping_spans() {
+        let merged = merge_intervals(vec![
+            (px(10.), px(20.)),
+            (px(20.), px(30.)),
+            (px(25.), px(40.)),
+            (px(55.), px(65.)),
+        ]);
+        assert_eq!(merged, vec![(px(10.), px(40.)), (px(55.), px(65.))]);
     }
 }

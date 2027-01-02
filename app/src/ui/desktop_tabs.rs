@@ -1050,8 +1050,8 @@ impl Root {
                     .rounded(px(tab_radius))
                     .overflow_hidden()
                     .cursor_pointer()
-                    .when_some(layout, |row, _| {
-                        row.border_1()
+                    .when_some(layout, |row, layout| {
+                        row.border(px(layout.border_width.max(1.)))
                             .border_color(color(if active {
                                 "--border-hover"
                             } else {
