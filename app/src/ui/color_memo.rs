@@ -18,6 +18,7 @@ pub(super) struct Look {
     pub plugins: u64,
     pub palette: dc_tokens::Theme,
     pub high_contrast: bool,
+    pub whatsapp_accent: bool,
     /// The bits of the saturation factor.
     pub saturation: u32,
 }
@@ -164,6 +165,7 @@ mod tests {
             plugins: 0,
             palette: Theme::Darker,
             high_contrast: false,
+            whatsapp_accent: false,
             saturation: 1f32.to_bits(),
         };
         let others = [
@@ -174,6 +176,7 @@ mod tests {
             Look { plugins: 1, ..look },
             Look { palette: Theme::Light, ..look },
             Look { high_contrast: true, ..look },
+            Look { whatsapp_accent: true, ..look },
             Look { saturation: 0.5f32.to_bits(), ..look },
         ];
         let ask = |look: Look, name: &str, value: u32, acted: bool| {

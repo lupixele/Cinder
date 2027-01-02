@@ -270,12 +270,233 @@ impl WaMessage {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaPoll {
+    pub question: String,
+    pub options: Vec<String>,
+    /// True when the poll allows selecting multiple options (`selectable_options_count != 1`).
+    pub multiselect: bool,
+    /// Optional deadline in Unix ms (usually `None` for WhatsApp polls).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_time_ms: Option<u64>,
+    /// 32-byte secret used to encrypt/decrypt `PollUpdateMessage` votes. Never sent to Discord UI JSON.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_secret: Option<Vec<u8>>,
+    /// Latest selected 0-based option indices keyed by canonical voter JID (`"me"` for self).
+    #[serde(default)]
+    pub votes: BTreeMap<String, Vec<usize>>,
+    /// Latest vote timestamp ms per voter key so older replays do not overwrite newer votes.
+    #[serde(default)]
+    pub vote_ts_ms: BTreeMap<String, u64>,
+}
+
+impl WaPoll {
+    pub fn extract(msg: &wa::Message) -> Option<Self> {
+        let base = msg.get_base_message();
+        let poll = base
+            .poll_creation_message
+            .as_option()
+            .or(base.poll_creation_message_v2.as_option())
+            .or(base.poll_creation_message_v3.as_option())?;
+        let options: Vec<String> = poll
+            .options
+            .iter()
+            .filter_map(|opt| opt.option_name.clone())
+            .filter(|name| !name.is_empty())
+            .collect();
+        if options.is_empty() {
+            return None;
+        }
+        let secret = msg
+            .message_context_info
+            .as_option()
+            .and_then(|ctx| ctx.message_secret.as_deref())
+            .filter(|s| s.len() == 32)
+            .or_else(|| {
+                base.message_context_info
+                    .as_option()
+                    .and_then(|ctx| ctx.message_secret.as_deref())
+                    .filter(|s| s.len() == 32)
+            })
+            .or_else(|| poll.enc_key.as_deref().filter(|s| s.len() == 32))
+            .map(|s| s.to_vec());
+        let end_time_ms = poll.end_time.filter(|t| *t > 0).map(|t| {
+            let raw = t as u64;
+            if raw > 10_000_000_000 {
+                raw
+            } else {
+                raw.saturating_mul(1000)
+            }
+        });
+        let multiselect = poll.selectable_options_count != Some(1);
+        Some(Self {
+            question: poll
+                .name
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("Poll")
+                .to_owned(),
+            options,
+            multiselect,
+            end_time_ms,
+            message_secret: secret,
+            votes: BTreeMap::new(),
+            vote_ts_ms: BTreeMap::new(),
+        })
+    }
+
+    pub fn option_indices_for_hashes(&self, hashes: &[Vec<u8>]) -> Vec<usize> {
+        let option_hashes: Vec<[u8; 32]> = self
+            .options
+            .iter()
+            .map(|opt| wacore::poll::compute_option_hash(opt))
+            .collect();
+        let mut indices = Vec::new();
+        for hash in hashes {
+            if let Some(pos) = option_hashes.iter().position(|h| h.as_slice() == hash.as_slice())
+                && !indices.contains(&pos)
+            {
+                indices.push(pos);
+            }
+        }
+        indices.sort_unstable();
+        indices
+    }
+
+    pub fn apply_vote_hashes(&mut self, voter_key: String, hashes: &[Vec<u8>], ts_ms: u64) -> bool {
+        let indices = self.option_indices_for_hashes(hashes);
+        self.apply_vote_indices(voter_key, indices, ts_ms)
+    }
+
+    pub fn apply_vote_indices(
+        &mut self,
+        voter_key: String,
+        mut indices: Vec<usize>,
+        ts_ms: u64,
+    ) -> bool {
+        indices.retain(|&idx| idx < self.options.len());
+        indices.sort_unstable();
+        indices.dedup();
+        if let Some(&prev_ts) = self.vote_ts_ms.get(&voter_key)
+            && ts_ms > 0
+            && prev_ts > ts_ms
+        {
+            return false;
+        }
+        let changed = if indices.is_empty() {
+            self.votes.remove(&voter_key).is_some()
+        } else {
+            let changed = self.votes.get(&voter_key).map(Vec::as_slice) != Some(indices.as_slice());
+            self.votes.insert(voter_key.clone(), indices);
+            changed
+        };
+        if ts_ms > 0 {
+            self.vote_ts_ms.insert(voter_key, ts_ms);
+        }
+        changed
+    }
+
+    /// Merges missing secret or votes from a history replay without discarding newer local votes.
+    pub fn merge_from(&mut self, incoming: WaPoll) -> bool {
+        let mut changed = false;
+        if self.message_secret.is_none() && incoming.message_secret.is_some() {
+            self.message_secret = incoming.message_secret;
+            changed = true;
+        }
+        if self.end_time_ms.is_none() && incoming.end_time_ms.is_some() {
+            self.end_time_ms = incoming.end_time_ms;
+            changed = true;
+        }
+        for (voter, indices) in incoming.votes {
+            let ts = incoming.vote_ts_ms.get(&voter).copied().unwrap_or(0);
+            let prev = self.votes.get(&voter).cloned();
+            let prev_ts = self.vote_ts_ms.get(&voter).copied().unwrap_or(0);
+            if prev.is_none() || (ts > 0 && ts >= prev_ts && prev.as_deref() != Some(indices.as_slice())) {
+                self.votes.insert(voter.clone(), indices);
+                if ts > 0 {
+                    self.vote_ts_ms.insert(voter, ts);
+                }
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub fn to_discord_json(&self, own_jid: Option<&str>) -> Value {
+        let n = self.options.len();
+        let mut counts = vec![0u64; n];
+        let mut me_voted = vec![false; n];
+        let mut voter_ids: Vec<Vec<String>> = vec![Vec::new(); n];
+        let me_id = own_jid
+            .filter(|j| !j.is_empty())
+            .map(ids::user_id)
+            .map(|id| id.to_string());
+        for (voter, picks) in &self.votes {
+            let is_me = voter == "me" || own_jid == Some(voter.as_str());
+            let uid = if is_me {
+                me_id.clone()
+            } else {
+                Some(ids::user_id(voter).to_string())
+            };
+            for &idx in picks {
+                if idx < n {
+                    counts[idx] += 1;
+                    if is_me {
+                        me_voted[idx] = true;
+                    }
+                    if let Some(ref id_str) = uid
+                        && !voter_ids[idx].contains(id_str)
+                    {
+                        voter_ids[idx].push(id_str.clone());
+                    }
+                }
+            }
+        }
+        let answers: Vec<Value> = self
+            .options
+            .iter()
+            .enumerate()
+            .map(|(i, text)| {
+                json!({
+                    "answer_id": i as u64 + 1,
+                    "poll_media": { "text": text }
+                })
+            })
+            .collect();
+        let answer_counts: Vec<Value> = (0..n)
+            .map(|i| {
+                json!({
+                    "id": i as u64 + 1,
+                    "count": counts[i],
+                    "me_voted": me_voted[i],
+                    "voter_ids": voter_ids[i],
+                })
+            })
+            .collect();
+        json!({
+            "question": { "text": self.question },
+            "answers": answers,
+            "allow_multiselect": self.multiselect,
+            "layout_type": 1,
+            "expiry": self.end_time_ms.map(format_rfc3339),
+            "no_expiry": self.end_time_ms.is_none(),
+            "local_state": true,
+            "results": {
+                "is_finalized": false,
+                "answer_counts": answer_counts,
+            }
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WaMessage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<Preview>,
     #[serde(default)]
     pub media: Option<crate::media::Media>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poll: Option<WaPoll>,
     pub wa_id: String,
     pub synthetic_id: u64,
     pub chat_jid: String,
@@ -523,10 +744,14 @@ pub fn to_discord_message_json(
     {
         embeds.push(json!({"type":"link", "url":url.as_str(), "title":url.host_str()}));
     }
-    let content = attachment_caption(
-        &msg.content,
-        attachments.first().and_then(|file| file["filename"].as_str()),
-    );
+    let content = if msg.poll.is_some() {
+        ""
+    } else {
+        attachment_caption(
+            &msg.content,
+            attachments.first().and_then(|file| file["filename"].as_str()),
+        )
+    };
     let mut out = json!({
         "id": msg.synthetic_id.to_string(),
         "channel_id": msg.channel_id.to_string(),
@@ -550,6 +775,9 @@ pub fn to_discord_message_json(
             "avatar": if ids::is_wa_id(author_id) { Value::from("wa") } else { Value::Null },
         }
     });
+    if let Some(poll) = &msg.poll {
+        out["poll"] = poll.to_discord_json(own_jid);
+    }
 
     if let Some(reply_id) = msg.reply_to_synthetic_id {
         out["message_reference"] = json!({
@@ -629,5 +857,44 @@ mod preview_tests {
         img.jpeg_thumbnail = Some(vec![255,216,255,217]);
         msg.image_message = waproto::protobuf::MessageField::some(img);
         assert!(Preview::extract(&msg).is_none());
+    }
+
+    #[test]
+    fn poll_extracts_tracks_votes_and_converts_without_leaking_secret() {
+        let mut opt_a = wa::message::poll_creation_message::Option::default();
+        opt_a.option_name = Some("Yes".into());
+        let mut opt_b = wa::message::poll_creation_message::Option::default();
+        opt_b.option_name = Some("No".into());
+        let mut create = wa::message::PollCreationMessage::default();
+        create.name = Some("Use MERN?".into());
+        create.options = vec![opt_a, opt_b];
+        create.selectable_options_count = Some(1);
+        let mut ctx = wa::MessageContextInfo::default();
+        ctx.message_secret = Some(vec![7u8; 32]);
+        let mut msg = wa::Message::default();
+        msg.poll_creation_message_v3 = waproto::protobuf::MessageField::some(create);
+        msg.message_context_info = waproto::protobuf::MessageField::some(ctx);
+
+        let mut poll = WaPoll::extract(&msg).expect("poll extracted");
+        assert_eq!(poll.question, "Use MERN?");
+        assert_eq!(poll.options, vec!["Yes", "No"]);
+        assert!(!poll.multiselect);
+        assert_eq!(poll.message_secret.as_deref(), Some(&[7u8; 32][..]));
+
+        let yes = wacore::poll::compute_option_hash("Yes").to_vec();
+        let no = wacore::poll::compute_option_hash("No").to_vec();
+        assert!(poll.apply_vote_hashes("me".into(), &[yes], 100));
+        assert!(poll.apply_vote_hashes("123@s.whatsapp.net".into(), &[no], 200));
+        // Older vote replay must not overwrite newer vote.
+        assert!(!poll.apply_vote_hashes("123@s.whatsapp.net".into(), &[], 150));
+
+        let payload = poll.to_discord_json(Some("999@s.whatsapp.net"));
+        assert!(!payload.to_string().contains("message_secret"));
+        assert_eq!(payload["no_expiry"], true);
+        assert_eq!(payload["local_state"], true);
+        assert_eq!(payload["results"]["answer_counts"][0]["count"], 1);
+        assert_eq!(payload["results"]["answer_counts"][0]["me_voted"], true);
+        assert_eq!(payload["results"]["answer_counts"][1]["count"], 1);
+        assert_eq!(payload["results"]["answer_counts"][1]["me_voted"], false);
     }
 }

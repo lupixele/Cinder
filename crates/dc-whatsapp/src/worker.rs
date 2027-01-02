@@ -55,6 +55,10 @@ pub enum WaCommand {
         channel_id: u64,
         read: Option<u64>,
     },
+    MarkUnread {
+        channel_id: u64,
+        before_id: u64,
+    },
     RefreshContacts,
     RecoverDocument {
         channel_id: u64,
@@ -90,6 +94,17 @@ pub enum WaCommand {
         message_id: u64,
         emoji: String,
         add: bool,
+    },
+    VotePoll {
+        channel_id: u64,
+        message_id: u64,
+        answer_ids: Vec<u64>,
+    },
+    CreatePoll {
+        channel_id: u64,
+        question: String,
+        options: Vec<String>,
+        multiselect: bool,
     },
     JoinSubgroup { channel_id: u64 },
     FetchGroupMembers {
@@ -145,6 +160,14 @@ pub enum WaEvent {
     MessageEdited(WaMessage),
     ReactionFailed,
     ReactionsUpdated { channel_id: u64, message_id: u64, reactions: Vec<crate::model::WaReaction> },
+    PollVoteResult {
+        channel_id: u64,
+        message_id: u64,
+        ok: bool,
+        error: Option<String>,
+        message: Option<WaMessage>,
+    },
+    PollCreateFailed(String),
     MessageDeleted {
         channel_id: u64,
         message_id: u64,
@@ -154,7 +177,12 @@ pub enum WaEvent {
         nonce: String,
         result: Result<WaMessage, String>,
     },
-    ChatRead { channel_id: u64, message_id: u64, unread_count: u32 },
+    ChatRead {
+        channel_id: u64,
+        message_id: u64,
+        unread_count: u32,
+        manual: bool,
+    },
     JoinResult { channel_id: u64, result: JoinResult },
     GroupsSynced,
     GroupMembers {
@@ -371,31 +399,132 @@ pub fn spawn(
                         continue;
                     };
                     if let Some(id) = read {
-                        if let Some(chat) = guard.index.chats.get_mut(&raw)
-                            && chat.last_message_id == id
-                        {
-                            chat.mark_read();
+                        let (prev_through, target_id, unread_count, is_full_read) = {
+                            let Some(chat) = guard.index.chats.get_mut(&raw) else {
+                                continue;
+                            };
+                            let prev = chat.read_through;
+                            let last = chat.last_message_id;
+                            let full = last > 0 && id >= last;
+                            let target = if full {
+                                chat.mark_read();
+                                last
+                            } else if id > chat.read_through {
+                                let clamped = id.min(last);
+                                chat.read_through = clamped;
+                                clamped
+                            } else {
+                                chat.read_through
+                            };
+                            (prev, target, chat.unread_count, full)
+                        };
+                        let remaining = if is_full_read {
+                            0
+                        } else {
+                            let count = guard
+                                .index
+                                .msg_lookup
+                                .iter()
+                                .filter(|(mid, (peer, _))| peer == &raw && **mid > target_id)
+                                .count() as u32;
+                            if let Some(chat) = guard.index.chats.get_mut(&raw) {
+                                chat.unread_count = count;
+                            }
+                            count
+                        };
+                        if target_id != prev_through || remaining != unread_count {
                             guard.save_index();
-                            let _ = evt_tx.send(WaEvent::ChatRead { channel_id, message_id: id, unread_count: 0 });
                         }
-                        let Some(client) = state.client.clone() else { continue };
-                        let Some(msg) = guard.read_chat_messages(channel_id).into_iter()
-                            .find(|m| m.synthetic_id == id) else { continue };
-                        if !msg.from_me {
+                        let _ = evt_tx.send(WaEvent::ChatRead {
+                            channel_id,
+                            message_id: target_id,
+                            unread_count: remaining,
+                            manual: false,
+                        });
+                        let Some(client) = state.client.clone() else {
+                            continue;
+                        };
+                        let is_group = raw.ends_with("@g.us");
+                        let mut by_sender: HashMap<Option<String>, Vec<String>> = HashMap::new();
+                        for msg in guard.read_chat_messages(channel_id) {
+                            if !msg.from_me
+                                && msg.synthetic_id > prev_through
+                                && msg.synthetic_id <= target_id
+                            {
+                                let key = is_group.then_some(msg.sender_jid);
+                                by_sender.entry(key).or_default().push(msg.wa_id);
+                            }
+                        }
+                        if !by_sender.is_empty() || is_full_read {
                             tokio::spawn(async move {
-                                let sender = if raw.ends_with("@g.us") {
-                                    msg.sender_jid.parse().ok()
-                                } else {
-                                    None
-                                };
-                                let _ = client
-                                    .mark_as_read(&jid, sender.as_ref(), &[&msg.wa_id])
-                                    .await;
+                                for (sender_str, ids) in by_sender {
+                                    let sender = sender_str.and_then(|s| s.parse::<Jid>().ok());
+                                    let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+                                    if let Err(err) = client
+                                        .mark_as_read(&jid, sender.as_ref(), &id_refs)
+                                        .await
+                                    {
+                                        debug!(peer = %raw, error = ?err, "WhatsApp mark_as_read failed");
+                                    }
+                                }
+                                if is_full_read
+                                    && let Err(err) = client
+                                        .chat_actions()
+                                        .mark_chat_as_read(&jid, true, None)
+                                        .await
+                                {
+                                    debug!(peer = %raw, error = ?err, "WhatsApp mark_chat_as_read(true) failed");
+                                }
                             });
                         }
                     } else if let Some(client) = state.client.clone() {
                         tokio::spawn(async move {
                             let _ = client.chatstate().send_composing(&jid).await;
+                        });
+                    }
+                }
+                WaCommand::MarkUnread {
+                    channel_id,
+                    before_id,
+                } => {
+                    let mut guard = state.cache.lock().await;
+                    let Some(raw) = guard.index.id_to_jid.get(&channel_id).cloned() else {
+                        continue;
+                    };
+                    let Ok(jid) = raw.parse::<Jid>() else {
+                        continue;
+                    };
+                    let Some(last) = guard.index.chats.get(&raw).map(|c| c.last_message_id) else {
+                        continue;
+                    };
+                    let through = before_id.min(last.saturating_sub(1));
+                    let unread = guard
+                        .index
+                        .msg_lookup
+                        .iter()
+                        .filter(|(mid, (peer, _))| peer == &raw && **mid > through)
+                        .count()
+                        .max(usize::from(last > 0)) as u32;
+                    if let Some(chat) = guard.index.chats.get_mut(&raw) {
+                        chat.read_through = through;
+                        chat.unread_count = unread;
+                    }
+                    guard.save_index();
+                    let _ = evt_tx.send(WaEvent::ChatRead {
+                        channel_id,
+                        message_id: through,
+                        unread_count: unread,
+                        manual: true,
+                    });
+                    if let Some(client) = state.client.clone() {
+                        tokio::spawn(async move {
+                            if let Err(err) = client
+                                .chat_actions()
+                                .mark_chat_as_read(&jid, false, None)
+                                .await
+                            {
+                                debug!(peer = %raw, error = ?err, "WhatsApp mark_chat_as_read(false) failed");
+                            }
                         });
                     }
                 }
@@ -604,6 +733,76 @@ pub fn spawn(
                     let _ = tx.send(event);
                 });
             }
+            WaCommand::VotePoll {
+                channel_id,
+                message_id,
+                answer_ids,
+            } => {
+                let Some(client) = state.client.clone() else {
+                    let _ = evt_tx.send(WaEvent::PollVoteResult {
+                        channel_id,
+                        message_id,
+                        ok: false,
+                        error: Some("WhatsApp is not connected.".to_owned()),
+                        message: None,
+                    });
+                    continue;
+                };
+                let cache = Arc::clone(&state.cache);
+                let tx = evt_tx.clone();
+                tokio::spawn(async move {
+                    let event = match vote_wa_poll(&client, &cache, channel_id, message_id, &answer_ids).await {
+                        Ok(updated) => WaEvent::PollVoteResult {
+                            channel_id,
+                            message_id,
+                            ok: true,
+                            error: None,
+                            message: updated,
+                        },
+                        Err(err) => WaEvent::PollVoteResult {
+                            channel_id,
+                            message_id,
+                            ok: false,
+                            error: Some(err),
+                            message: None,
+                        },
+                    };
+                    let _ = tx.send(event);
+                });
+            }
+            WaCommand::CreatePoll {
+                channel_id,
+                question,
+                options,
+                multiselect,
+            } => {
+                let Some(client) = state.client.clone() else {
+                    let _ = evt_tx.send(WaEvent::PollCreateFailed(
+                        "WhatsApp is not connected.".to_owned(),
+                    ));
+                    continue;
+                };
+                let cache = Arc::clone(&state.cache);
+                let tx = evt_tx.clone();
+                tokio::spawn(async move {
+                    match create_wa_poll(&client, &cache, channel_id, &question, &options, multiselect).await {
+                        Ok(msg) => {
+                            let mut guard = cache.lock().await;
+                            let chat_jid = msg.chat_jid.clone();
+                            guard.upsert_message(&msg);
+                            let chat = guard.index.chats.get(&chat_jid).cloned();
+                            guard.save_index();
+                            drop(guard);
+                            if let Some(chat) = chat {
+                                let _ = tx.send(WaEvent::NewMessage { message: msg, chat });
+                            }
+                        }
+                        Err(err) => {
+                            let _ = tx.send(WaEvent::PollCreateFailed(err));
+                        }
+                    }
+                });
+            }
             WaCommand::JoinSubgroup { channel_id } => {
                     let client = state.client.clone();
                     let cache = Arc::clone(&state.cache);
@@ -727,7 +926,12 @@ pub fn spawn(
                     } else if !peers.is_empty() {
                         let (sender, receiver) = tokio::sync::watch::channel(peers);
                         watches = Some(sender);
-                        tokio::spawn(watch_presence(client, receiver));
+                        tokio::spawn(watch_presence(
+                            client,
+                            Arc::clone(&state.cache),
+                            evt_tx.clone(),
+                            receiver,
+                        ));
                     }
                 }
             }
@@ -740,36 +944,168 @@ pub fn spawn(
     (cmd_tx, evt_rx)
 }
 
-// Subscribe only to the DM list currently shown. A tab switch supersedes queued work.
-async fn watch_presence(client: Arc<Client>, mut peers: tokio::sync::watch::Receiver<Vec<String>>) {
+async fn resolve_canonical_jid(
+    client: &Client,
+    cache: &Arc<Mutex<WaCache>>,
+    tx: &mpsc::UnboundedSender<WaEvent>,
+    raw_jid: &Jid,
+) -> (String, Option<u64>) {
+    let mapping = client.get_lid_pn_entry(raw_jid).await.ok().flatten();
+    let raw = raw_jid.to_string();
+    let (canonical, dm_channel_id, changed) = {
+        let mut guard = cache.lock().await;
+        let mut changed = false;
+        if let Some(pair) = mapping {
+            changed |= guard.link(
+                &format!("{}@lid", pair.lid),
+                &format!("{}@s.whatsapp.net", pair.phone_number),
+            );
+        }
+        let canonical = guard.canonical(&raw);
+        let dm_channel_id = guard
+            .index
+            .chats
+            .get(&canonical)
+            .filter(|chat| chat.kind == WaChatKind::Dm)
+            .map(|chat| chat.channel_id);
+        if changed {
+            guard.save_index();
+        }
+        (canonical, dm_channel_id, changed)
+    };
+    if changed {
+        emit_snapshot(cache, tx).await;
+    }
+    (canonical, dm_channel_id)
+}
+
+// Subscribe only to the chats currently shown, covering both PN and LID namespaces
+// because WhatsApp delivers presence updates under either addressing key.
+async fn watch_presence(
+    client: Arc<Client>,
+    cache: Arc<Mutex<WaCache>>,
+    tx: mpsc::UnboundedSender<WaEvent>,
+    mut peers: tokio::sync::watch::Receiver<Vec<String>>,
+) {
+    const SUBSCRIBE_CHUNK: usize = 8;
     let mut active = std::collections::HashSet::<String>::new();
     loop {
         let wanted = peers.borrow_and_update().clone();
-        let desired: std::collections::HashSet<_> = wanted.iter().collect();
-        let remove: Vec<_> = active
-            .iter()
-            .filter(|jid| !desired.contains(*jid))
-            .cloned()
-            .collect();
-        for peer in remove {
-            if let Ok(jid) = peer.parse::<Jid>() {
-                let _ = client.presence().unsubscribe(&jid).await;
+        let cached_lids = {
+            let guard = cache.lock().await;
+            let mut by_pn: std::collections::HashMap<String, Vec<String>> =
+                std::collections::HashMap::new();
+            for (lid, pn) in &guard.index.jid_aliases {
+                by_pn.entry(pn.clone()).or_default().push(lid.clone());
             }
-            active.remove(&peer);
-        }
-        for peer in wanted {
+            by_pn
+        };
+        let mut newly_linked = Vec::new();
+        let mut desired_list = Vec::new();
+        let mut desired_set = std::collections::HashSet::new();
+        let mut push_jid = |jid: Jid| {
+            let bare = jid.to_non_ad();
+            let key = bare.to_string();
+            if desired_set.insert(key.clone()) {
+                desired_list.push((key, bare));
+            }
+        };
+        for peer in &wanted {
             if peers.has_changed().unwrap_or(true) {
                 break;
             }
-            if active.contains(&peer) {
+            let Ok(parsed) = peer.parse::<Jid>() else {
                 continue;
+            };
+            push_jid(parsed.clone());
+            if let Some(lids) = cached_lids.get(peer) {
+                for lid in lids {
+                    if let Ok(lid_jid) = lid.parse::<Jid>() {
+                        push_jid(lid_jid);
+                    }
+                }
             }
+            if let Ok(Some(pair)) = client.get_lid_pn_entry(&parsed).await {
+                let lid_str = format!("{}@lid", pair.lid);
+                let pn_str = format!("{}@s.whatsapp.net", pair.phone_number);
+                if let Ok(lid_jid) = lid_str.parse::<Jid>() {
+                    push_jid(lid_jid);
+                }
+                if let Ok(pn_jid) = pn_str.parse::<Jid>() {
+                    push_jid(pn_jid);
+                }
+                newly_linked.push((lid_str, pn_str));
+            }
+        }
+        if !newly_linked.is_empty() {
+            let changed = {
+                let mut guard = cache.lock().await;
+                let mut changed = false;
+                for (lid, pn) in newly_linked {
+                    changed |= guard.link(&lid, &pn);
+                }
+                if changed {
+                    guard.save_index();
+                }
+                changed
+            };
+            if changed {
+                emit_snapshot(&cache, &tx).await;
+            }
+        }
+        if peers.has_changed().unwrap_or(true) {
+            continue;
+        }
+        let remove: Vec<_> = active
+            .iter()
+            .filter(|jid| !desired_set.contains(*jid))
+            .cloned()
+            .collect();
+        for peer in remove {
             if let Ok(jid) = peer.parse::<Jid>()
-                && client.presence().subscribe(jid).await.is_ok()
+                && let Err(err) = client.presence().unsubscribe(&jid).await
             {
-                active.insert(peer);
+                tracing::debug!(peer = %peer, error = ?err, "WhatsApp presence unsubscribe failed");
             }
-            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            active.remove(&peer);
+        }
+        let pending: Vec<_> = desired_list
+            .into_iter()
+            .filter(|(key, _)| !active.contains(key))
+            .collect();
+        let mut chunks = pending.chunks(SUBSCRIBE_CHUNK).peekable();
+        while let Some(chunk) = chunks.next() {
+            if peers.has_changed().unwrap_or(true) {
+                break;
+            }
+            let mut tasks = Vec::with_capacity(chunk.len());
+            for (key, jid) in chunk {
+                let client = Arc::clone(&client);
+                let key = key.clone();
+                let jid = jid.clone();
+                tasks.push(tokio::spawn(async move {
+                    let res = client.presence().subscribe(jid).await;
+                    (key, res)
+                }));
+            }
+            for task in tasks {
+                if let Ok((key, res)) = task.await {
+                    match res {
+                        Ok(()) => {
+                            active.insert(key);
+                        }
+                        Err(err) => {
+                            tracing::debug!(peer = %key, error = ?err, "WhatsApp presence subscribe failed");
+                        }
+                    }
+                }
+            }
+            if chunks.peek().is_some() {
+                tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+            }
+        }
+        if peers.has_changed().unwrap_or(true) {
+            continue;
         }
         if peers.changed().await.is_err() {
             break;
@@ -887,36 +1223,45 @@ async fn handle_wa_event(
             ingest_message_batch(&client, batch.messages.as_ref(), &cache, &tx).await;
         }
         Event::Presence(update) => {
-            let guard = cache.lock().await;
-            let jid = guard.canonical(&update.from.to_string());
-            let channel_id = guard
-                .index
-                .chats
-                .get(&jid)
-                .filter(|chat| chat.kind == WaChatKind::Dm)
-                .map(|chat| chat.channel_id);
+            let (jid, channel_id) = resolve_canonical_jid(&client, &cache, &tx, &update.from).await;
+            let online = matches!(
+                update.status,
+                wacore::types::presence::PresenceStatus::Available
+            );
+            tracing::debug!(
+                from = %update.from,
+                canonical = %jid,
+                online,
+                last_seen = ?update.last_seen,
+                "WhatsApp presence update"
+            );
             let _ = tx.send(WaEvent::Presence {
                 channel_id,
                 user_id: ids::user_id(&jid),
-                online: matches!(
-                    update.status,
-                    wacore::types::presence::PresenceStatus::Available
-                ),
+                online,
             });
         }
         Event::ChatPresence(update) if !update.source.is_from_me => {
             use wacore::types::presence::ChatActivity;
+            let (sender, dm_channel_id) =
+                resolve_canonical_jid(&client, &cache, &tx, &update.source.sender).await;
+            let activity = match update.state {
+                ChatActivity::Typing => Some("typing…"),
+                ChatActivity::RecordingAudio => Some("recording audio…"),
+                _ => None,
+            };
+            if activity.is_some() {
+                let _ = tx.send(WaEvent::Presence {
+                    channel_id: dm_channel_id,
+                    user_id: ids::user_id(&sender),
+                    online: true,
+                });
+            }
             let guard = cache.lock().await;
             let chat = guard.canonical(&update.source.chat.to_string());
-            let sender = guard.canonical(&update.source.sender.to_string());
             if let Some(chat) = guard.index.chats.get(&chat)
                 && chat.is_private_chat()
             {
-                let activity = match update.state {
-                    ChatActivity::Typing => Some("typing…"),
-                    ChatActivity::RecordingAudio => Some("recording audio…"),
-                    _ => None,
-                };
                 let _ = tx.send(WaEvent::Typing {
                     channel_id: chat.channel_id,
                     sender: ids::user_id(&sender),
@@ -943,14 +1288,17 @@ async fn handle_wa_event(
                     channel_id: chat.channel_id,
                     message_id: chat.read_through,
                     unread_count: chat.unread_count,
+                    manual: false,
                 });
             }
         }
         Event::MarkChatAsReadUpdate(update) => {
+            let (raw, read) = (update.jid.to_string(), update.action.read);
             let mut guard = cache.lock().await;
-            let jid = guard.canonical(&update.jid.to_string());
+            let jid = guard.canonical(&raw);
+            let mut emitted = None;
             if let Some(chat) = guard.index.chats.get_mut(&jid)
-                && let Some(read) = update.action.read
+                && let Some(read) = read
             {
                 if read {
                     chat.mark_read();
@@ -958,9 +1306,25 @@ async fn handle_wa_event(
                     chat.unread_count = 1;
                     chat.read_through = chat.last_message_id.saturating_sub(1);
                 }
+                if chat.last_message_id > 0 {
+                    emitted = Some((
+                        chat.channel_id,
+                        chat.read_through,
+                        chat.unread_count,
+                        !read,
+                    ));
+                }
             }
             guard.save_index();
             drop(guard);
+            if let Some((channel_id, message_id, unread_count, manual)) = emitted {
+                let _ = tx.send(WaEvent::ChatRead {
+                    channel_id,
+                    message_id,
+                    unread_count,
+                    manual,
+                });
+            }
             emit_snapshot(&cache, &tx).await;
         }
         Event::ContactUpdate(cu) => {
@@ -1153,10 +1517,42 @@ async fn ingest_history_sync(sync: &wa::HistorySync, cache: &Arc<Mutex<WaCache>>
             let synthetic_id = ids::message_id(&jid, wa_id, ts_ms);
 
             let reply_to_wa_id = proto.context_info().and_then(|c| c.stanza_id.clone());
+            let mut poll = crate::model::WaPoll::extract(proto);
+            if let Some(ref mut poll) = poll {
+                for update in &web_msg.poll_updates {
+                    let Some(vote) = update.vote.as_option() else {
+                        continue;
+                    };
+                    let update_key = update.poll_update_message_key.as_option();
+                    let voter_from_me = update_key.and_then(|k| k.from_me).unwrap_or(false);
+                    let voter_jid = if voter_from_me {
+                        "me".to_owned()
+                    } else {
+                        update_key
+                            .and_then(|k| k.participant.as_deref())
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| update_key.and_then(|k| k.remote_jid.as_deref()))
+                            .map(|s| guard.canonical(s))
+                            .unwrap_or_else(|| jid.clone())
+                    };
+                    let voter_key = guard.sender_key(&voter_jid);
+                    let vote_ts_ms = update
+                        .sender_timestamp_ms
+                        .or(update.server_timestamp_ms)
+                        .filter(|t| *t > 0)
+                        .map(|t| {
+                            let raw = t as u64;
+                            if raw > 10_000_000_000 { raw } else { raw.saturating_mul(1000) }
+                        })
+                        .unwrap_or(0);
+                    poll.apply_vote_hashes(voter_key, &vote.selected_options, vote_ts_ms);
+                }
+            }
 
             parsed_msgs.push(WaMessage {
                 preview: crate::model::Preview::extract(proto),
                 media: crate::media::Media::extract(proto),
+                poll,
                 wa_id: wa_id.to_owned(),
                 synthetic_id,
                 chat_jid: jid.clone(),
@@ -1308,6 +1704,83 @@ async fn ingest_message_batch(
             continue;
         }
 
+        if let Some(poll_update) = base.poll_update_message.as_option() {
+            if let Some(target_key) = poll_update.poll_creation_message_key.as_option()
+                && let Some(target_id) = target_key.id.as_deref()
+                && let Some(enc) = poll_update.vote.as_option()
+                && let (Some(enc_payload), Some(enc_iv)) =
+                    (enc.enc_payload.as_deref(), enc.enc_iv.as_deref())
+            {
+                let vote_ts_ms = poll_update
+                    .sender_timestamp_ms
+                    .filter(|t| *t > 0)
+                    .map(|t| {
+                        let raw = t as u64;
+                        if raw > 10_000_000_000 { raw } else { raw.saturating_mul(1000) }
+                    })
+                    .unwrap_or(ts_ms);
+                let target_info = {
+                    let guard = cache.lock().await;
+                    let chat_opt = guard.index.chats.get(&chat_jid);
+                    chat_opt.and_then(|chat| {
+                        guard
+                            .read_chat_messages(chat.channel_id)
+                            .into_iter()
+                            .find(|m| m.wa_id == target_id)
+                            .and_then(|m| {
+                                let secret = m.poll.as_ref()?.message_secret.clone()?;
+                                Some((m.from_me, m.sender_jid, secret))
+                            })
+                    })
+                };
+                if let Some((parent_from_me, parent_sender, secret)) = target_info {
+                    let creator_str = target_key
+                        .participant
+                        .as_deref()
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            if parent_from_me {
+                                client.pn().or_else(|| client.lid()).map(|j| j.to_non_ad().to_string())
+                            } else if !parent_sender.is_empty() && parent_sender != "me" {
+                                Some(parent_sender)
+                            } else {
+                                Some(chat_jid.clone())
+                            }
+                        });
+                    if let Some(creator_str) = creator_str
+                        && let Ok(creator_jid) = creator_str.parse::<Jid>()
+                    {
+                        let voter_jid = source.sender.to_non_ad();
+                        let cipher = whatsapp_rust::PollVoteCiphertext {
+                            enc_payload,
+                            enc_iv,
+                        };
+                        if let Ok(hashes) = client
+                            .polls()
+                            .decrypt_vote_raw(cipher, &secret, target_id, &creator_jid, &voter_jid)
+                            .await
+                        {
+                            let voter_key = if from_me { "me" } else { &sender_jid };
+                            let mut guard = cache.lock().await;
+                            if let Some(updated) = guard.apply_poll_vote_hashes(
+                                &chat_jid,
+                                target_id,
+                                voter_key,
+                                &hashes,
+                                vote_ts_ms,
+                            ) {
+                                let _ = tx.send(WaEvent::MessageEdited(updated));
+                            }
+                        } else {
+                            debug!("Failed to decrypt WhatsApp poll vote for {target_id}");
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+
         let Some(content) = extract_message_content(&inbound.message) else {
             continue;
         };
@@ -1346,6 +1819,7 @@ async fn ingest_message_batch(
         let wa_msg = WaMessage {
             preview: crate::model::Preview::extract(&inbound.message),
             media: crate::media::Media::extract(&inbound.message),
+            poll: crate::model::WaPoll::extract(&inbound.message),
             wa_id: wa_id.to_string(),
             synthetic_id,
             chat_jid: chat_jid.clone(),
@@ -1789,6 +2263,7 @@ mod recovery_tests {
         let row = WaMessage {
             preview: None,
             media: None,
+            poll: None,
             wa_id: "file".into(),
             synthetic_id: ids::message_id(jid, "file", time),
             chat_jid: jid.into(),
@@ -1864,6 +2339,166 @@ fn reaction_key(chat: &str, stanza: &str, from_me: bool, sender: &str) -> wa::Me
         key.participant = Some(sender.to_owned());
     }
     key
+}
+
+async fn vote_wa_poll(
+    client: &Client,
+    cache: &Arc<Mutex<WaCache>>,
+    channel: u64,
+    message: u64,
+    answer_ids: &[u64],
+) -> Result<Option<WaMessage>, String> {
+    let path = cache.lock().await.chat_file(channel);
+    let target = tokio::task::spawn_blocking(move || WaCache::lookup_media(&path, message))
+        .await
+        .map_err(|_| "Failed to read WhatsApp poll cache.".to_owned())?
+        .ok_or_else(|| "Poll message not found.".to_owned())?;
+    if target.channel_id != channel {
+        return Err("Poll belongs to a different chat.".to_owned());
+    }
+    let poll = target
+        .poll
+        .as_ref()
+        .ok_or_else(|| "This message is not a WhatsApp poll.".to_owned())?;
+    let secret = poll
+        .message_secret
+        .as_deref()
+        .filter(|s| s.len() == 32)
+        .ok_or_else(|| "Poll secret is unavailable for voting.".to_owned())?;
+    let mut indices = Vec::with_capacity(answer_ids.len());
+    let mut names = Vec::with_capacity(answer_ids.len());
+    for &id in answer_ids {
+        let Some(idx) = id.checked_sub(1).and_then(|v| usize::try_from(v).ok()) else {
+            continue;
+        };
+        if let Some(opt) = poll.options.get(idx)
+            && !indices.contains(&idx)
+        {
+            indices.push(idx);
+            names.push(opt.clone());
+        }
+    }
+    let chat_jid = target.chat_jid.parse::<Jid>().map_err(|e| format!("Invalid chat JID: {e}"))?;
+    let creator_str = if target.from_me {
+        client
+            .pn()
+            .or_else(|| client.lid())
+            .map(|j| j.to_non_ad().to_string())
+            .ok_or_else(|| "Not logged in to WhatsApp.".to_owned())?
+    } else if !target.sender_jid.is_empty() && target.sender_jid != "me" {
+        target.sender_jid.clone()
+    } else {
+        target.chat_jid.clone()
+    };
+    let creator_jid = creator_str
+        .parse::<Jid>()
+        .map_err(|e| format!("Invalid poll creator JID: {e}"))?;
+    client
+        .polls()
+        .vote_raw(chat_jid, &target.wa_id, &creator_jid, secret, &names)
+        .await
+        .map_err(|e| format!("Could not submit WhatsApp poll vote: {e}"))?;
+    let updated = cache
+        .lock()
+        .await
+        .apply_poll_vote_indices(&target.chat_jid, &target.wa_id, "me", indices, now_ms());
+    Ok(updated)
+}
+
+async fn create_wa_poll(
+    client: &Client,
+    cache: &Arc<Mutex<WaCache>>,
+    channel_id: u64,
+    question: &str,
+    options: &[String],
+    multiselect: bool,
+) -> Result<WaMessage, String> {
+    let question = question.trim();
+    if question.is_empty() {
+        return Err("Please enter a poll question.".to_owned());
+    }
+    let mut cleaned = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for opt in options {
+        let trimmed = opt.trim();
+        if !trimmed.is_empty() && seen.insert(trimmed.to_owned()) {
+            cleaned.push(trimmed.to_owned());
+        }
+    }
+    if cleaned.len() < 2 {
+        return Err("WhatsApp polls require at least 2 unique options.".to_owned());
+    }
+    if cleaned.len() > 12 {
+        cleaned.truncate(12);
+    }
+    let (chat_jid_str, own_jid, own_name) = {
+        let guard = cache.lock().await;
+        let chat_jid = guard
+            .index
+            .id_to_jid
+            .get(&channel_id)
+            .cloned()
+            .ok_or_else(|| "Unknown WhatsApp chat.".to_owned())?;
+        let chat = guard
+            .index
+            .chats
+            .get(&chat_jid)
+            .ok_or_else(|| "Unknown WhatsApp chat.".to_owned())?;
+        if let Some(reason) = chat.posting_restriction(&guard.index.own_jid) {
+            return Err(reason.to_owned());
+        }
+        let own_jid = if guard.index.own_jid.is_empty() {
+            "me".to_owned()
+        } else {
+            guard.index.own_jid.clone()
+        };
+        let own_name = if guard.index.own_name.is_empty() {
+            "You".to_owned()
+        } else {
+            guard.index.own_name.clone()
+        };
+        (chat_jid, own_jid, own_name)
+    };
+    let to = chat_jid_str
+        .parse::<Jid>()
+        .map_err(|e| format!("Invalid WhatsApp JID: {e}"))?;
+    let selectable = if multiselect { cleaned.len() as u32 } else { 1 };
+    let created = client
+        .polls()
+        .create(to, question, &cleaned, selectable)
+        .await
+        .map_err(|e| format!("Could not create WhatsApp poll: {e}"))?;
+    let ts_ms = now_ms();
+    let wa_id = created.send_result().message_id.to_string();
+    let synthetic_id = ids::message_id(&chat_jid_str, &wa_id, ts_ms);
+    let poll = crate::model::WaPoll {
+        question: question.to_owned(),
+        options: cleaned,
+        multiselect,
+        end_time_ms: None,
+        message_secret: Some(created.secret().as_bytes().to_vec()),
+        votes: std::collections::BTreeMap::new(),
+        vote_ts_ms: std::collections::BTreeMap::new(),
+    };
+    Ok(WaMessage {
+        preview: None,
+        media: None,
+        poll: Some(poll),
+        wa_id,
+        synthetic_id,
+        chat_jid: chat_jid_str,
+        channel_id,
+        sender_jid: own_jid,
+        sender_name: own_name,
+        from_me: true,
+        timestamp_ms: ts_ms,
+        content: format!("[Poll: {question}]"),
+        edited: false,
+        edited_at_ms: None,
+        reply_to_wa_id: None,
+        reply_to_synthetic_id: None,
+        reactions: Vec::new(),
+    })
 }
 
 async fn send_reaction(
@@ -2097,6 +2732,7 @@ async fn send_message(
     Ok(WaMessage {
         preview,
         media,
+        poll: None,
         wa_id,
         synthetic_id,
         chat_jid: chat_jid_str,

@@ -842,6 +842,8 @@ pub struct Poll {
     pub question: String,
     pub answers: Vec<String>,
     pub expiry: Option<DateTime<Utc>>,
+    /// True for polls with no deadline (e.g. WhatsApp polls without `end_time`).
+    pub open_ended: bool,
     pub multiselect: bool,
     pub finalized: bool,
     /// Votes per answer, when the results are already in.

@@ -616,10 +616,13 @@ impl Root {
         .on_click(cx.listener(move |this, _, _, cx| {
             this.poll_open_voters(channel, id, first, cx);
         }));
-        let label = model
-            .time_left
-            .clone()
-            .unwrap_or_else(|| "Poll closed".to_owned()); // e+J3JZ
+        let label = model.time_left.clone().unwrap_or_else(|| {
+            if poll.open_ended && !model.expired {
+                "No expiry".to_owned()
+            } else {
+                "Poll closed".to_owned() // e+J3JZ
+            }
+        });
         div()
             .flex()
             .flex_row()
@@ -1119,6 +1122,17 @@ impl Root {
         view.selected.clear();
         view.submitting = true;
         view.before = before;
+        if dc_whatsapp::ids::is_wa_id(channel) {
+            let _ = self
+                .requests
+                .send(Request::WhatsApp(dc_whatsapp::WaCommand::VotePoll {
+                    channel_id: channel,
+                    message_id: message,
+                    answer_ids: answers,
+                }));
+            cx.notify();
+            return;
+        }
         // `answer_ids` are the strings the selection set holds (`String(answer_id)`).
         let _ = self.requests.send(Request::Rest {
             key: Some(format!("{VOTE_KEY}{channel}:{message}")),
@@ -1201,6 +1215,25 @@ impl Root {
         let Some(voters) = self.polls.voters.clone() else {
             return;
         };
+        if dc_whatsapp::ids::is_wa_id(voters.channel) {
+            let ids: Vec<Id> = self
+                .stores
+                .messages
+                .get(&voters.channel)
+                .and_then(|list| list.iter().find(|known| known.id == voters.message))
+                .and_then(|known| known.extra.poll.as_ref())
+                .and_then(|poll| poll.voters.get(&voters.answer))
+                .cloned()
+                .unwrap_or_default();
+            for uid in ids {
+                if let Some(user) = self.stores.users.get(&uid) {
+                    let (image, url) = avatar_source(user);
+                    self.request_image(image, url);
+                }
+            }
+            cx.notify();
+            return;
+        }
         let count = self
             .stores
             .messages
@@ -1424,14 +1457,28 @@ impl Root {
             .index_of(voters.answer)
             .and_then(|index| poll.counts.get(index).copied())
             .unwrap_or(0);
-        let users: Vec<User> = self
-            .fetched
-            .get(&Self::poll_voters_key(channel, message_id, voters.answer))
-            .and_then(|body| body["users"].as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(User::from_value)
-            .collect();
+        let users: Vec<User> = if dc_whatsapp::ids::is_wa_id(channel) {
+            poll.voters
+                .get(&voters.answer)
+                .into_iter()
+                .flatten()
+                .map(|uid| {
+                    self.stores.users.get(uid).cloned().unwrap_or_else(|| User {
+                        id: *uid,
+                        username: "WhatsApp user".to_owned(),
+                        ..User::default()
+                    })
+                })
+                .collect()
+        } else {
+            self.fetched
+                .get(&Self::poll_voters_key(channel, message_id, voters.answer))
+                .and_then(|body| body["users"].as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(User::from_value)
+                .collect()
+        };
         let panel: AnyElement = if answer_count > 0 && !users.is_empty() {
             div()
                 .id("poll-voters-list")

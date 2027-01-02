@@ -252,6 +252,22 @@ impl WaCache {
                 *jid = target.into();
             }
         }
+        let target_uid = ids::user_id(target);
+        for chat in self.index.chats.values_mut() {
+            if chat.kind == WaChatKind::Dm {
+                continue;
+            }
+            if chat.participants.iter().any(|p| p.jid == target) {
+                chat.participants.retain(|p| p.jid != old);
+            } else {
+                for p in &mut chat.participants {
+                    if p.jid == old {
+                        p.jid = target.into();
+                        p.user_id = target_uid;
+                    }
+                }
+            }
+        }
         true
     }
 
@@ -651,9 +667,19 @@ impl WaCache {
                         .is_none_or(|existing| !existing.can_download() && incoming.can_download())
                 });
                 let preview = old.preview.is_none() && m.preview.is_some() && !old.edited;
+                let poll = match (&mut old.poll, m.poll) {
+                    (None, Some(incoming_poll)) => {
+                        old.poll = Some(incoming_poll);
+                        true
+                    }
+                    (Some(existing_poll), Some(incoming_poll)) => {
+                        existing_poll.merge_from(incoming_poll)
+                    }
+                    _ => false,
+                };
                 if media { old.media = m.media; }
                 if preview { old.preview = m.preview; }
-                if media || preview {
+                if media || preview || poll {
                     restored.push(old.clone());
                 }
             } else {
@@ -716,23 +742,70 @@ impl WaCache {
         let path = self.chat_file(chat.channel_id);
         let mut list = log_for_update(&path)?;
         let target = list.iter_mut().find(|m| m.wa_id == target_wa_id)?;
-        // A linked device's echo may use the phone JID or LID for the same account.
-        let own = self.canonical(&self.index.own_jid);
-        let sender_key = |jid: &str| {
-            let canonical = self.canonical(jid);
-            if jid == "me" || (!own.is_empty() && canonical == own) {
-                "me".to_owned()
-            } else {
-                canonical
-            }
-        };
-        let sender = sender_key(sender_jid);
-        target.reactions.retain(|r| sender_key(&r.sender_jid) != sender);
+        let sender = self.sender_key(sender_jid);
+        target.reactions.retain(|r| self.sender_key(&r.sender_jid) != sender);
         if !emoji.is_empty() {
             target.reactions.push(WaReaction {
                 emoji: emoji.to_owned(),
                 sender_jid: sender,
             });
+        }
+        let mut updated = target.clone();
+        self.refresh_author(&mut updated);
+        write_jsonl_messages(&path, &list).then_some(updated)
+    }
+
+    pub fn sender_key(&self, jid: &str) -> String {
+        // A linked device's echo may use the phone JID or LID for the same account.
+        let own = self.canonical(&self.index.own_jid);
+        let canonical = self.canonical(jid);
+        if jid == "me" || (!own.is_empty() && canonical == own) {
+            "me".to_owned()
+        } else {
+            canonical
+        }
+    }
+
+    /// Applies decrypted WhatsApp poll vote option hashes to a stored poll message.
+    pub fn apply_poll_vote_hashes(
+        &mut self,
+        chat_jid: &str,
+        target_wa_id: &str,
+        voter_jid: &str,
+        hashes: &[Vec<u8>],
+        ts_ms: u64,
+    ) -> Option<WaMessage> {
+        let chat = self.index.chats.get(chat_jid)?;
+        let path = self.chat_file(chat.channel_id);
+        let mut list = log_for_update(&path)?;
+        let target = list.iter_mut().find(|m| m.wa_id == target_wa_id)?;
+        let poll = target.poll.as_mut()?;
+        let voter = self.sender_key(voter_jid);
+        if !poll.apply_vote_hashes(voter, hashes, ts_ms) {
+            return None;
+        }
+        let mut updated = target.clone();
+        self.refresh_author(&mut updated);
+        write_jsonl_messages(&path, &list).then_some(updated)
+    }
+
+    /// Applies selected 0-based poll option indices for a local vote send.
+    pub fn apply_poll_vote_indices(
+        &mut self,
+        chat_jid: &str,
+        target_wa_id: &str,
+        voter_jid: &str,
+        indices: Vec<usize>,
+        ts_ms: u64,
+    ) -> Option<WaMessage> {
+        let chat = self.index.chats.get(chat_jid)?;
+        let path = self.chat_file(chat.channel_id);
+        let mut list = log_for_update(&path)?;
+        let target = list.iter_mut().find(|m| m.wa_id == target_wa_id)?;
+        let poll = target.poll.as_mut()?;
+        let voter = self.sender_key(voter_jid);
+        if !poll.apply_vote_indices(voter, indices, ts_ms) {
+            return None;
         }
         let mut updated = target.clone();
         self.refresh_author(&mut updated);
@@ -920,6 +993,7 @@ mod tests {
             content: "Hi".into(),
             preview: None,
             media: None,
+            poll: None,
             edited: false,
             edited_at_ms: None,
             reply_to_wa_id: None,
@@ -1027,6 +1101,7 @@ mod tests {
                 reactions: vec![],
                 preview: None,
             media: None,
+            poll: None,
             });
         }
         assert!(!cache.link("55@g.us", pn));
@@ -1108,6 +1183,7 @@ mod tests {
         let m1 = WaMessage {
             preview: None,
             media: None,
+            poll: None,
             wa_id: "w1".into(),
             synthetic_id: ids::message_id(jid, "w1", 1_700_000_001_000),
             chat_jid: jid.into(),
@@ -1126,6 +1202,7 @@ mod tests {
         let m2 = WaMessage {
             preview: None,
             media: None,
+            poll: None,
             wa_id: "w2".into(),
             synthetic_id: ids::message_id(jid, "w2", 1_700_000_002_000),
             chat_jid: jid.into(),
@@ -1337,6 +1414,7 @@ mod tests {
         cache.upsert_message(&WaMessage {
             preview: None,
             media: None,
+            poll: None,
             wa_id: "s1".into(),
             synthetic_id: ids::message_id(sub_jid, "s1", 1_700_000_004_000),
             chat_jid: sub_jid.into(),
@@ -1391,6 +1469,42 @@ mod tests {
             cache.read_avatar(comm_after.channel_id).as_deref(),
             Some(&b"\x89PNGfake"[..])
         );
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn linking_lid_to_pn_canonicalizes_presence_and_migrates_group_participants() {
+        let dir = std::env::temp_dir().join(format!(
+            "cinder-wa-presence-lid-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut cache = WaCache::open(dir.clone());
+        let group_jid = "120363000000000099@g.us";
+        let lid = "123456789@lid";
+        let pn = "919876543210@s.whatsapp.net";
+        cache.ensure_chat(group_jid, WaChatKind::Group, Some("Presence Group"));
+        cache.set_participants(
+            group_jid,
+            vec![WaParticipant {
+                jid: lid.into(),
+                user_id: ids::user_id(lid),
+                name: "Peer".into(),
+                is_admin: false,
+                is_super_admin: false,
+            }],
+        );
+        assert!(cache.link(lid, pn));
+        assert_eq!(cache.canonical(lid), pn);
+        assert_eq!(cache.canonical("123456789:2@lid"), pn);
+        assert_eq!(ids::user_id(&cache.canonical(lid)), ids::user_id(pn));
+        let participants = &cache.index.chats[group_jid].participants;
+        assert_eq!(participants.len(), 1);
+        assert_eq!(participants[0].jid, pn);
+        assert_eq!(participants[0].user_id, ids::user_id(pn));
 
         let _ = fs::remove_dir_all(dir);
     }

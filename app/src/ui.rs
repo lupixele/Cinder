@@ -1411,8 +1411,23 @@ fn desaturated(colour: Rgba, factor: f32) -> Rgba {
     hsl.into()
 }
 
+static WHATSAPP_ACCENT_ACTIVE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn whatsapp_accent() -> bool {
+    WHATSAPP_ACCENT_ACTIVE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub(super) fn set_whatsapp_accent(active: bool) {
+    if WHATSAPP_ACCENT_ACTIVE.swap(active, std::sync::atomic::Ordering::Relaxed) != active {
+        color_memo::invalidate();
+    }
+}
+
 fn native_color(name: &str) -> Option<u32> {
-    if crate::branding::selected() == crate::branding::IconSet::Cinder {
+    if whatsapp_accent() {
+        dc_tokens::whatsapp_accent_color(name)
+    } else if crate::branding::selected() == crate::branding::IconSet::Cinder {
         dc_tokens::cinder_accent_color(name)
     } else {
         dc_tokens::system24_color(name)
@@ -1439,6 +1454,7 @@ pub(crate) fn color(name: &str) -> Rgba {
         plugins: crate::plugins::revision(),
         palette,
         high_contrast: settings::client_theme::high_contrast_enabled(),
+        whatsapp_accent: whatsapp_accent(),
         saturation: saturation().to_bits(),
     };
     let (colour, uncounted) = color_memo::get(look, name, |name| palette.known_name(name), || {
@@ -23185,6 +23201,7 @@ impl Render for Root {
                 (
                     crate::plugins::revision(),
                     crate::branding::selected() as u8,
+                    whatsapp_accent(),
                     self.ui_density() as u8,
                     self.rail_width().to_bits(),
                     self.member_list_width().to_bits(),

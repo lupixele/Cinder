@@ -42,6 +42,7 @@ impl Poll {
                 .as_str()
                 .and_then(|time| DateTime::parse_from_rfc3339(time).ok())
                 .map(|time| time.with_timezone(&Utc)),
+            open_ended: value["no_expiry"].as_bool().unwrap_or(false),
             multiselect: value["allow_multiselect"].as_bool().unwrap_or(false),
             finalized: results["is_finalized"].as_bool().unwrap_or(false),
             counts: answers
@@ -89,7 +90,19 @@ impl Poll {
                 })
                 .collect(),
             layout: value["layout_type"].as_u64().unwrap_or(LAYOUT_DEFAULT),
-            voters: Default::default(),
+            voters: answers
+                .iter()
+                .enumerate()
+                .filter_map(|(index, answer)| {
+                    let aid = number(&answer["answer_id"]).unwrap_or(index as u64 + 1);
+                    let list: Vec<Id> = count_of(answer)?["voter_ids"]
+                        .as_array()?
+                        .iter()
+                        .filter_map(id)
+                        .collect();
+                    (!list.is_empty()).then_some((aid, list))
+                })
+                .collect(),
         }
     }
 
@@ -144,7 +157,7 @@ impl Poll {
     pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
         // `results.is_finalized` is what the server sets when the poll ends; its new expiry can still be a moment
         // ahead of this machine's clock.
-        self.finalized || self.expiry.is_none_or(|expiry| expiry <= now)
+        self.finalized || (!self.open_ended && self.expiry.is_none_or(|expiry| expiry <= now))
     }
 
     /// The footer's time left (`u` in module 708676): `Nd left` above one day, `Nh left` above one hour, else
@@ -349,6 +362,11 @@ impl Stores {
             if fresh.expiry.is_some() {
                 known.expiry = fresh.expiry;
             }
+            return;
+        }
+        // A local authoritative update (WhatsApp) carries exact `me_voted` and `voter_ids`.
+        if poll["local_state"].as_bool() == Some(true) {
+            *known = fresh;
             return;
         }
         // A gateway update is the same for every viewer, so its `me_voted` is never this account's: the votes it

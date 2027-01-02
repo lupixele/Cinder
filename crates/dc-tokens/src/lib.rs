@@ -139,6 +139,52 @@ pub fn cinder_accent_color(name: &str) -> Option<u32> {
     })
 }
 
+/// WhatsApp view accent override: remaps System24's violet ramp and inherited
+/// Discord blurple tokens onto the official WhatsApp green palette
+/// (`#25D366` green, `#128C7E` teal green, `#075E54` dark teal, `#DCF8C6` light green).
+pub fn whatsapp_accent_color(name: &str) -> Option<u32> {
+    let base = system24_color(name)?;
+    Some(match base {
+        // System24 violet ramp + translucent accents
+        0xc598e7ff => 0x5ae28dff,
+        0xb589d6ff => 0x25d366ff,
+        0xa679c6ff | 0xa57ac6ff => 0x1ebe58ff,
+        0x966ab5ff | 0x966bb5ff => 0x128c7eff,
+        0x875ca5ff => 0x075e54ff,
+        0xb589d61a => 0x25d3661a,
+        0xb589d633 => 0x25d36633,
+        0xb589d64d => 0x25d3664d,
+        // Inherited Midnight / Discord blurple ramp (--brand-*, --control-brand-*, --mention-*)
+        0xe6eaffff => 0xe9fceeff,
+        0xe0e3ffff | 0xdbe2ffff => 0xdcf8c6ff,
+        0xd1daffff => 0xc4f2d4ff,
+        0xc7d2ffff => 0xa8e8c0ff,
+        0xcdd7ffff => 0x96e4b3ff,
+        0xb6c5ffff => 0x7ee0a2ff,
+        0xa3b5ffff => 0x68dc92ff,
+        0x94a8ffff => 0x50d881ff,
+        0x8ca0fdff => 0x40d677ff,
+        0x7487f8ff => 0x32d56eff,
+        0x6c7ff6ff => 0x2cd46aff,
+        0x6374f4ff => 0x28d367ff,
+        0x5865f2ff => 0x25d366ff,
+        0x5865f23d => 0x25d3663d,
+        0x505ddbff => 0x1ebe58ff,
+        0x4654c0ff | 0x4752c4ff => 0x128c7eff,
+        0x3a48a3ff => 0x0e776bff,
+        0x303e8dff => 0x0a6a5fff,
+        0x29367cff => 0x075e54ff,
+        0x1c295fff => 0x064f47ff,
+        0x1a275bff => 0x05463fff,
+        0x172354ff | 0x19175cff => 0x053d37ff,
+        0x14204cff => 0x04342fff,
+        0x0c173aff => 0x032622ff,
+        0x050d24ff => 0x021a17ff,
+        0x01030cff => 0x010e0cff,
+        other => other,
+    })
+}
+
 /// What an unknown token resolves to outside debug builds.
 pub const UNKNOWN_TOKEN: u32 = 0x0000_0000;
 
@@ -328,6 +374,19 @@ mod tests {
             Theme::Midnight.get("--background-surface-low")
         );
         assert_eq!(system24_color("--no-such-token"), None);
+    }
+
+    #[test]
+    fn whatsapp_accent_uses_official_green_palette() {
+        assert_eq!(super::whatsapp_accent_color("--accent-2"), Some(0x25d366ff));
+        assert_eq!(super::whatsapp_accent_color("--border-hover"), Some(0x25d366ff));
+        assert_eq!(super::whatsapp_accent_color("--brand-500"), Some(0x25d366ff));
+        assert_eq!(super::whatsapp_accent_color("--brand-600"), Some(0x128c7eff));
+        assert_eq!(super::whatsapp_accent_color("--accent-5"), Some(0x075e54ff));
+        assert_eq!(
+            super::whatsapp_accent_color("--background-base-low"),
+            system24_color("--background-base-low")
+        );
     }
 
     /// The release path of `color` for a name no palette has: transparent, and warned about only the first time.

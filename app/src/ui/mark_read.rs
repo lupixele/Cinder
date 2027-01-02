@@ -59,6 +59,9 @@ impl Root {
     }
 
     pub(super) fn ack_guild_events(&mut self, guild: Id) {
+        if dc_whatsapp::ids::is_wa_id(guild) {
+            return;
+        }
         const GUILD_EVENT: u64 = 1;
         let now = dc_state::read_state::snowflake_at(super::picker::now_ms());
         let latest = self
@@ -126,7 +129,21 @@ impl Root {
             self.rebuild_rows_in_place();
         }
         self.data_revision += 1;
-        let mut requests = bulk_ack_requests(reads).into_iter();
+        let (wa_reads, discord_reads): (Vec<_>, Vec<_>) = reads
+            .iter()
+            .copied()
+            .partition(|(channel, _)| dc_whatsapp::ids::is_wa_id(*channel));
+        let last_viewed = dc_state::read_state::days_since_epoch(super::picker::now_ms());
+        for (channel, message) in wa_reads {
+            let _ = self.requests.send(Request::Ack {
+                channel,
+                message,
+                manual: false,
+                mention_count: 0,
+                last_viewed,
+            });
+        }
+        let mut requests = bulk_ack_requests(&discord_reads).into_iter();
         if let Some(first) = requests.next() {
             let _ = self.requests.send(first);
         }

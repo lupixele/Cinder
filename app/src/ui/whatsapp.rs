@@ -326,6 +326,33 @@ impl Root {
         })
     }
 
+    fn whatsapp_unread_chat_count(&self) -> u64 {
+        self.whatsapp
+            .chats
+            .iter()
+            .filter(|chat| {
+                !chat.archived
+                    && chat.unread_count > 0
+                    && if chat.is_private_chat() {
+                        chat.kind == WaChatKind::Group
+                            || chat.pinned
+                            || chat.last_message_ts_ms > 0
+                            || chat.last_message_id != 0
+                    } else if chat.kind == WaChatKind::CommunitySubgroup && chat.joined != Some(false)
+                    {
+                        let guild = chat
+                            .parent_jid
+                            .as_deref()
+                            .map(ids::community_guild_id)
+                            .or_else(|| self.whatsapp.custom_parent(chat));
+                        guild.is_none_or(|gid| self.wa_alerts(gid).allows(chat.is_announcement))
+                    } else {
+                        false
+                    }
+            })
+            .count() as u64
+    }
+
     pub(super) fn wa_join_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let channel = self.channel?;
         if !self.whatsapp_only_view() || !is_wa_id(channel) {
@@ -494,6 +521,7 @@ impl Root {
         }
         self.add_server = None;
         self.whatsapp.mode = mode;
+        super::set_whatsapp_accent(self.whatsapp_only_view());
         self.hovered_dm = None;
         self.apply_whatsapp_snapshot();
 
@@ -566,6 +594,7 @@ impl Root {
                 })
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };
+        let wa_unread = self.whatsapp_unread_chat_count();
         let switch = div()
             .id("wa-mode-switch")
             .occlude()
@@ -582,10 +611,18 @@ impl Root {
             )
             .child(
                 segment("wa-mode-whatsapp", in_wa)
+                    .gap(px(5.))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.set_whatsapp_view_mode(WaViewMode::WhatsApp, cx);
                     }))
-                    .child("WhatsApp"),
+                    .child("WhatsApp")
+                    .when(!in_wa && wa_unread > 0, |item| {
+                        item.child(super::unread_badges::number(
+                            wa_unread,
+                            "--background-feedback-notification",
+                            None,
+                        ))
+                    }),
             );
         Some(
             self.with_tip(
@@ -654,6 +691,7 @@ impl Root {
         crate::storage::set(ENABLED, json!(enabled));
         if !enabled {
             self.set_whatsapp_view_mode(WaViewMode::Discord, cx);
+            super::set_whatsapp_accent(false);
             let _ = self.requests.send(Request::WhatsApp(WaCommand::Disconnect));
             self.clear_whatsapp_from_stores();
             self.whatsapp = WhatsAppUiState::default();
@@ -722,7 +760,13 @@ impl Root {
         if !self.whatsapp_only_view()
             && !matches!(
                 &event,
-                WaEvent::Auth(_) | WaEvent::Snapshot(_) | WaEvent::SendResult { .. } | WaEvent::JoinResult { .. }
+                WaEvent::Auth(_)
+                    | WaEvent::Snapshot(_)
+                    | WaEvent::NewMessage { .. }
+                    | WaEvent::ChatRead { .. }
+                    | WaEvent::SendResult { .. }
+                    | WaEvent::JoinResult { .. }
+                    | WaEvent::PollVoteResult { .. }
             )
         {
             return;
@@ -740,6 +784,19 @@ impl Root {
                     if online {
                         changed |= self.whatsapp.online.insert(cid);
                     } else {
+                        changed |= self.whatsapp.online.remove(&cid);
+                        if self.whatsapp.typing.remove(&cid).is_some() {
+                            changed = true;
+                        }
+                    }
+                } else if !online {
+                    let matching: Vec<Id> = self
+                        .whatsapp
+                        .dm_chats()
+                        .filter(|c| ids::user_id(&c.jid) == user_id)
+                        .map(|c| c.channel_id)
+                        .collect();
+                    for cid in matching {
                         changed |= self.whatsapp.online.remove(&cid);
                         if self.whatsapp.typing.remove(&cid).is_some() {
                             changed = true;
@@ -939,12 +996,16 @@ impl Root {
                 if !self.whatsapp.enabled {
                     return;
                 }
-                self.prepare_wa_group_author(&message);
                 if let Some(existing) = self.whatsapp.chats.iter_mut().find(|c| c.jid == chat.jid) {
                     *existing = chat.clone();
                 } else {
                     self.whatsapp.chats.push(chat.clone());
                 }
+                if !self.whatsapp_only_view() {
+                    cx.notify();
+                    return;
+                }
+                self.prepare_wa_group_author(&message);
                 if let Some(users) = self.whatsapp.typing.get_mut(&chat.channel_id) {
                     users.remove(&ids::user_id(&message.sender_jid));
                 }
@@ -966,7 +1027,15 @@ impl Root {
                     },
                     cx,
                 );
-                self.apply_wa_read_position(chat.channel_id, chat.last_message_id, chat.read_through);
+                self.apply_wa_read_position(
+                    chat.channel_id,
+                    chat.last_message_id,
+                    chat.read_through,
+                    chat.unread_count,
+                    chat.is_private_chat(),
+                    false,
+                    false,
+                );
             }
             WaEvent::ReactionsUpdated { channel_id, message_id, reactions } => {
                 let summary = dc_whatsapp::model::reaction_summary(&reactions, Some(&self.whatsapp.own_jid));
@@ -982,6 +1051,41 @@ impl Root {
             WaEvent::ReactionFailed => {
                 if self.whatsapp_only_view() {
                     self.put_app_toast("Could not update WhatsApp reaction.".to_owned(), false, cx);
+                }
+            }
+            WaEvent::PollVoteResult {
+                channel_id,
+                message_id,
+                ok,
+                error,
+                message,
+            } => {
+                let key = format!("{}{channel_id}:{message_id}", super::poll::VOTE_KEY);
+                let body = if ok {
+                    json!({ "ok": true })
+                } else {
+                    json!({
+                        "ok": false,
+                        "body": { "message": error.unwrap_or_else(|| "Could not submit WhatsApp poll vote.".to_owned()) }
+                    })
+                };
+                self.poll_vote_answered(&key, &body, cx);
+                if ok
+                    && let Some(msg) = message
+                {
+                    let payload = self.whatsapp_message(&msg, None);
+                    self.apply_update(
+                        Update::Dispatch {
+                            name: "MESSAGE_UPDATE".to_owned(),
+                            data: payload,
+                        },
+                        cx,
+                    );
+                }
+            }
+            WaEvent::PollCreateFailed(reason) => {
+                if self.whatsapp_only_view() {
+                    self.put_app_toast(reason, false, cx);
                 }
             }
             WaEvent::MessageEdited(message) => {
@@ -1048,14 +1152,39 @@ impl Root {
                 };
                 self.send_finished(channel_id, &nonce, outcome, cx);
             }
-            WaEvent::ChatRead { channel_id, message_id, unread_count } => {
-                if let Some(chat) = self.whatsapp.chats.iter_mut().find(|c| c.channel_id == channel_id)
-                    && message_id >= chat.read_through
+            WaEvent::ChatRead {
+                channel_id,
+                message_id,
+                unread_count,
+                manual,
+            } => {
+                let Some(chat) = self
+                    .whatsapp
+                    .chats
+                    .iter_mut()
+                    .find(|c| c.channel_id == channel_id)
+                else {
+                    return;
+                };
+                if manual
+                    || message_id > chat.read_through
+                    || (message_id == chat.read_through && unread_count != chat.unread_count)
                 {
                     chat.read_through = message_id;
                     chat.unread_count = unread_count;
                     let latest = chat.last_message_id;
-                    self.apply_wa_read_position(channel_id, latest, message_id);
+                    let is_private_chat = chat.is_private_chat();
+                    if self.whatsapp_only_view() {
+                        self.apply_wa_read_position(
+                            channel_id,
+                            latest,
+                            message_id,
+                            unread_count,
+                            is_private_chat,
+                            manual,
+                            manual,
+                        );
+                    }
                     cx.notify();
                 }
             }
@@ -1191,6 +1320,13 @@ impl Root {
         }
         self.stores.private_channels.retain(|pc| !is_wa_id(pc.id));
         self.stores.users.retain(|id, _| !is_wa_id(*id));
+        self.stores.read_states.states.retain(|id, _| !is_wa_id(*id));
+        self.stores.read_states.latest.retain(|id, _| !is_wa_id(*id));
+        self.stores.read_states.opened.retain(|id| !is_wa_id(*id));
+        self.stores
+            .read_states
+            .ack_at_select
+            .retain(|id, _| !is_wa_id(*id));
         if self.guild.is_some_and(is_wa_id) {
             self.guild = None;
         }
@@ -1322,37 +1458,71 @@ impl Root {
     }
 
     // A WhatsApp read update is already confirmed. Never send it back as a Discord ack.
-    fn apply_wa_read_position(&mut self, channel: Id, latest: Id, through: Id) {
+    #[allow(clippy::too_many_arguments)]
+    fn apply_wa_read_position(
+        &mut self,
+        channel: Id,
+        latest: Id,
+        through: Id,
+        unread_count: u32,
+        is_private_chat: bool,
+        allow_rewind: bool,
+        manual: bool,
+    ) {
         if latest == 0 {
             return;
         }
         let reads = &mut self.stores.read_states;
         reads.latest.insert(channel, latest);
-        if through == 0 {
+        let before = reads.states.get(&channel).copied();
+        if !allow_rewind && before.is_some_and(|state| state.acked > through) {
             return;
         }
-        let before = reads.tracked_ack(channel);
-        if before.is_some_and(|id| id > through) {
-            return;
-        }
-        if before != Some(through) || (through >= latest && reads.mentions(channel) != 0) {
-            reads.ack_local(channel, through, false);
-            super::plugin_hooks::unread_count_badge::on_local_ack(channel, through);
+        let unread = unread_count > 0 && through < latest;
+        let mention_count = if is_private_chat && unread {
+            u64::from(unread_count)
+        } else {
+            0
+        };
+        let keep_manual = manual || (unread && before.is_some_and(|state| state.manual));
+        let desired = dc_state::read_state::ReadState {
+            acked: through,
+            mention_count,
+            low_importance: false,
+            manual: keep_manual,
+        };
+        if before != Some(desired) {
+            if through > 0 && !keep_manual {
+                reads.opened.insert(channel);
+            }
+            reads.states.insert(channel, desired);
+            if !keep_manual && through >= latest {
+                super::plugin_hooks::unread_count_badge::on_local_ack(channel, through);
+            }
             self.data_revision += 1;
         }
         if self.channel == Some(channel) {
-            if through >= latest {
+            if !unread && through >= latest {
                 self.unread_from = None;
                 self.unread_stale = false;
                 self.keys.pending_live_read = None;
                 self.keys.read_waits_at = None;
-            } else if self.unread_from.is_some_and(|(id, ack)| id == channel && ack < through) {
+            } else if manual {
+                self.unread_from = Some((channel, through));
+                self.unread_stale = false;
+                self.keys.pending_live_read = None;
+                self.keys.read_waits_at = None;
+            } else if self
+                .unread_from
+                .is_some_and(|(id, ack)| id == channel && ack < through)
+            {
                 self.unread_from = Some((channel, through));
             }
         }
     }
 
     pub(super) fn apply_whatsapp_snapshot(&mut self) {
+        super::set_whatsapp_accent(self.whatsapp_only_view());
         if !self.whatsapp_only_view() {
             self.clear_whatsapp_from_stores();
             return;
@@ -1501,7 +1671,15 @@ impl Root {
         }
         for i in 0..self.whatsapp.chats.len() {
             let chat = &self.whatsapp.chats[i];
-            self.apply_wa_read_position(chat.channel_id, chat.last_message_id, chat.read_through);
+            self.apply_wa_read_position(
+                chat.channel_id,
+                chat.last_message_id,
+                chat.read_through,
+                chat.unread_count,
+                chat.is_private_chat(),
+                false,
+                false,
+            );
         }
     }
 
@@ -2127,11 +2305,207 @@ fn wa_group_members_track_online_users_and_split_online_offline() {
             list.groups,
             vec![("admins".to_owned(), 1), ("online".to_owned(), 2)]
         );
-        // Switching away unsubscribes peers and clears stale online status.
+        // Unavailable with channel_id: None also clears DM online state when a DM exists.
+        let dm_cid = ids::dm_channel_id(&peer.jid);
+        root.whatsapp.chats.push(WaChat {
+            jid: peer.jid.clone(),
+            channel_id: dm_cid,
+            kind: WaChatKind::Dm,
+            name: "Peer".into(),
+            parent_jid: None,
+            is_announcement: false,
+            joined: None,
+            admins_only: None,
+            pinned: false,
+            archived: false,
+            unread_count: 0,
+            read_through: 0,
+            last_message_ts_ms: 1,
+            last_message_id: 1,
+            participants: Vec::new(),
+            no_avatar: false,
+        });
+        root.whatsapp.injected_dms.insert(dm_cid);
+        root.whatsapp.online.insert(dm_cid);
+        root.whatsapp_event(
+            WaEvent::Presence {
+                channel_id: None,
+                user_id: peer.user_id,
+                online: false,
+            },
+            cx,
+        );
+        assert!(!root.wa_user_online(peer.user_id));
+        assert!(!root.wa_online(dm_cid));
+        // Re-mark online so the channel-switch cleanup check below still exercises peer pruning.
+        root.whatsapp_event(
+            WaEvent::Presence {
+                channel_id: Some(dm_cid),
+                user_id: peer.user_id,
+                online: true,
+            },
+            cx,
+        );
+        assert!(root.wa_user_online(peer.user_id));
+        assert!(root.wa_online(dm_cid));
+        // Switching away unsubscribes peers not in DMs and clears stale online status.
+        root.whatsapp.injected_dms.remove(&dm_cid);
         root.channel = None;
         root.sync_whatsapp_presence();
         assert!(!root.wa_user_online(peer.user_id));
+        assert!(!root.wa_online(dm_cid));
         assert!(root.wa_user_online(me.user_id));
+    });
+}
+
+#[cfg(all(test, feature = "capture"))]
+#[test]
+fn wa_unread_tracks_dm_counts_background_messages_and_manual_rewind() {
+    let mut app = gpui::TestAppContext::single();
+    let (requests, _rx) = crate::net::request_channel();
+    let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+    let (root, cx) = app.add_window_view(|_, cx| Root::new(requests, updates, cx));
+    let dm_jid = "5550001111@s.whatsapp.net";
+    let dm_id = ids::dm_channel_id(dm_jid);
+    let msg1 = ids::message_id(dm_jid, "m1", 1_700_000_001_000);
+    let msg2 = ids::message_id(dm_jid, "m2", 1_700_000_002_000);
+    let dm_chat = WaChat {
+        jid: dm_jid.into(),
+        channel_id: dm_id,
+        kind: WaChatKind::Dm,
+        name: "Alice".into(),
+        parent_jid: None,
+        is_announcement: false,
+        joined: None,
+        admins_only: None,
+        pinned: false,
+        archived: false,
+        unread_count: 2,
+        read_through: 0,
+        last_message_ts_ms: 1_700_000_002_000,
+        last_message_id: msg2,
+        participants: Vec::new(),
+        no_avatar: false,
+    };
+    root.update(cx, |root, cx| {
+        root.whatsapp.enabled = true;
+        root.whatsapp.mode = WaViewMode::WhatsApp;
+        root.whatsapp.own_jid = "999@s.whatsapp.net".into();
+        root.whatsapp.chats.push(dm_chat.clone());
+        root.apply_whatsapp_snapshot();
+        assert!(root.stores.is_unread(dm_id));
+        assert_eq!(root.stores.read_states.mentions(dm_id), 2);
+        assert_eq!(root.whatsapp_unread_chat_count(), 1);
+        assert_eq!(
+            dc_state::private_channels::unread_channels(&root.stores)
+                .iter()
+                .map(|c| c.id)
+                .collect::<Vec<_>>(),
+            vec![dm_id]
+        );
+
+        // Read through msg2 clears pill, badge, and unread flag.
+        root.whatsapp_event(
+            WaEvent::ChatRead {
+                channel_id: dm_id,
+                message_id: msg2,
+                unread_count: 0,
+                manual: false,
+            },
+            cx,
+        );
+        assert!(!root.stores.is_unread(dm_id));
+        assert_eq!(root.stores.read_states.mentions(dm_id), 0);
+        assert_eq!(root.whatsapp_unread_chat_count(), 0);
+
+        // Manual mark-unread rewinds even past the previous ack.
+        root.whatsapp_event(
+            WaEvent::ChatRead {
+                channel_id: dm_id,
+                message_id: msg1,
+                unread_count: 1,
+                manual: true,
+            },
+            cx,
+        );
+        assert!(root.stores.is_unread(dm_id));
+        assert_eq!(root.stores.read_states.mentions(dm_id), 1);
+        assert!(root.stores.read_states.states[&dm_id].manual);
+
+        // Switching to Discord clears WA read states from Discord stores while keeping the toggle badge count.
+        root.set_whatsapp_view_mode(WaViewMode::Discord, cx);
+        assert!(!root.stores.read_states.states.contains_key(&dm_id));
+        assert_eq!(root.whatsapp_unread_chat_count(), 1);
+
+        // Incoming message while in Discord view updates WhatsApp unread state without leaking into Discord stores.
+        let mut updated_chat = dm_chat.clone();
+        let msg3 = ids::message_id(dm_jid, "m3", 1_700_000_003_000);
+        updated_chat.read_through = msg1;
+        updated_chat.last_message_id = msg3;
+        updated_chat.unread_count = 2;
+        root.whatsapp_event(
+            WaEvent::NewMessage {
+                chat: updated_chat,
+                message: dc_whatsapp::WaMessage {
+                    preview: None,
+                    media: None,
+                    poll: None,
+                    wa_id: "m3".into(),
+                    synthetic_id: msg3,
+                    chat_jid: dm_jid.into(),
+                    channel_id: dm_id,
+                    sender_jid: dm_jid.into(),
+                    sender_name: "Alice".into(),
+                    from_me: false,
+                    timestamp_ms: 1_700_000_003_000,
+                    content: "ping".into(),
+                    edited: false,
+                    edited_at_ms: None,
+                    reply_to_wa_id: None,
+                    reply_to_synthetic_id: None,
+                    reactions: Vec::new(),
+                },
+            },
+            cx,
+        );
+        assert!(!root.stores.read_states.states.contains_key(&dm_id));
+        assert_eq!(root.whatsapp.chats[0].unread_count, 2);
+        root.set_whatsapp_view_mode(WaViewMode::WhatsApp, cx);
+        assert_eq!(root.stores.read_states.mentions(dm_id), 2);
+        root.set_whatsapp_view_mode(WaViewMode::Discord, cx);
+    });
+}
+
+#[cfg(all(test, feature = "capture"))]
+#[test]
+fn whatsapp_accent_switches_to_official_green_and_reverts() {
+    let mut app = gpui::TestAppContext::single();
+    let (requests, _rx) = crate::net::request_channel();
+    let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+    let (root, cx) = app.add_window_view(|_, cx| Root::new(requests, updates, cx));
+    root.update(cx, |root, cx| {
+        let discord_hover = super::system24::layout().shell.border_hover;
+        let discord_accent = super::native_color("--accent-2");
+        assert!(!super::whatsapp_accent());
+        assert_ne!(discord_accent, Some(0x25d366ff));
+
+        root.whatsapp.enabled = true;
+        root.set_whatsapp_view_mode(WaViewMode::WhatsApp, cx);
+        assert!(super::whatsapp_accent());
+        assert_eq!(super::native_color("--accent-2"), Some(0x25d366ff));
+        assert_eq!(
+            super::system24::layout().shell.border_hover,
+            Some(0x25d366ff)
+        );
+        assert_eq!(super::native_color("--brand-600"), Some(0x128c7eff));
+
+        root.set_whatsapp_view_mode(WaViewMode::Discord, cx);
+        assert!(!super::whatsapp_accent());
+        assert_eq!(super::native_color("--accent-2"), discord_accent);
+        assert_eq!(
+            super::system24::layout().shell.border_hover,
+            discord_hover
+        );
     });
 }
 

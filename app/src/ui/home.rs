@@ -709,7 +709,7 @@ impl Root {
         // Module 935154: a Twitch or YouTube stream shows as the streaming status.
         let wa = self.whatsapp_only_view() && dc_whatsapp::ids::is_wa_id(id);
         let wa_typing = self.wa_typing_label(id).map(str::to_owned);
-        let wa_online = self.wa_online(id);
+        let wa_online = wa && (self.wa_online(id) || self.wa_user_online(recipient.id));
         let status = if wa {
             if wa_online || wa_typing.is_some() {
                 "online".to_owned()

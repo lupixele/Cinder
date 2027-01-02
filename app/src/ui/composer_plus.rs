@@ -435,6 +435,29 @@ impl Root {
             cx.notify();
             return;
         };
+        if dc_whatsapp::ids::is_wa_id(channel) && scheduled.is_none() {
+            let options: Vec<String> = paired
+                .into_iter()
+                .map(|(text, _)| text)
+                .filter(|text| !text.trim().is_empty())
+                .collect();
+            if options.len() < 2 {
+                form.error = Some("Please enter at least two answers.");
+                cx.notify();
+                return;
+            }
+            let _ = self
+                .requests
+                .send(Request::WhatsApp(dc_whatsapp::WaCommand::CreatePoll {
+                    channel_id: channel,
+                    question,
+                    options,
+                    multiselect: form.multiple,
+                }));
+            self.poll = None;
+            cx.notify();
+            return;
+        }
         // `sendPollMessage` with `scheduledTimestamp` (module 180662) creates a scheduled message instead.
         if let Some(when) = scheduled {
             let timestamp = super::guild_events::schedule::iso_utc(when);
@@ -484,7 +507,11 @@ impl Root {
                 matches!(channel.kind, ChannelKind::Text | ChannelKind::Other(5))
             })
             && self.can_create_threads_in(self.channel);
-        let can_poll = if let Some(guild) = self.guild {
+        let can_poll = if let Some(cid) = self.channel
+            && dc_whatsapp::ids::is_wa_id(cid)
+        {
+            self.wa_posting_restriction(cid).is_none()
+        } else if let Some(guild) = self.guild {
             if let Some(cid) = self.channel
                 && let Some(known) = self.stores.guild(guild)
             {

@@ -7539,14 +7539,22 @@ fn intercept_wa_request(
         Request::Ack {
             channel,
             message,
-            manual: false,
+            manual,
             ..
         } if is_wa_id(channel) => {
             if let Some(tx) = wa_tx {
-                let _ = tx.send(WaCommand::Activity {
-                    channel_id: channel,
-                    read: Some(message),
-                });
+                let cmd = if manual {
+                    WaCommand::MarkUnread {
+                        channel_id: channel,
+                        before_id: message,
+                    }
+                } else {
+                    WaCommand::Activity {
+                        channel_id: channel,
+                        read: Some(message),
+                    }
+                };
+                let _ = tx.send(cmd);
             }
             None
         }

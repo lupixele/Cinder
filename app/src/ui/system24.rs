@@ -35,7 +35,9 @@ pub(super) fn actions_in_channel_header() -> bool {
 
 /// Default System24's `--gap`, `--border-thickness`, `--bg-4`, and unrounded panel geometry.
 pub(super) fn layout() -> ThemeLayout {
-    let border_hover = if crate::branding::selected() == crate::branding::IconSet::Cinder {
+    let border_hover = if super::whatsapp_accent() {
+        dc_tokens::whatsapp_accent_color("--border-hover")
+    } else if crate::branding::selected() == crate::branding::IconSet::Cinder {
         dc_tokens::cinder_accent_color("--border-hover")
     } else {
         dc_tokens::system24_color("--border-hover")
