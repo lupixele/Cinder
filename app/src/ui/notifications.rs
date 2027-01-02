@@ -640,12 +640,18 @@ impl Root {
                     .get(guild, author.id)
                     .and_then(|member| member.avatar_url(guild))
             })
-            .unwrap_or_else(|| match &author.avatar {
-                Some(hash) => super::cdn::user_avatar(author.id, hash, 128, false),
-                None => format!(
-                    "https://cdn.discordapp.com/embed/avatars/{}.png",
-                    author.default_avatar_index()
-                ),
+            .unwrap_or_else(|| {
+                if dc_whatsapp::ids::is_wa_id(author.id) {
+                    format!("wa://user/{}", author.id)
+                } else {
+                    match &author.avatar {
+                        Some(hash) => super::cdn::user_avatar(author.id, hash, 128, false),
+                        None => format!(
+                            "https://cdn.discordapp.com/embed/avatars/{}.png",
+                            author.default_avatar_index()
+                        ),
+                    }
+                }
             });
         self.show_with_icon(
             Notice {
@@ -706,8 +712,47 @@ impl Root {
         self.show_with_icon(notice, url, cx);
     }
 
+    pub(super) fn notify_wa_background(
+        &mut self,
+        channel: Id,
+        message: Id,
+        sender_id: Id,
+        title: String,
+        body: String,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let device = self.notification_device();
+        if device.quiet_mode {
+            return false;
+        }
+        let sound = device.message_sound && !device.streamer_sounds;
+        let desktop = device.desktop
+            && !device.streamer_notifications
+            && !self.overlay_handles_text_notifications();
+        let flash = device.taskbar_flash && !self.notification_focused;
+        if sound {
+            self.notification_sound_for_message(Some(message), "message1", cx);
+        }
+        if flash {
+            self.notification_runtime.flash(true);
+        }
+        if desktop {
+            self.show_with_icon(
+                Notice {
+                    channel,
+                    message,
+                    title,
+                    body,
+                },
+                format!("wa://user/{sender_id}"),
+                cx,
+            );
+        }
+        sound || desktop || flash
+    }
+
     /// Shows `notice` once its icon is fetched and cut to a circle, or without one after `ICON_WAIT` or a failed fetch.
-    fn show_with_icon(&mut self, notice: Notice, url: String, cx: &mut Context<Self>) {
+    pub(super) fn show_with_icon(&mut self, notice: Notice, url: String, cx: &mut Context<Self>) {
         let key = format!("{ICON_PREFIX}{}", notice.message);
         // One file per avatar: every notification of the same author reuses it.
         let name = {

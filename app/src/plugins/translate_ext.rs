@@ -246,6 +246,26 @@ pub(crate) fn google_translate_url(source: &str, target: &str, text: &str) -> St
     )
 }
 
+/// Google's secondary structured endpoint used when `translate_a/t` returns HTTP 200 with `[[""]]`.
+pub(crate) fn google_single_translate_url(source: &str, target: &str, text: &str) -> String {
+    let sl = if source.trim().is_empty() {
+        "auto"
+    } else {
+        source.trim()
+    };
+    let tl = if target.trim().is_empty() {
+        "en"
+    } else {
+        target.trim()
+    };
+    format!(
+        "https://clients5.google.com/translate_a/single?client=dict-chrome-ex&sl={}&tl={}&dt=t&q={}",
+        crate::plugins::encode_query_component(sl),
+        crate::plugins::encode_query_component(tl),
+        crate::plugins::encode_query_component(text)
+    )
+}
+
 /// MyMemory free translation endpoint used as a fallback when Google returns HTTP 429.
 pub(crate) fn mymemory_translate_url(source: &str, target: &str, text: &str) -> String {
     let sl = source.trim();
@@ -290,12 +310,43 @@ pub(crate) fn google_gtx_has_translation_shape(body: &Value) -> bool {
 /// The language Google found, the translation and its confidence. `translate_a/t` answers `[["text", "fr"]]`, or
 /// `["text"]` when the request named the source language; the language is empty then.
 pub(crate) fn parse_google_gtx_answer(body: &Value) -> Option<(String, String, f64)> {
-    let short = body[0]
-        .as_str()
-        .map(|text| (text, ""))
-        .or_else(|| Some((body[0][0].as_str()?, body[0][1].as_str().unwrap_or("en"))));
-    if let Some((text, src)) = short {
-        return (!text.trim().is_empty()).then(|| (src.to_owned(), text.to_owned(), 1.0));
+    if let Some(items) = body.as_array()
+        && !items.is_empty()
+    {
+        if items.iter().all(Value::is_string) {
+            let joined: String = items
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
+            return (!joined.trim().is_empty()).then_some((String::new(), joined, 1.0));
+        }
+        if items.iter().all(|item| {
+            item.as_array().is_some_and(|pair| {
+                pair.len() <= 2
+                    && pair.first().is_some_and(Value::is_string)
+                    && pair
+                        .get(1)
+                        .is_none_or(|lang| lang.is_string() || lang.is_null())
+            })
+        }) {
+            let joined: String = items
+                .iter()
+                .filter_map(|item| item[0].as_str())
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
+            if joined.trim().is_empty() {
+                return None;
+            }
+            let src = items
+                .iter()
+                .find_map(|item| item.get(1).and_then(Value::as_str).filter(|s| !s.is_empty()))
+                .unwrap_or("en")
+                .to_owned();
+            return Some((src, joined, 1.0));
+        }
     }
     if let Some(parts) = body[0].as_array() {
         let translated: String = parts.iter().filter_map(|part| part[0].as_str()).collect();
@@ -418,6 +469,19 @@ mod tests {
             Some((String::new(), "hello everyone".to_owned(), 1.0))
         );
         assert!(parse_google_gtx_answer(&json!([["", "en"]])).is_none());
+        assert!(parse_google_gtx_answer(&json!([[""]])).is_none());
+        assert_eq!(
+            parse_google_gtx_answer(&json!([["hello", "es"], ["world", "es"]])),
+            Some(("es".to_owned(), "hello\nworld".to_owned(), 1.0))
+        );
+        assert_eq!(
+            parse_google_gtx_answer(&json!(["hello", "world"])),
+            Some((String::new(), "hello\nworld".to_owned(), 1.0))
+        );
+        assert!(
+            google_single_translate_url("auto", "en", "hola")
+                .starts_with("https://clients5.google.com/translate_a/single?client=dict-chrome-ex&sl=auto&tl=en&dt=t&q=hola")
+        );
         let g = parse_google_gtx_answer(&json!([
             [["hola mundo", "hello world"]],
             null,

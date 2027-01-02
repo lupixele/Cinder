@@ -28,6 +28,56 @@ pub(in crate::ui) enum WaViewMode {
     WhatsApp,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SwitchBadge {
+    None,
+    /// High-priority unread messages / mentions shown in a red pill.
+    Red(u64),
+    /// Non-red / muted / low-importance messages shown in a subtle grey pill.
+    Muted(u64),
+    /// Plain unread activity without mentions.
+    Dot,
+}
+
+fn render_switch_badge(badge: SwitchBadge) -> Option<AnyElement> {
+    match badge {
+        SwitchBadge::None => None,
+        SwitchBadge::Red(count) => Some(
+            super::unread_badges::number(count, "--background-feedback-notification", None)
+                .into_any_element(),
+        ),
+        SwitchBadge::Muted(count) => Some(
+            super::unread_badges::number(count, "--background-mod-strong", None).into_any_element(),
+        ),
+        SwitchBadge::Dot => Some(
+            div()
+                .size(px(7.))
+                .flex_none()
+                .rounded(px(super::theme_radii().round_or(4.)))
+                .bg(color("--interactive-text-active"))
+                .into_any_element(),
+        ),
+    }
+}
+
+fn wa_notification_body(message: &dc_whatsapp::model::WaMessage) -> String {
+    let content = message.content.trim();
+    if !content.is_empty() {
+        return content.to_owned();
+    }
+    if let Some(poll) = &message.poll {
+        return format!("Poll: {}", poll.question);
+    }
+    if let Some(media) = &message.media {
+        let name = media.filename.trim();
+        if !name.is_empty() {
+            return name.to_owned();
+        }
+        return "[Attachment]".to_owned();
+    }
+    "New message".to_owned()
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum JoinState {
     Joining,
@@ -326,31 +376,87 @@ impl Root {
         })
     }
 
-    fn whatsapp_unread_chat_count(&self) -> u64 {
-        self.whatsapp
-            .chats
-            .iter()
-            .filter(|chat| {
-                !chat.archived
-                    && chat.unread_count > 0
-                    && if chat.is_private_chat() {
-                        chat.kind == WaChatKind::Group
-                            || chat.pinned
-                            || chat.last_message_ts_ms > 0
-                            || chat.last_message_id != 0
-                    } else if chat.kind == WaChatKind::CommunitySubgroup && chat.joined != Some(false)
-                    {
-                        let guild = chat
-                            .parent_jid
-                            .as_deref()
-                            .map(ids::community_guild_id)
-                            .or_else(|| self.whatsapp.custom_parent(chat));
-                        guild.is_none_or(|gid| self.wa_alerts(gid).allows(chat.is_announcement))
-                    } else {
-                        false
-                    }
-            })
-            .count() as u64
+    fn whatsapp_switch_badge(&self) -> SwitchBadge {
+        let mut red = 0u64;
+        let mut muted = 0u64;
+        for chat in &self.whatsapp.chats {
+            if chat.archived || chat.unread_count == 0 {
+                continue;
+            }
+            let count = u64::from(chat.unread_count);
+            if chat.is_private_chat() {
+                let visible = chat.kind == WaChatKind::Group
+                    || chat.pinned
+                    || chat.last_message_ts_ms > 0
+                    || chat.last_message_id != 0;
+                if !visible {
+                    continue;
+                }
+                let muted_server = self
+                    .whatsapp
+                    .custom_parent(chat)
+                    .is_some_and(|gid| !self.wa_alerts(gid).allows(false));
+                if muted_server {
+                    muted = muted.saturating_add(count);
+                } else {
+                    red = red.saturating_add(count);
+                }
+            } else if chat.kind == WaChatKind::CommunitySubgroup && chat.joined != Some(false) {
+                let guild = chat
+                    .parent_jid
+                    .as_deref()
+                    .map(ids::community_guild_id)
+                    .or_else(|| self.whatsapp.custom_parent(chat));
+                let prefs = guild.map(|gid| self.wa_alerts(gid)).unwrap_or_default();
+                if chat.is_announcement && prefs.allows(true) && prefs.badges {
+                    red = red.saturating_add(count);
+                } else {
+                    muted = muted.saturating_add(count);
+                }
+            }
+        }
+        if red > 0 {
+            SwitchBadge::Red(red)
+        } else if muted > 0 {
+            SwitchBadge::Muted(muted)
+        } else {
+            SwitchBadge::None
+        }
+    }
+
+    fn discord_switch_badge(&self) -> SwitchBadge {
+        let now = chrono::Utc::now();
+        let mut mentions = 0u64;
+        let mut high_mentions = 0u64;
+        let mut unread = false;
+        for guild in &self.stores.guilds {
+            if is_wa_id(guild.id) {
+                continue;
+            }
+            let counts = dc_state::unread::guild_counts_unseen(&self.stores, guild, now);
+            mentions = mentions.saturating_add(counts.mentions);
+            high_mentions = high_mentions.saturating_add(counts.high_mentions);
+            unread |= counts.unread;
+        }
+        for channel in &self.stores.private_channels {
+            if is_wa_id(channel.id) || channel.is_request() {
+                continue;
+            }
+            let count = self.stores.read_states.mentions(channel.id);
+            mentions = mentions.saturating_add(count);
+            high_mentions = high_mentions.saturating_add(count);
+        }
+        let red = high_mentions.saturating_add(self.home_badge_count());
+        let low = mentions.saturating_sub(high_mentions);
+        if red > 0 {
+            SwitchBadge::Red(red)
+        } else if low > 0 {
+            SwitchBadge::Muted(low)
+        } else if unread {
+            SwitchBadge::Dot
+        } else {
+            SwitchBadge::None
+        }
     }
 
     pub(super) fn wa_join_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -562,67 +668,70 @@ impl Root {
             return None;
         }
         let in_wa = self.whatsapp.mode == WaViewMode::WhatsApp;
-        let border_w = super::theme_layout().map_or(1., |layout| layout.border_width.max(1.));
-        let segment = |id: &'static str, selected: bool| {
+        let segment = |id: &'static str, active: bool| {
             div()
                 .id(id)
                 .flex_none()
-                .h(px(28.))
-                .px(px(11.))
+                .h(px(24.))
+                .px(px(12.))
+                .rounded(px(super::theme_radius(6.)))
+                .border_1()
+                .border_color(if active {
+                    color("--border-subtle")
+                } else {
+                    gpui::rgba(0)
+                })
+                .when(active, |s| s.bg(color("--background-surface-highest")))
                 .flex()
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .rounded(px(super::theme_radius(6.)))
                 .text_size(px(13.))
-                .line_height(px(18.))
-                .font_weight(FontWeight(600.))
-                .border(px(border_w))
-                .border_color(color("--border-subtle"))
-                .when(selected, |item| {
-                    item.border_color(color("--border-hover"))
-                        .bg(color("--background-mod-strong"))
-                        .text_color(color("--text-strong"))
-                })
-                .when(!selected, |item| {
-                    item.text_color(color("--text-default")).hover(|hover| {
-                        hover
-                            .border_color(color("--border-hover"))
-                            .bg(color("--background-mod-subtle"))
-                            .text_color(color("--text-strong"))
-                    })
-                })
+                .line_height(px(16.))
+                .font_weight(FontWeight(500.))
+                .text_color(color(if active {
+                    "--text-strong"
+                } else {
+                    "--text-subtle"
+                }))
+                .when(!active, |s| s.hover(|h| h.text_color(color("--text-strong"))))
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };
-        let wa_unread = self.whatsapp_unread_chat_count();
+        let discord_badge = in_wa
+            .then(|| render_switch_badge(self.discord_switch_badge()))
+            .flatten();
+        let wa_badge = (!in_wa)
+            .then(|| render_switch_badge(self.whatsapp_switch_badge()))
+            .flatten();
         let switch = div()
             .id("wa-mode-switch")
             .occlude()
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(3.))
+            .gap(px(2.))
+            .p(px(3.))
+            .rounded(px(super::theme_radius(8.)))
+            .border_1()
+            .border_color(color("--border-subtle"))
+            .bg(super::settings::client_theme::solid("--background-base-lowest"))
             .child(
                 segment("wa-mode-discord", !in_wa)
+                    .when(discord_badge.is_some(), |item| item.gap(px(5.)))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.set_whatsapp_view_mode(WaViewMode::Discord, cx);
                     }))
-                    .child("Discord"),
+                    .child("Discord")
+                    .children(discord_badge),
             )
             .child(
                 segment("wa-mode-whatsapp", in_wa)
-                    .gap(px(5.))
+                    .when(wa_badge.is_some(), |item| item.gap(px(5.)))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.set_whatsapp_view_mode(WaViewMode::WhatsApp, cx);
                     }))
                     .child("WhatsApp")
-                    .when(!in_wa && wa_unread > 0, |item| {
-                        item.child(super::unread_badges::number(
-                            wa_unread,
-                            "--background-feedback-notification",
-                            None,
-                        ))
-                    }),
+                    .children(wa_badge),
             );
         Some(
             self.with_tip(
@@ -1002,6 +1111,33 @@ impl Root {
                     self.whatsapp.chats.push(chat.clone());
                 }
                 if !self.whatsapp_only_view() {
+                    let sender_id = ids::user_id(&message.sender_jid);
+                    if !message.from_me
+                        && !chat.archived
+                        && self.wa_alert_allowed(chat.channel_id, Some(sender_id))
+                    {
+                        let sender = if !message.sender_name.trim().is_empty() {
+                            message.sender_name.trim()
+                        } else if !chat.name.trim().is_empty() {
+                            chat.name.trim()
+                        } else {
+                            "WhatsApp"
+                        };
+                        let title = if chat.kind == WaChatKind::Dm {
+                            sender.to_owned()
+                        } else {
+                            format!("\u{2068}{sender}\u{2069} (\u{2068}{}\u{2069})", chat.name)
+                        };
+                        let body = wa_notification_body(&message);
+                        self.notify_wa_background(
+                            chat.channel_id,
+                            message.synthetic_id,
+                            sender_id,
+                            title,
+                            body,
+                            cx,
+                        );
+                    }
                     cx.notify();
                     return;
                 }
@@ -2395,7 +2531,7 @@ fn wa_unread_tracks_dm_counts_background_messages_and_manual_rewind() {
         root.apply_whatsapp_snapshot();
         assert!(root.stores.is_unread(dm_id));
         assert_eq!(root.stores.read_states.mentions(dm_id), 2);
-        assert_eq!(root.whatsapp_unread_chat_count(), 1);
+        assert_eq!(root.whatsapp_switch_badge(), SwitchBadge::Red(2));
         assert_eq!(
             dc_state::private_channels::unread_channels(&root.stores)
                 .iter()
@@ -2416,7 +2552,7 @@ fn wa_unread_tracks_dm_counts_background_messages_and_manual_rewind() {
         );
         assert!(!root.stores.is_unread(dm_id));
         assert_eq!(root.stores.read_states.mentions(dm_id), 0);
-        assert_eq!(root.whatsapp_unread_chat_count(), 0);
+        assert_eq!(root.whatsapp_switch_badge(), SwitchBadge::None);
 
         // Manual mark-unread rewinds even past the previous ack.
         root.whatsapp_event(
@@ -2435,7 +2571,7 @@ fn wa_unread_tracks_dm_counts_background_messages_and_manual_rewind() {
         // Switching to Discord clears WA read states from Discord stores while keeping the toggle badge count.
         root.set_whatsapp_view_mode(WaViewMode::Discord, cx);
         assert!(!root.stores.read_states.states.contains_key(&dm_id));
-        assert_eq!(root.whatsapp_unread_chat_count(), 1);
+        assert_eq!(root.whatsapp_switch_badge(), SwitchBadge::Red(1));
 
         // Incoming message while in Discord view updates WhatsApp unread state without leaking into Discord stores.
         let mut updated_chat = dm_chat.clone();
@@ -2473,6 +2609,157 @@ fn wa_unread_tracks_dm_counts_background_messages_and_manual_rewind() {
         root.set_whatsapp_view_mode(WaViewMode::WhatsApp, cx);
         assert_eq!(root.stores.read_states.mentions(dm_id), 2);
         root.set_whatsapp_view_mode(WaViewMode::Discord, cx);
+    });
+}
+
+#[cfg(all(test, feature = "capture"))]
+#[test]
+fn switch_badges_cover_red_muted_dot_and_background_wa_notifications() {
+    let mut app = gpui::TestAppContext::single();
+    let (requests, _rx) = crate::net::request_channel();
+    let (updates, _) = tokio::sync::mpsc::unbounded_channel();
+    let (root, cx) = app.add_window_view(|_, cx| Root::new(requests, updates, cx));
+    root.update(cx, |root, cx| {
+        root.whatsapp.enabled = true;
+        root.whatsapp.mode = WaViewMode::Discord;
+        root.whatsapp.own_jid = "999@s.whatsapp.net".into();
+
+        // Discord badges: plain unread -> Dot, low mention -> Muted, high mention -> Red.
+        root.stores.dispatch(
+            "READY",
+            &json!({
+                "user": {"id": "1", "username": "me"},
+                "guilds": [{
+                    "id": "10",
+                    "properties": {
+                        "name": "Server",
+                        "owner_id": "1",
+                    },
+                    "roles": [{
+                        "id": "10",
+                        "name": "@everyone",
+                        "permissions": "68672",
+                    }],
+                    "channels": [{"id": "20", "type": 0, "name": "general"}],
+                }],
+                "private_channels": [],
+            }),
+        );
+        assert_eq!(root.discord_switch_badge(), SwitchBadge::None);
+        root.stores.dispatch(
+            "MESSAGE_CREATE",
+            &json!({
+                "id": "100",
+                "channel_id": "20",
+                "guild_id": "10",
+                "author": {"id": "2", "username": "other"},
+                "content": "hello",
+                "timestamp": "2027-01-01T00:00:00Z",
+            }),
+        );
+        assert_eq!(root.discord_switch_badge(), SwitchBadge::Dot);
+        root.stores.dispatch(
+            "MESSAGE_ACK",
+            &json!({
+                "channel_id": "20",
+                "message_id": "50",
+                "mention_count": 2,
+                "flags": 4,
+                "manual": true,
+            }),
+        );
+        assert_eq!(root.discord_switch_badge(), SwitchBadge::Muted(2));
+        root.stores.dispatch(
+            "MESSAGE_ACK",
+            &json!({
+                "channel_id": "20",
+                "message_id": "50",
+                "mention_count": 2,
+                "flags": 0,
+                "manual": true,
+            }),
+        );
+        assert_eq!(root.discord_switch_badge(), SwitchBadge::Red(2));
+
+        // WhatsApp badges: regular community subgroup -> Muted(count), DM -> Red(count).
+        let comm_jid = "120363000000000001@g.us";
+        let sub_jid = "120363000000000002@g.us";
+        root.whatsapp.chats.push(WaChat {
+            jid: sub_jid.into(),
+            channel_id: ids::community_channel_id(sub_jid),
+            kind: WaChatKind::CommunitySubgroup,
+            name: "Chat".into(),
+            parent_jid: Some(comm_jid.into()),
+            is_announcement: false,
+            joined: Some(true),
+            admins_only: Some(false),
+            pinned: false,
+            archived: false,
+            unread_count: 4,
+            read_through: 0,
+            last_message_ts_ms: 1_700_000_001_000,
+            last_message_id: ids::message_id(sub_jid, "s1", 1_700_000_001_000),
+            participants: Vec::new(),
+            no_avatar: false,
+        });
+        assert_eq!(root.whatsapp_switch_badge(), SwitchBadge::Muted(4));
+
+        // Incoming WA DM while on Discord updates unread count and queues OS notification icon fetch.
+        let dm_jid = "5551234567@s.whatsapp.net";
+        let dm_id = ids::dm_channel_id(dm_jid);
+        let msg_id = ids::message_id(dm_jid, "m1", 1_700_000_002_000);
+        let prev_desktop = crate::notifications::switch_value("desktop_notifications", Some(1));
+        crate::notifications::set_switch("desktop_notifications", true, Some(1));
+        root.whatsapp_event(
+            WaEvent::NewMessage {
+                chat: WaChat {
+                    jid: dm_jid.into(),
+                    channel_id: dm_id,
+                    kind: WaChatKind::Dm,
+                    name: "Bob".into(),
+                    parent_jid: None,
+                    is_announcement: false,
+                    joined: None,
+                    admins_only: None,
+                    pinned: false,
+                    archived: false,
+                    unread_count: 1,
+                    read_through: 0,
+                    last_message_ts_ms: 1_700_000_002_000,
+                    last_message_id: msg_id,
+                    participants: Vec::new(),
+                    no_avatar: false,
+                },
+                message: dc_whatsapp::WaMessage {
+                    preview: None,
+                    media: None,
+                    poll: None,
+                    wa_id: "m1".into(),
+                    synthetic_id: msg_id,
+                    chat_jid: dm_jid.into(),
+                    channel_id: dm_id,
+                    sender_jid: dm_jid.into(),
+                    sender_name: "Bob".into(),
+                    from_me: false,
+                    timestamp_ms: 1_700_000_002_000,
+                    content: "hey from wa".into(),
+                    edited: false,
+                    edited_at_ms: None,
+                    reply_to_wa_id: None,
+                    reply_to_synthetic_id: None,
+                    reactions: Vec::new(),
+                },
+            },
+            cx,
+        );
+        assert_eq!(root.whatsapp_switch_badge(), SwitchBadge::Red(1));
+        assert!(root.notify_icons.contains_key(&format!(
+            "{}{msg_id}",
+            super::notifications::ICON_PREFIX
+        )));
+        if let Some(prev) = prev_desktop {
+            crate::notifications::set_switch("desktop_notifications", prev, Some(1));
+        }
     });
 }
 

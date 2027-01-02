@@ -8036,6 +8036,13 @@ async fn translate_plus_at(
         };
         let status = resp.status().as_u16();
         if !resp.status().is_success() {
+            if status == 429
+                && let Some((src, out, _)) =
+                    try_google_translate_fallbacks("auto", target, &text, test_origin).await
+            {
+                limiter.clear_cooldown(TranslateProvider::Google);
+                return Ok((src, out));
+            }
             return Err(classify_translate_http_error(
                 TranslateProvider::Google,
                 status,
@@ -8053,6 +8060,12 @@ async fn translate_plus_at(
             ));
         };
         let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
+            if let Some((src, out, _)) =
+                try_google_translate_fallbacks("auto", target, &text, test_origin).await
+            {
+                limiter.clear_cooldown(TranslateProvider::Google);
+                return Ok((src, out));
+            }
             return Err(translate_error_value(
                 TranslateProvider::Google,
                 status,
@@ -8066,13 +8079,21 @@ async fn translate_plus_at(
                 limiter.clear_cooldown(TranslateProvider::Google);
                 Ok((src, out))
             }
-            Err(reason) => Err(translate_error_value(
-                TranslateProvider::Google,
-                status,
-                reason,
-                None,
-                false,
-            )),
+            Err(reason) => {
+                if let Some((src, out, _)) =
+                    try_google_translate_fallbacks("auto", target, &text, test_origin).await
+                {
+                    limiter.clear_cooldown(TranslateProvider::Google);
+                    return Ok((src, out));
+                }
+                Err(translate_error_value(
+                    TranslateProvider::Google,
+                    status,
+                    reason,
+                    None,
+                    false,
+                ))
+            }
         }
     };
 
@@ -8473,6 +8494,46 @@ fn translate_target_url(url: &str, test_origin: Option<&str>) -> String {
     dc_proto::replay::rewrite(url).into_owned()
 }
 
+/// Retries Google's `translate_a/single` endpoint (avoiding `translate_a/t`'s intermittent
+/// HTTP 200 `[[""]]` replies) and then MyMemory when live (`test_origin.is_none()`).
+async fn try_google_translate_fallbacks(
+    source: &str,
+    target: &str,
+    text: &str,
+    test_origin: Option<&str>,
+) -> Option<(String, String, f64)> {
+    use crate::plugins::translate_ext as te;
+    let single_url = translate_target_url(&te::google_single_translate_url(source, target, text), test_origin);
+    if let Ok(resp) = dc_http::plain::client()
+        .get(&single_url)
+        .timeout(TRANSLATE_REQUEST_TIMEOUT)
+        .send()
+        .await
+        && resp.status().is_success()
+        && let Ok(bytes) = resp.bytes().await
+        && let Ok(body) = serde_json::from_slice::<Value>(&bytes)
+        && let Some(parsed) = te::parse_google_gtx_answer(&body)
+    {
+        return Some(parsed);
+    }
+    if test_origin.is_none() {
+        let mm_url = te::mymemory_translate_url(source, target, text);
+        if let Ok(resp) = dc_http::plain::client()
+            .get(&mm_url)
+            .timeout(TRANSLATE_REQUEST_TIMEOUT)
+            .send()
+            .await
+            && resp.status().is_success()
+            && let Ok(bytes) = resp.bytes().await
+            && let Ok(body) = serde_json::from_slice::<Value>(&bytes)
+            && let Some(parsed) = te::parse_mymemory_answer(&body)
+        {
+            return Some(parsed);
+        }
+    }
+    None
+}
+
 struct TranslateExtCall<'a> {
     service: crate::plugins::translate_ext::TranslateService,
     secret: &'a str,
@@ -8551,29 +8612,20 @@ async fn translate_ext_at(
             return translate_error_value(TranslateProvider::Google, 0, "network", None, false);
         };
         let status = resp.status().as_u16();
-        if status == 429 && test_origin.is_none() {
-            let mm_url = te::mymemory_translate_url(&src, &tgt, &msg);
-            if let Ok(mm_resp) = dc_http::plain::client()
-                .get(&mm_url)
-                .timeout(TRANSLATE_REQUEST_TIMEOUT)
-                .send()
-                .await
-                && mm_resp.status().is_success()
-                && let Ok(mm_bytes) = mm_resp.bytes().await
-                && let Ok(mm_body) = serde_json::from_slice::<Value>(&mm_bytes)
-                && let Some((detected, out, confidence)) = te::parse_mymemory_answer(&mm_body)
-            {
-                limiter.clear_cooldown(TranslateProvider::Google);
-                let detected = if detected.is_empty() { src } else { detected };
-                return json!({
-                    "ok": true,
-                    "provider": TranslateProvider::Google.as_str(),
-                    "fallback": "mymemory",
-                    "src": detected,
-                    "text": out,
-                    "confidence": confidence,
-                });
-            }
+        if status == 429
+            && let Some((detected, out, confidence)) =
+                try_google_translate_fallbacks(&src, &tgt, &msg, test_origin).await
+        {
+            limiter.clear_cooldown(TranslateProvider::Google);
+            let detected = if detected.is_empty() { src } else { detected };
+            return json!({
+                "ok": true,
+                "provider": TranslateProvider::Google.as_str(),
+                "fallback": "secondary",
+                "src": detected,
+                "text": out,
+                "confidence": confidence,
+            });
         }
         if !resp.status().is_success() {
             return classify_translate_http_error(
@@ -8593,6 +8645,20 @@ async fn translate_ext_at(
             );
         };
         let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
+            if let Some((detected, out, confidence)) =
+                try_google_translate_fallbacks(&src, &tgt, &msg, test_origin).await
+            {
+                limiter.clear_cooldown(TranslateProvider::Google);
+                let detected = if detected.is_empty() { src } else { detected };
+                return json!({
+                    "ok": true,
+                    "provider": TranslateProvider::Google.as_str(),
+                    "fallback": "secondary",
+                    "src": detected,
+                    "text": out,
+                    "confidence": confidence,
+                });
+            }
             return translate_error_value(
                 TranslateProvider::Google,
                 status,
@@ -8602,6 +8668,20 @@ async fn translate_ext_at(
             );
         };
         let Some((detected, out, confidence)) = parse_google_gtx_answer(&body) else {
+            if let Some((detected, out, confidence)) =
+                try_google_translate_fallbacks(&src, &tgt, &msg, test_origin).await
+            {
+                limiter.clear_cooldown(TranslateProvider::Google);
+                let detected = if detected.is_empty() { src } else { detected };
+                return json!({
+                    "ok": true,
+                    "provider": TranslateProvider::Google.as_str(),
+                    "fallback": "secondary",
+                    "src": detected,
+                    "text": out,
+                    "confidence": confidence,
+                });
+            }
             let reason = if te::google_gtx_has_translation_shape(&body) {
                 "empty_translation"
             } else {
@@ -12317,6 +12397,8 @@ pub(crate) mod warm_page_replay_tests {
                                 )
                             } else if req_line.contains("q=html_200") {
                                 ("200 OK", "text/html", "", "<html>consent</html>")
+                            } else if req_line.contains("q=empty_200") {
+                                ("200 OK", "application/json", "", r#"[[""]]"#)
                             } else {
                                 (
                                     "200 OK",
@@ -12325,6 +12407,15 @@ pub(crate) mod warm_page_replay_tests {
                                     r#"{"src":"fr","sentences":[{"trans":"Hello"}]}"#,
                                 )
                             }
+                        } else if req_line.starts_with("GET /translate_a/single?")
+                            && req_line.contains("q=empty_200")
+                        {
+                            (
+                                "200 OK",
+                                "application/json",
+                                "",
+                                r#"[[["hello\n","hola\n",null,null,4],["world","mundo",null,null,3]],null,"es",null,null,null,1]"#,
+                            )
                         } else if req_line.starts_with("POST /toki ") {
                             if body_str.contains("toki_502") {
                                 ("502 Bad Gateway", "text/plain", "", "down")
@@ -12407,6 +12498,23 @@ pub(crate) mod warm_page_replay_tests {
         assert_eq!(html_200["provider"], "google");
         assert_eq!(html_200["status"], 200);
         assert_eq!(html_200["reason"], "invalid_response");
+
+        let empty_200 = super::translate_plus_at(
+            super::TranslatePlusCall {
+                text: "empty_200".to_owned(),
+                target: "en",
+                toki: false,
+                sitelen: false,
+                shavian: false,
+            },
+            Some(&origin),
+            &limiter,
+        )
+        .await;
+        assert_eq!(empty_200["ok"], true);
+        assert_eq!(empty_200["provider"], "google");
+        assert_eq!(empty_200["src"], "es");
+        assert_eq!(empty_200["text"], "hello\nworld");
 
         // Toki Pona to English succeeds with provider="toki"; Toki Pona to French failing on Google reports provider="google".
         let toki_ok = super::translate_plus_at(
