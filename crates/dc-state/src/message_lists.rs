@@ -2,7 +2,7 @@
 //! every kept channel, and a channel nobody looks at has nothing new to tell it: the answers are kept until the
 //! channel's messages change, so its messages may lie on the disk meanwhile.
 
-use crate::{Id, MESSAGE_FLAG_EPHEMERAL, Message, MessageState};
+use crate::{Id, Message};
 use std::collections::hash_map::{Entry, Iter};
 use std::collections::{HashMap, HashSet};
 
@@ -17,7 +17,6 @@ pub struct MessageLists {
 struct Note {
     /// Everyone the messages name: authors, mentions, and the authors of the messages they answer.
     people: Box<[Id]>,
-    messages: Box<[Id]>,
     /// The server has every one of the messages: none is unsent, failed or ephemeral.
     server_has_all: bool,
 }
@@ -37,10 +36,7 @@ impl Note {
         }
         Self {
             people: people.into_iter().collect(),
-            messages: list.iter().map(|message| message.id).collect(),
-            server_has_all: list.iter().all(|message| {
-                message.state == MessageState::Sent && message.flags & MESSAGE_FLAG_EPHEMERAL == 0
-            }),
+            server_has_all: list.iter().all(crate::is_server_recoverable_message),
         }
     }
 }
@@ -99,16 +95,13 @@ impl MessageLists {
     }
 
     /// Whether the server can give back every message of a channel ([`crate::is_server_recoverable_message`]).
-    pub(crate) fn recoverable(&self, channel: Id, logged: &HashSet<Id>) -> bool {
+    pub(crate) fn recoverable(&self, channel: Id) -> bool {
         match self.notes.get(&channel) {
-            Some(note) => {
-                note.server_has_all
-                    && (logged.is_empty() || !note.messages.iter().any(|id| logged.contains(id)))
-            }
-            None => self.lists.get(&channel).is_none_or(|list| {
-                list.iter()
-                    .all(|message| crate::is_server_recoverable_message(message, logged))
-            }),
+            Some(note) => note.server_has_all,
+            None => self
+                .lists
+                .get(&channel)
+                .is_none_or(|list| list.iter().all(crate::is_server_recoverable_message)),
         }
     }
 
@@ -121,6 +114,7 @@ impl MessageLists {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{MESSAGE_FLAG_EPHEMERAL, MessageState};
     use serde_json::json;
 
     fn message(id: Id, author: Id) -> Message {
@@ -171,13 +165,9 @@ mod tests {
         lists.insert(1, vec![message(1, 8)]);
         lists.insert(2, vec![message(1, 8), ephemeral]);
         lists.insert(3, vec![message(1, 8), unsent]);
-        lists.insert(4, vec![message(4, 8)]);
-        let logged = HashSet::from([4]);
-        let answers =
-            |lists: &MessageLists| [1, 2, 3, 4].map(|channel| lists.recoverable(channel, &logged));
-        assert_eq!(answers(&lists), [true, false, false, false]);
+        let answers = |lists: &MessageLists| [1, 2, 3].map(|channel| lists.recoverable(channel));
+        assert_eq!(answers(&lists), [true, false, false]);
         lists.note();
-        assert_eq!(answers(&lists), [true, false, false, false]);
-        assert!(lists.recoverable(4, &HashSet::new()));
+        assert_eq!(answers(&lists), [true, false, false]);
     }
 }

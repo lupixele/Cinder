@@ -572,6 +572,9 @@ impl Handle {
     pub fn is_finished(&self) -> bool {
         self.finished.load(Ordering::Acquire)
     }
+    pub(crate) fn finish(&self) {
+        self.finished.store(true, Ordering::Release);
+    }
 }
 
 /// `min(outputVolume / 100 * volume, 1)`: the gain a sound plays at.
@@ -663,6 +666,14 @@ fn spawn_play(
     looped: bool,
     handle: &Handle,
 ) {
+    // A share of the whole screen hears a sound through its own stream ([`shared_mirror`]).
+    if output == Output::Default
+        && !looped
+        && !dc_media::screen::AppAudio::new().listening()
+        && crate::ready_speaker::play(&sound, volume, multiplier, handle)
+    {
+        return;
+    }
     let handle = handle.clone();
     let done = handle.finished.clone();
     let spawned = std::thread::Builder::new()
@@ -670,7 +681,10 @@ fn spawn_play(
         .spawn({
             let handle = handle.clone();
             move || {
-                if let Err(error) = run(&sound, volume, multiplier, output, looped, &handle) {
+                let played = again_while_refused(&OPEN_AGAIN, &handle, || {
+                    run(&sound, volume, multiplier, output, looped, &handle)
+                });
+                if let Err(error) = played {
                     warn!(?output, "sound not played: {error}");
                 }
                 handle.finished.store(true, Ordering::Release);
@@ -678,6 +692,40 @@ fn spawn_play(
         });
     if spawned.is_err() {
         done.store(true, Ordering::Release);
+    }
+}
+
+/// The waits before a speaker that could not be opened is tried again. Windows refuses one for a moment while another
+/// stream of the same headset opens, such as the microphone of an unmute.
+const OPEN_AGAIN: [Duration; 5] = [
+    Duration::from_millis(30),
+    Duration::from_millis(60),
+    Duration::from_millis(120),
+    Duration::from_millis(240),
+    Duration::from_millis(400),
+];
+
+/// Runs `open` until it works, once more after each of `waits`; a stopped sound is not tried again. `open` fails only
+/// before anything was heard, so no part of a sound plays twice.
+fn again_while_refused(
+    waits: &[Duration],
+    handle: &Handle,
+    mut open: impl FnMut() -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    let mut waits = waits.iter();
+    loop {
+        let refused = match open() {
+            Ok(()) => return Ok(()),
+            Err(error) => error,
+        };
+        let Some(wait) = waits.next() else {
+            return Err(refused);
+        };
+        tracing::debug!("the speaker is tried again in {} ms: {refused}", wait.as_millis());
+        std::thread::sleep(*wait);
+        if handle.is_stopped() {
+            return Ok(());
+        }
     }
 }
 
@@ -1106,6 +1154,32 @@ mod tests {
                 .all(|f| f == [0.4, 0.4])
         );
         assert!(render(&mono, 48_000, 0, 1.0).is_empty());
+    }
+
+    #[test]
+    fn a_speaker_refused_for_a_moment_is_tried_again() {
+        let waits = [Duration::from_millis(1); 3];
+        let mut tries = 0;
+        let played = again_while_refused(&waits, &Handle::new(), || {
+            tries += 1;
+            if tries < 3 { Err("refused") } else { Ok(()) }
+        });
+        assert_eq!((played, tries), (Ok(()), 3));
+
+        let mut tries = 0;
+        let played = again_while_refused(&waits, &Handle::new(), || {
+            tries += 1;
+            Err("no speaker")
+        });
+        assert_eq!((played, tries), (Err("no speaker"), 4), "it gives up in the end");
+
+        let (handle, mut tries) = (Handle::new(), 0);
+        let played = again_while_refused(&waits, &handle, || {
+            tries += 1;
+            handle.stop();
+            Err("refused")
+        });
+        assert_eq!((played, tries), (Ok(()), 1), "a stopped sound stays stopped");
     }
 
     #[test]

@@ -1545,6 +1545,9 @@ fn media(shared: &Shared, from: SocketAddr, bytes: &[u8]) {
         return;
     }
     if wire::is_keepalive(bytes) {
+        if let Some(conn) = state.by_addr.get(&from).copied().and_then(|id| state.conns.get_mut(&id)) {
+            shared.send_to(conn, wire::keepalive_answer(bytes));
+        }
         return;
     }
     // A client that rebound its socket (`fastUdpReconnect`) sends from a new port: the SFU follows the sender of

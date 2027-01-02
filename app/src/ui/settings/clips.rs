@@ -45,11 +45,12 @@ pub(super) const DECOUPLED_MIC: &str = "clips_decoupled_mic";
 pub(super) const AUTOCLIP: &str = "clips_enable_autoclipping";
 pub(super) const VOICE_COMMAND: &str = "clips_voice_command";
 pub(super) const REMINDERS: &str = "clips_enable_reminders";
+pub(super) const DISK: &str = "clips_buffer_on_disk";
 
 pub(super) fn is_clips_setting(key: &str) -> bool {
     matches!(
         key,
-        ENABLE | DECOUPLED | DECOUPLED_MIC | AUTOCLIP | VOICE_COMMAND | REMINDERS
+        ENABLE | DECOUPLED | DECOUPLED_MIC | AUTOCLIP | VOICE_COMMAND | REMINDERS | DISK
     )
 }
 const GENERAL_CATEGORY: &str = "clips_general_category";
@@ -119,14 +120,13 @@ impl ClipLength {
     }
 
     /// `bTFv/3` and `ICo9Nk`: "{count} Second(s)" and "{count} Minute(s)".
-    pub(super) fn label(self) -> &'static str {
+    pub(super) fn label(self) -> String {
+        let minutes = |count: u64| dc_intl::format("ICo9Nk", &[("count", dc_intl::Arg::Num(count as f64))]);
         match self {
-            ClipLength::Seconds30 => "30 Seconds",
-            ClipLength::Minutes1 => "1 Minute",
-            ClipLength::Minutes2 => "2 Minutes",
-            ClipLength::Extra(minutes) => {
-                super::super::plugin_hooks::clips_enhancements::minutes_label(minutes)
-            }
+            ClipLength::Seconds30 => dc_intl::format("bTFv/3", &[("count", dc_intl::Arg::Num(30.))]),
+            ClipLength::Minutes1 => minutes(1),
+            ClipLength::Minutes2 => minutes(2),
+            ClipLength::Extra(count) => minutes(count),
         }
     }
 }
@@ -289,6 +289,9 @@ pub(super) struct ClipsSettings {
     pub enable_autoclipping: Option<bool>,
     /// Not in the official client: "gravecord, clip that" saves a clip.
     pub voice_command_enabled: bool,
+    /// Not in the official client: the older video of a long recording waits in a file instead of in memory. Nightlies
+    /// start with it on, releases with it off.
+    pub buffer_on_disk: bool,
     pub show_pov_clips_in_gallery: bool,
 }
 
@@ -315,6 +318,7 @@ impl Default for ClipsSettings {
             debug_tooltips_enabled: false,
             enable_autoclipping: None,
             voice_command_enabled: false,
+            buffer_on_disk: crate::updater::tester_build(),
             show_pov_clips_in_gallery: false,
         }
     }
@@ -457,6 +461,7 @@ impl ClipsStore {
                 &settings["voiceCommandEnabled"],
                 defaults.voice_command_enabled,
             ),
+            buffer_on_disk: flag(&settings["bufferOnDisk"], defaults.buffer_on_disk),
             show_pov_clips_in_gallery: flag(
                 &settings["showPovClipsInGallery"],
                 defaults.show_pov_clips_in_gallery,
@@ -516,6 +521,7 @@ impl ClipsStore {
             "voiceCommandEnabled".into(),
             json!(settings.voice_command_enabled),
         );
+        fields.insert("bufferOnDisk".into(), json!(settings.buffer_on_disk));
         fields.insert(
             "showPovClipsInGallery".into(),
             json!(settings.show_pov_clips_in_gallery),
@@ -633,19 +639,19 @@ impl ClipSelect {
         }
     }
 
-    fn labels(self) -> Vec<&'static str> {
+    fn labels(self) -> Vec<SharedString> {
         match self {
             ClipSelect::Length => ClipLength::choices()
                 .iter()
-                .map(|value| value.label())
+                .map(|value| value.label().into())
                 .collect(),
             ClipSelect::FrameRate => FrameRate::choices()
                 .iter()
-                .map(|value| value.label())
+                .map(|value| value.label().into())
                 .collect(),
             ClipSelect::Resolution => Resolution::choices()
                 .iter()
-                .map(|value| value.label())
+                .map(|value| value.label().into())
                 .collect(),
         }
     }
@@ -917,6 +923,10 @@ const VOICE_COMMAND_CALL_DESCRIPTION: Runs = &[(
     "Say \"gravecord, clip that\". It listens only while clips are running, and nothing leaves your PC. Outside a call it needs \"Record my microphone\".",
     false,
 )];
+const DISK_DESCRIPTION: Runs = &[(
+    "Uses less memory while you play. Only matters for long clips (about 2 minutes and up at normal quality): their older video is written to the drive, up to about 7 GB an hour.",
+    false,
+)];
 const STORAGE_DESCRIPTION: Runs = &[("Choose where to store your clips.", false)];
 /// `Z+MfqT`, in `CLIPS_QUALITY_INFOBOX`.
 const QUALITY_NOTE: &str = "Please note that clips are currently captured at the same quality as your stream when streaming.";
@@ -1075,7 +1085,7 @@ impl Root {
             divider(),
             div()
                 .parity("clips-storage")
-                .child(self.clips_storage(enabled, cx))
+                .child(self.clips_storage(enabled, window, cx))
                 .into_any_element(),
         ]
     }
@@ -1205,7 +1215,7 @@ impl Root {
                 Some(self.text_with_link(
                     "clips-learn-more",
                     "Clip any fun or amazing gaming moments by saving them directly to your computer. ",
-                    dc_intl::tr("Learn more"),
+                    "Learn more",
                     "",
                     cx,
                     |_, cx| cx.open_url(LEARN_MORE),
@@ -1456,7 +1466,7 @@ impl Root {
         let key = select.key();
         let labels = select.labels();
         let open = enabled && self.clips.open == Some(select);
-        let shown = labels.get(chosen).copied().unwrap_or("");
+        let shown = labels.get(chosen).cloned().unwrap_or_default();
         let list_height = labels.len() as f32 * 40. + 10.;
         let anchor = format!("clips-select:{key}");
         let up = self
@@ -1487,7 +1497,7 @@ impl Root {
                             .text_size(px(16.))
                             .line_height(px(20.))
                             .text_color(color("--text-strong"))
-                            .child(*option),
+                            .child(option.clone()),
                     )
                     .when(index == chosen, |this| {
                         this.child(div().p(px(4.)).child(crate::ui::icon(
@@ -1893,7 +1903,12 @@ impl Root {
         self.clips.save();
     }
 
-    fn clips_storage(&self, enabled: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn clips_storage(
+        &self,
+        enabled: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let disabled = !enabled;
         let location = self.clips.store.settings.storage_location.clone();
         let marker = self
@@ -1949,7 +1964,7 @@ impl Root {
                     }))
                     .child(button(
                         "clips-open-gallery-button",
-                        "Open Clips Gallery",
+                        dc_intl::tr("Open Clips Gallery"),
                         ButtonKind::Secondary,
                     )),
             )
@@ -1981,6 +1996,17 @@ impl Root {
                         .children(gallery),
                 ),
             )
+            .child(div().py(px(8.)).child(self.switch_row(
+                DISK,
+                dc_intl::tr("Keep the clip buffer on disk"),
+                false,
+                DISK_DESCRIPTION,
+                self.clips.store.settings.buffer_on_disk,
+                disabled,
+                PANEL,
+                window,
+                cx,
+            )))
             .into_any_element()
     }
 
@@ -2047,6 +2073,8 @@ impl Root {
             }
         } else if key == VOICE_COMMAND {
             self.clips.store.settings.voice_command_enabled = on;
+        } else if key == DISK {
+            self.clips.store.settings.buffer_on_disk = on;
         } else {
             self.clips.store.settings.reminders_enabled = on;
         }
@@ -2416,6 +2444,7 @@ mod tests {
         assert!(settings.clip_signals.enable_game_signals);
         assert_eq!(settings.enable_autoclipping, None);
         assert!(!settings.voice_command_enabled);
+        assert_eq!(settings.buffer_on_disk, crate::updater::tester_build());
         assert_eq!(ClipsStore::default().enabled_source, EnabledSource::Unset);
     }
 
@@ -2425,6 +2454,7 @@ mod tests {
         store.set_enabled(true);
         store.settings.clips_length = ClipLength::Minutes2;
         store.settings.voice_command_enabled = true;
+        store.settings.buffer_on_disk = !store.settings.buffer_on_disk;
         store.settings.clips_quality = ClipsQuality {
             resolution: Resolution::Source,
             frame_rate: FrameRate::Fps30,

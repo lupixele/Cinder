@@ -13,18 +13,6 @@ use gpui::{
 };
 use std::sync::Arc;
 
-/// What the icon picker shows.
-const ICON_FILTERS: &[super::super::native_dialog::FileFilter] = &[
-    super::super::native_dialog::FileFilter {
-        name: "Image files",
-        spec: "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.ico",
-    },
-    super::super::native_dialog::FileFilter {
-        name: "All files",
-        spec: "*.*",
-    },
-];
-
 /// The in-app icons of `746322` `v8()` in the order the page lists them: the name and the asset's file.
 pub(super) const APP_ICONS: &[(&str, &str)] = &[
     ("Blurple (Default)", "5926a37cee0904ce"),
@@ -239,9 +227,9 @@ impl Root {
         );
         let hint =
             if !crate::plugins::bypassed() && crate::plugins::with(|p| p.is_on("ChannelTabs")) {
-                "Show the ChannelTabs bar and use its shortcuts. Your plugin settings stay saved."
+                dc_intl::tr("Show the ChannelTabs bar and use its shortcuts. Your plugin settings stay saved.")
             } else {
-                "Open servers, channels and DMs in tabs. Turning this off keeps your open tabs."
+                dc_intl::tr("Open servers, channels and DMs in tabs. Turning this off keeps your open tabs.")
             };
         div()
             .flex()
@@ -261,7 +249,7 @@ impl Root {
                             .line_height(px(20.))
                             .font_weight(FontWeight(500.))
                             .text_color(color("--text-strong"))
-                            .child("Desktop tabs"),
+                            .child(dc_intl::tr("Desktop tabs")),
                     )
                     .child(
                         div()
@@ -388,19 +376,19 @@ impl Root {
                     cx.notify();
                 }))
                 .child(picture)
-                .child(div().flex_1().child(label))
+                .child(div().flex_auto().child(label))
                 .child(super::radio_dot(set == selected))
         });
         div().id("appearance-icon-set").flex().flex_col().gap(px(8.)).pb(px(24.))
             .text_size(px(16.)).line_height(px(20.)).text_color(color("--text-strong"))
-            .child(div().font_weight(FontWeight(600.)).child("Icon Set"))
+            .child(div().font_weight(FontWeight(600.)).child(dc_intl::tr("Icon Set")))
             .child(div().text_size(px(14.)).line_height(px(18.)).text_color(color("--text-subtle"))
                 .child(if cfg!(windows) {
                     "Choose Cinder or original Discord icons. Windows shortcuts keep the Cinder icon."
                 } else {
                     "Choose Cinder or original Discord icons. The app menu entry keeps the Cinder icon."
                 }))
-            .child(div().flex().gap(px(12.)).children(options)).into_any_element()
+            .child(icon_row().children(options)).into_any_element()
     }
 
     /// A 48px swatch with its 1px inset ring; the chosen one wears a 4px brand ring and a check. The caller adds the
@@ -943,7 +931,7 @@ impl Root {
                                         // `np0X/u`
                                         super::described(
                                             &[(
-                                                dc_intl::tr("Make Discord yours. Only with Nitro."),
+                                                "Make Discord yours. Only with Nitro.",
                                                 false,
                                             )],
                                             "--text-subtle",
@@ -956,14 +944,14 @@ impl Root {
                                             "appearance-themes-nitro".into(),
                                             &[
                                                 ("Unlock more themes with ", false),
-                                                (dc_intl::tr("Nitro"), true),
+                                                ("Nitro", true),
                                                 (".", false),
                                             ],
                                             "--text-subtle",
                                             Box::new(move |_, cx| {
                                                 let _ = root.update(cx, |this, cx| {
                                                     this.open_settings_section(
-                                                        dc_intl::tr("Nitro"),
+                                                        "Nitro",
                                                         cx,
                                                     );
                                                 });

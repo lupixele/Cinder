@@ -692,7 +692,7 @@ impl Root {
     pub(super) fn unpin_modal(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let message = self.confirm_unpin.clone()?;
         let tip_spans = dc_markdown::parse(
-            "You can hold down shift when clicking **unpin message** to bypass this confirmation entirely.",
+            dc_intl::tr("You can hold down shift when clicking **unpin message** to bypass this confirmation entirely."),
         );
         let tip_pieces = tip_spans
             .iter()

@@ -1526,7 +1526,7 @@ pub(crate) async fn run(
     let mut udp_peer: Option<SocketAddr> = None;
     let mut udp_failures = UdpFailures::default();
     let mut next_udp_ping = Instant::now();
-    let mut udp_ping_sequence = 0u32;
+    let mut udp_ping = crate::udp_ping::UdpPing::default();
     let mut discovering = false;
     let mut discovery_started = Instant::now();
     let mut discovery_retry_at = Instant::now();
@@ -1542,7 +1542,6 @@ pub(crate) async fn run(
     let mut heartbeat_at = Instant::now();
     let mut heartbeat_sent = Instant::now();
     let mut ping_ms: Option<u64> = None;
-    let mut ping_tracker = rtp::PingTracker::default();
     let mut hello_deadline = Instant::now() + HELLO_TIMEOUT;
     let mut awaiting_ack = None;
     let mut heartbeat_nonce = 0u64;
@@ -1892,10 +1891,7 @@ pub(crate) async fn run(
                     }
                 }
                 if !discovering && now >= next_udp_ping && let Some(socket) = &udp {
-                    udp_ping_sequence = udp_ping_sequence.wrapping_add(1);
-                    if udp_failures.send_best_effort(socket, &rtp::keepalive(udp_ping_sequence)) {
-                        ping_tracker.record_probe(udp_ping_sequence, Instant::now());
-                    }
+                    udp_failures.send_best_effort(socket, &udp_ping.keepalive(Instant::now()));
                     next_udp_ping = now + UDP_KEEPALIVE;
                 }
                 // Quality of Service follows the setting while the stream runs.
@@ -2891,10 +2887,11 @@ pub(crate) async fn run(
                 inbound_packets += 1;
                 inbound_bytes += length as u64;
                 tally[0] += 1;
-                if let Some(seq) = rtp::keepalive_sequence(&packet[..length]) {
+                if rtp::keepalive_sequence(&packet[..length]).is_some() {
                     // The server echoes every keepalive: it still hears this socket and measures UDP RTT.
                     keepalive_echoes += 1;
-                    if let Some(ms) = ping_tracker.acknowledge_probe(seq, Instant::now()) {
+                    if let Some(ms) = udp_ping.echo(&packet[..length], Instant::now()) {
+                        receivers.set_path(udp_ping.path());
                         ping_ms = Some(ms.round() as u64);
                     }
                     continue;
@@ -3130,13 +3127,8 @@ pub(crate) async fn run(
                             Some(VoiceOp::HeartbeatAck) => {
                                 if signal::acknowledges(awaiting_ack, 0, data["t"].as_u64()) {
                                     let ack_now = Instant::now();
-                                    if !ping_tracker.has_udp_baseline()
-                                        || !ping_tracker.has_fresh_udp(ack_now, Duration::from_secs(60))
-                                    {
-                                        let ms = ping_tracker.smooth(
-                                            heartbeat_sent.elapsed().as_secs_f64() * 1000.0,
-                                        );
-                                        ping_ms = Some(ms.round() as u64);
+                                    if !udp_ping.answers(ack_now) {
+                                        ping_ms = Some(heartbeat_sent.elapsed().as_millis() as u64);
                                     }
                                     awaiting_ack = None;
                                     last_healthy_at = ack_now;

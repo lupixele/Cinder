@@ -23,6 +23,11 @@ const MAX_DB: f32 = -30.;
 /// rewrites a hex value into `"R, G, B"` when it is typed and puts the default back on anything else (with a toast);
 /// here the value is read as it is and anything else reads as `fallback`.
 pub(crate) fn parse_color(value: &str, fallback: [u8; 3]) -> [u8; 3] {
+    read_color(value).unwrap_or(fallback)
+}
+
+/// The colour in `value`, when there is one.
+pub(crate) fn read_color(value: &str) -> Option<[u8; 3]> {
     let value = value.trim();
     let parts: Vec<&str> = value.split(',').map(str::trim).collect();
     if parts.len() == 3
@@ -32,14 +37,14 @@ pub(crate) fn parse_color(value: &str, fallback: [u8; 3]) -> [u8; 3] {
     {
         // `rgb(...)` with a channel over 255 draws 255.
         let channel = |part: &str| part.parse::<u16>().map_or(0, |n| n.min(255) as u8);
-        return [channel(parts[0]), channel(parts[1]), channel(parts[2])];
+        return Some([channel(parts[0]), channel(parts[1]), channel(parts[2])]);
     }
     let hex = value.strip_prefix('#').unwrap_or(value);
     if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         let channel = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).unwrap_or(0);
-        return [channel(0), channel(2), channel(4)];
+        return Some([channel(0), channel(2), channel(4)]);
     }
-    fallback
+    None
 }
 
 /// One frame of the analyser: `getByteTimeDomainData` and `getByteFrequencyData` into arrays of [`BINS`].

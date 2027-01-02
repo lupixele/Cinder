@@ -36,11 +36,11 @@ impl Root {
         items.push(Entry::Separator);
         items.push(Entry::Row(Row::new(
             Act::PluginJumpToFirst,
-            "Jump To First Message",
+            dc_intl::tr("Jump To First Message"),
         )));
         items.push(Entry::Row(Row::new(
             Act::PluginJumpToLast,
-            "Jump To Last Message",
+            dc_intl::tr("Jump To Last Message"),
         )));
         items
     }
@@ -95,10 +95,12 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         let order = if first { "asc" } else { "desc" };
+        // Without it the answer for an age-restricted channel is empty.
+        let restricted = if self.stores.account.nsfw_allowed { "&include_nsfw=true" } else { "" };
         let _ = self.requests.send(Request::Fetch {
             key: format!("{USER_JUMP_PREFIX}{guild}:{channel}"),
             route: format!(
-                "/guilds/{guild}/messages/search?author_id={author}&channel_id={channel}&sort_by=timestamp&sort_order={order}"
+                "/guilds/{guild}/messages/search?author_id={author}&channel_id={channel}&sort_by=timestamp&sort_order={order}{restricted}"
             ),
         });
         cx.notify();

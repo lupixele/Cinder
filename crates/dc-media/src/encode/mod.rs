@@ -607,8 +607,14 @@ impl Encoder {
             self.live_refused = true;
             self.bitrate = hardware.opened_bitrate();
         }
-        let paced = !self.clips_preset;
-        let bitrate = if paced {
+        #[cfg(windows)]
+        let by_time = self
+            .hardware
+            .as_ref()
+            .is_some_and(|hardware| hardware.spends_by_time());
+        #[cfg(not(windows))]
+        let by_time = false;
+        let bitrate = if !self.clips_preset && !by_time {
             paced_rate(self.target, self.config.fps, self.input_fps())
         } else {
             self.target
@@ -635,6 +641,13 @@ impl Encoder {
                     return Ok(false);
                 }
                 if hardware.set_bitrate(bitrate).is_ok() {
+                    self.bitrate = bitrate;
+                    self.applied_target = self.target;
+                    return Ok(false);
+                }
+                #[cfg(windows)]
+                if hardware.stays_open() {
+                    tracing::debug!(bitrate, "hardware video encoder refused a live rate change");
                     self.bitrate = bitrate;
                     self.applied_target = self.target;
                     return Ok(false);

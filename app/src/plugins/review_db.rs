@@ -82,9 +82,10 @@ pub(crate) struct CurrentUserInfo {
     pub notification: Option<(i64, String, String)>,
 }
 
+/// `clientMod` is the plugin's own value: the service refuses every other one ("Invalid clientMod"), a fork's too.
 pub(crate) fn oauth_exchange_url(code: &str) -> String {
     format!(
-        "{OAUTH_REDIRECT_URI}?code={}&clientMod=gravecord",
+        "{OAUTH_REDIRECT_URI}?code={}&clientMod=vencord",
         super::encode_query_component(code)
     )
 }
@@ -162,7 +163,7 @@ pub(crate) fn parse_sender(v: &Value) -> Sender {
             .or_else(|| v["discordId"].as_str())
             .unwrap_or_default()
             .to_owned(),
-        username: v["username"].as_str().unwrap_or("Unknown").to_owned(),
+        username: v["username"].as_str().unwrap_or(dc_intl::tr("Unknown")).to_owned(),
         profile_photo: v["profilePhoto"].as_str().unwrap_or_default().to_owned(),
         badges,
     }
@@ -276,6 +277,12 @@ pub(crate) fn format_timestamp(unix_secs: i64) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_code_is_traded_under_the_client_name_the_service_knows() {
+        let url = oauth_exchange_url("a b");
+        assert!(url.ends_with("/auth?code=a%20b&clientMod=vencord"), "{url}");
+    }
 
     #[test]
     fn builds_urls_with_flags_and_pagination() {

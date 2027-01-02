@@ -4,6 +4,7 @@
 
 use crate::draw::{self, ButtonView, Face, Fonts, Scale};
 use crate::paths::ShotMode;
+use crate::words::{fill, tr};
 use crate::{ui, winsys};
 use std::ffi::c_void;
 use std::path::Path;
@@ -38,7 +39,7 @@ pub fn confirm_removal(dir: &Path) -> Spec {
     Spec {
         title: "Uninstall Cinder".into(),
         text: format!("Remove Cinder from {}?", dir.display()),
-        labels: vec!["Cancel".into(), "Remove".into()],
+        labels: vec![tr("Cancel").into(), tr("Remove").into()],
         default: 1,
         cancel: 0,
     }
@@ -48,11 +49,11 @@ pub fn confirm_removal(dir: &Path) -> Spec {
 pub fn keep_data(data_dir: &Path) -> Spec {
     Spec {
         title: "Uninstall Cinder".into(),
-        text: format!(
+        text: fill(
             "Keep your settings and sign-in data?\n\n{}\n\nIf you keep it, a later install picks up where you left off.",
-            data_dir.display()
+            &[&data_dir.to_string_lossy()],
         ),
-        labels: vec!["Delete data".into(), "Keep data".into()],
+        labels: vec![tr("Delete data").into(), tr("Keep data").into()],
         default: 1,
         cancel: 1,
     }
@@ -67,7 +68,7 @@ pub fn still_running() -> Spec {
     Spec {
         title: "Cinder is running".into(),
         text: "Cinder is still open. Close it, then choose Retry.".into(),
-        labels: vec!["Cancel".into(), "Retry".into()],
+        labels: vec![tr("Cancel").into(), tr("Retry").into()],
         default: 1,
         cancel: 0,
     }
@@ -77,7 +78,7 @@ fn notice(title: &str, text: &str) -> Spec {
     Spec {
         title: title.into(),
         text: text.into(),
-        labels: vec!["Close".into()],
+        labels: vec![tr("Close").into()],
         default: 0,
         cancel: 0,
     }

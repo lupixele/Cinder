@@ -19,6 +19,8 @@ use windows::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetCurrentThread, GetProcessTimes, GetThreadTimes,
 };
 
+#[cfg(windows)]
+pub use crate::heap_trim::heap_summary;
 #[cfg(not(windows))]
 mod linux;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -986,27 +988,6 @@ pub fn summary(samples: &mut [f64], limit: f64) -> String {
         at(0.95),
         samples[samples.len() - 1],
     )
-}
-
-/// The heaps of the process: bytes committed and bytes handed out, all heaps together (`HeapSummary`).
-#[cfg(windows)]
-pub fn heap_summary() -> (u64, u64) {
-    use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::System::Memory::{GetProcessHeaps, HEAP_SUMMARY, HeapSummary};
-    let mut heaps = vec![HANDLE::default(); 64];
-    let count = unsafe { GetProcessHeaps(&mut heaps) } as usize;
-    let (mut committed, mut allocated) = (0u64, 0u64);
-    for heap in heaps.iter().take(count.min(heaps.len())) {
-        let mut summary = HEAP_SUMMARY {
-            cb: std::mem::size_of::<HEAP_SUMMARY>() as u32,
-            ..Default::default()
-        };
-        if unsafe { HeapSummary(*heap, 0, &mut summary) }.as_bool() {
-            committed += summary.cbCommitted as u64;
-            allocated += summary.cbAllocated as u64;
-        }
-    }
-    (committed, allocated)
 }
 
 /// `perf watch begin` / `perf watch end`: what the private bytes were made of at their highest point in between,

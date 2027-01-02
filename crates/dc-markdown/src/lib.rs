@@ -2217,10 +2217,7 @@ mod tests {
                 Block::Paragraph(inline("next")),
             ]
         );
-        assert_eq!(
-            parse(&format!("  {fence}")),
-            [Block::Paragraph(inline("  ")), block.clone()]
-        );
+        assert_eq!(parse(&format!("  {fence}")), std::slice::from_ref(&block));
         // Bold that closes in the line is over before the block starts.
         assert_eq!(
             parse(&format!("**a** {fence}")),
@@ -2560,6 +2557,7 @@ mod tests {
             Block::Code {
                 language: None,
                 text: "revitool winpackage --install ai-removal --force".into(),
+                quoted: false,
             }
         );
         assert!(matches!(

@@ -51,6 +51,10 @@ thread_local! {
     static STATE: RefCell<HookState> = RefCell::new(HookState::default());
 }
 
+pub(super) fn is_open() -> bool {
+    STATE.with_borrow(|state| state.rename.is_some())
+}
+
 fn read_in(state: &State) -> Option<(bool, u64)> {
     if !state.is_on(ID) {
         return None;
@@ -116,11 +120,11 @@ fn hashes_of(list: &[Value]) -> Vec<String> {
 /// The notification's text of a new session.
 fn new_session_text(session: &Value) -> String {
     let info = |key: &str| session["client_info"][key].as_str().unwrap_or_default();
-    format!(
-        "New session:\n{} \u{b7} {} \u{b7} {}",
-        info("os"),
-        info("platform"),
-        info("location")
+    dc_intl::msg!(
+        "plugin.better-sessions.new",
+        os = info("os"),
+        platform = info("platform"),
+        location = info("location")
     )
 }
 
@@ -330,7 +334,7 @@ impl Root {
                         .text_color(color("--text-strong"))
                         .child(name),
                 )
-                .children(new.then(|| button("critical-primary").px(px(4.)).py(px(1.)).child("NEW")))
+                .children(new.then(|| button("critical-primary").px(px(4.)).py(px(1.)).child(dc_intl::tr("NEW"))))
                 .child(
                     button("secondary")
                         .id(SharedString::from(format!("better-session-rename-{hash}")))
@@ -346,7 +350,7 @@ impl Root {
                                 .border_color(color("--control-secondary-border-hover"))
                                 .text_color(color("--control-secondary-text-hover"))
                         })
-                        .child("Rename")
+                        .child(dc_intl::tr("Rename"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.open_better_session_rename(hash.clone(), &os, &platform, cx);
                         })),
@@ -465,7 +469,7 @@ impl Root {
                     .line_height(px(20.))
                     .font_weight(FontWeight(600.))
                     .text_color(color("--text-strong"))
-                    .child("New device name"),
+                    .child(dc_intl::tr("New device name")),
             )
             .child(
                 div()
@@ -495,7 +499,7 @@ impl Root {
                             cx.notify();
                         });
                     }))
-                    .child("Reset Name"),
+                    .child(dc_intl::tr("Reset Name")),
             )
             .into_any_element();
         let close = |_: &mut Root, _: &mut gpui::Window, cx: &mut Context<Root>| {
@@ -505,19 +509,19 @@ impl Root {
         Some(modal::render_over_layers(
             modal::Spec {
                 id: "better-sessions-rename",
-                title: "Rename".into(),
+                title: dc_intl::tr("Rename").into(),
                 subtitle: None,
                 body: Some(body),
                 buttons: vec![
                     modal::button(
                         "better-sessions-cancel",
-                        "Cancel",
+                        dc_intl::tr("Cancel"),
                         modal::Tone::Secondary,
                         close,
                     ),
                     modal::button(
                         "better-sessions-save",
-                        "Save",
+                        dc_intl::tr("Save"),
                         modal::Tone::Primary,
                         |this, _, cx| this.save_better_session_rename(cx),
                     ),

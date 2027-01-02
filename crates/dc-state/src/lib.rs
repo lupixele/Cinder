@@ -2,6 +2,7 @@
 //! Names and getters follow `STORES`; the rest of each store is not mirrored yet.
 
 pub mod account_events;
+pub mod aliases;
 pub mod autocomplete;
 pub mod automod_messages;
 pub mod calls;
@@ -45,6 +46,7 @@ pub mod member_list;
 pub mod member_list_sim;
 pub mod members;
 pub mod users;
+pub mod watch;
 pub mod message_kinds;
 pub mod message_lists;
 pub mod message_requests;
@@ -110,12 +112,10 @@ pub(crate) fn shrink_vec_if_sparse<T>(vec: &mut Vec<T>) {
 /// `EPHEMERAL` message flag (`1 << 6`).
 pub const MESSAGE_FLAG_EPHEMERAL: u64 = 1 << 6;
 
-/// Whether `message` can be reloaded verbatim from the server (not unsent/failed, not ephemeral, and not kept by
-/// `MessageLogger`).
-pub fn is_server_recoverable_message(message: &Message, logged: &HashSet<Id>) -> bool {
-    message.state == MessageState::Sent
-        && message.flags & MESSAGE_FLAG_EPHEMERAL == 0
-        && !logged.contains(&message.id)
+/// Whether `message` can be reloaded verbatim from the server (not unsent/failed and not ephemeral). What MessageLogger
+/// keeps does not count: the plugin holds it itself and puts it back into a loaded page.
+pub fn is_server_recoverable_message(message: &Message) -> bool {
+    message.state == MessageState::Sent && message.flags & MESSAGE_FLAG_EPHEMERAL == 0
 }
 
 /// Retention caps for [`Stores::enforce_budget`] and the UI's LRU profile cache.
@@ -127,7 +127,7 @@ pub struct StoreBudget {
     pub max_users: usize,
     pub max_profiles: usize,
     /// Non-protected server messages kept when partially trimming a closed channel that also holds
-    /// unsent, failed, ephemeral, or message-logger entries.
+    /// unsent, failed, or ephemeral entries.
     pub partial_keep_messages: usize,
     /// Threshold above which a closed server-recoverable channel is trimmed.
     pub closed_message_limit: usize,
@@ -165,7 +165,6 @@ pub struct StorePins {
     pub open_channels: HashSet<Id>,
     pub active_guilds: HashSet<Id>,
     pub protected_users: HashSet<Id>,
-    pub logged_messages: HashSet<Id>,
 }
 
 /// Counts of entries reclaimed by [`Stores::enforce_budget`].
@@ -588,7 +587,13 @@ impl User {
         Value::Object(out)
     }
 
+    /// The name they are shown with: the one they have in this client alone ([`aliases`]), else their own.
     pub fn display_name(&self) -> &str {
+        aliases::name_of(self.id).unwrap_or_else(|| self.own_display_name())
+    }
+
+    /// The name they gave themselves.
+    pub fn own_display_name(&self) -> &str {
         self.global_name.as_deref().unwrap_or(&self.username)
     }
 
@@ -5478,6 +5483,7 @@ impl Stores {
             known.extra.components = components::parse(&data["components"]);
             known.extra.has_components = !known.extra.components.is_empty();
         }
+        known.extra.update_activity(data);
         // A poll's results arrive finalized in the update that ends it.
         if data["poll"].is_object() {
             self.poll_update(channel, message, &data["poll"]);
@@ -5978,7 +5984,10 @@ impl Stores {
         let present = spec.jump.as_ref().is_some_and(|jump| jump.present);
         if window.ready {
             if let (Some(target), Some(jump)) = (target, spec.jump.as_ref()) {
-                if window.jump_plan(list, target) == JumpPlan::InWindow {
+                // A message someone asked to see (`flash`) has to be there. The pinned client takes any stretch around
+                // its time for it and then shows the nearest message it has.
+                let there = !jump.flash || message_window::ChannelWindow::has(list, target);
+                if there && window.jump_plan(list, target) == JumpPlan::InWindow {
                     window.jump_to_message(jump);
                     return false;
                 }
@@ -6158,7 +6167,7 @@ impl Stores {
 
     /// Enforces [`StoreBudget`] retention caps across messages/windows, guild members, presences, and users without
     /// discarding currently visible channels, active guild member lists, retained message authors/mentions, voice/call
-    /// participants, relationships, DM recipients, or unsent/ephemeral/message-logger entries.
+    /// participants, relationships, DM recipients, or unsent/ephemeral entries.
     pub fn enforce_budget(&mut self, budget: &StoreBudget, pins: &StorePins) -> StoreTrimReport {
         // What the messages of each channel name is read again only where they changed.
         let mut report = StoreTrimReport {
@@ -6173,8 +6182,7 @@ impl Stores {
                 .messages
                 .iter()
                 .filter(|(channel, _)| {
-                    !pins.open_channels.contains(*channel)
-                        && self.messages.recoverable(**channel, &pins.logged_messages)
+                    !pins.open_channels.contains(*channel) && self.messages.recoverable(**channel)
                 })
                 .map(|(&channel, list)| {
                     let seq = self.channel_access.get(&channel).copied().unwrap_or(0);
@@ -6205,7 +6213,7 @@ impl Stores {
             let has_cached = self.windows.get(&channel).is_some_and(|window| {
                 !window.before_cache().is_empty() || !window.after_cache().is_empty()
             });
-            if self.messages.recoverable(channel, &pins.logged_messages) {
+            if self.messages.recoverable(channel) {
                 if list.len() > budget.closed_message_limit {
                     trimmed.push((channel, budget.closed_message_keep));
                 } else if has_cached {
@@ -6215,7 +6223,7 @@ impl Stores {
                 || (list.len() > budget.partial_keep_messages
                     && list
                         .iter()
-                        .filter(|msg| is_server_recoverable_message(msg, &pins.logged_messages))
+                        .filter(|msg| is_server_recoverable_message(msg))
                         .count()
                         > budget.partial_keep_messages)
             {
@@ -6223,14 +6231,14 @@ impl Stores {
             }
         }
         for (channel, keep) in trimmed {
-            let recoverable = self.messages.recoverable(channel, &pins.logged_messages);
+            let recoverable = self.messages.recoverable(channel);
             if let Some(list) = self.messages.get_mut(&channel) {
                 report.messages_discarded += self
                     .windows
                     .entry(channel)
                     .or_default()
                     .discard_history_to(list, keep, |msg| {
-                        !recoverable && !is_server_recoverable_message(msg, &pins.logged_messages)
+                        !recoverable && !is_server_recoverable_message(msg)
                     });
             }
         }
@@ -8239,6 +8247,27 @@ mod tests {
     }
 
     #[test]
+    fn a_message_asked_for_is_fetched_when_only_its_neighbours_are_loaded() {
+        use message_window::{FetchSpec, Jump};
+        let mut stores = Stores::default();
+        let page: Vec<Value> = (100..130u64)
+            .rev()
+            .filter(|id| *id != 117)
+            .map(|id| message(&id.to_string(), "text"))
+            .collect();
+        stores.load_messages(23, &Value::Array(page));
+        let to = |flash| FetchSpec {
+            channel: 23,
+            limit: 30,
+            jump: Some(Jump::to_message(117, flash, None)),
+            ..FetchSpec::default()
+        };
+        // Going back to a place is content with the nearest message; a click on a reply is not.
+        assert!(!stores.fetch_messages(&to(false)));
+        assert!(stores.fetch_messages(&to(true)));
+    }
+
+    #[test]
     fn message_update_changes_content_and_marks_it_edited() {
         let mut stores = Stores::default();
         stores.dispatch("MESSAGE_CREATE", &message("5", "before"));
@@ -8528,6 +8557,50 @@ mod tests {
         );
         stores.dispatch("MESSAGE_CREATE", &message("5", "x"));
         assert!(stores.typing_users(23, Instant::now()).is_empty());
+    }
+
+    #[test]
+    fn a_launched_activity_stays_with_its_message() {
+        let mut launch = message("5", "");
+        launch["type"] = json!(20);
+        launch["activity_instance"] = json!({"id": "i-1"});
+        launch["application"] = json!({"id": "880", "name": "Card Table", "icon": "abc",
+            "content_classification": {"discord_classifications": 8}});
+        let mut stores = Stores::default();
+        stores.dispatch("MESSAGE_CREATE", &launch);
+        let known = |stores: &Stores| stores.messages[&23][0].extra.clone();
+        let extra = known(&stores);
+        assert!(extra.activity_instance);
+        assert_eq!(extra.application, Some((880, "Card Table".into())));
+        assert_eq!(extra.application_icon.as_deref(), Some("abc"));
+        assert_eq!(extra.application_classification, Some(8));
+
+        // An update that says nothing of it changes nothing of it, another application's name counts.
+        let mut update = json!({"id": "5", "channel_id": "23", "embeds": []});
+        stores.dispatch("MESSAGE_UPDATE", &update);
+        assert_eq!(known(&stores), extra);
+        update["application"] = json!({"id": "880", "name": "Card Table 2"});
+        stores.dispatch("MESSAGE_UPDATE", &update);
+        let updated = known(&stores);
+        assert_eq!(updated.application, Some((880, "Card Table 2".into())));
+        assert!(updated.activity_instance && updated.application_icon.is_none());
+
+        // The answer to a deferred command brings the activity in an update.
+        stores.dispatch("MESSAGE_CREATE", &message("6", ""));
+        assert!(!stores.messages[&23][1].extra.activity_instance);
+        launch["id"] = json!("6");
+        stores.dispatch("MESSAGE_UPDATE", &launch);
+        assert_eq!(stores.messages[&23][1].extra.application, extra.application);
+        assert!(stores.messages[&23][1].extra.activity_instance);
+    }
+
+    #[test]
+    fn a_plain_message_allocates_nothing_for_an_activity() {
+        let mut stores = Stores::default();
+        stores.dispatch("MESSAGE_CREATE", &message("5", "plain"));
+        let update = json!({"id": "5", "channel_id": "23", "activity_instance": null, "activity": null});
+        stores.dispatch("MESSAGE_UPDATE", &update);
+        assert!(stores.messages[&23][0].extra.allocated_fields().is_none());
     }
 
     #[test]
@@ -8952,6 +9025,22 @@ mod tests {
         assert!(stores.users[&9].tag.is_none());
         assert_eq!(stores.users[&9].nameplate.as_ref().unwrap().sku_id, 13);
         assert_eq!(stores.members.revision(), revision);
+    }
+
+    /// Reading a server's members with `known` shows nothing: a change of one does not count, unlike after `of`.
+    #[test]
+    fn members_read_with_known_do_not_count_as_asked_for() {
+        let mut stores = Stores::default();
+        let chunk = |name: &str| json!({"guild_id": "11", "members": [{"user": {"id": "9", "username": name}, "roles": []}]});
+        stores.dispatch("GUILD_MEMBERS_CHUNK", &chunk("ada"));
+        assert_eq!(stores.members.known(11).len(), 1);
+        assert!(stores.members.known(12).is_empty());
+        let revision = stores.members.revision();
+        stores.dispatch("GUILD_MEMBERS_CHUNK", &chunk("ada2"));
+        assert_eq!(stores.members.revision(), revision);
+        assert_eq!(stores.members.of(11)[0].user.username, "ada2");
+        stores.dispatch("GUILD_MEMBERS_CHUNK", &chunk("ada3"));
+        assert!(stores.members.revision() > revision);
     }
 
     #[test]
@@ -9701,7 +9790,7 @@ mod tests {
     }
 
     #[test]
-    fn enforce_budget_evicts_lru_channels_partially_trims_logged_channels_and_protects_visible_data()
+    fn enforce_budget_evicts_lru_channels_partially_trims_ephemeral_ones_and_protects_visible_data()
      {
         let mut stores = Stores {
             current_user: Some(User {
@@ -9753,7 +9842,7 @@ mod tests {
         stores.windows.insert(10, open_win);
         stores.touch_channel(10);
 
-        // Closed channel 11 holds 250 messages including one MessageLogger entry (id 3) and one ephemeral (id 4).
+        // Closed channel 11 holds 250 messages including one ephemeral (id 4).
         let mut logged_msgs: Vec<Message> = (1..=250).map(|i| make_msg(11, i, 501)).collect();
         logged_msgs[3].flags = MESSAGE_FLAG_EPHEMERAL;
         let mut logged_win = message_window::ChannelWindow::default();
@@ -9857,9 +9946,8 @@ mod tests {
             open_channels: HashSet::from([10]),
             active_guilds: HashSet::from([100]),
             protected_users: HashSet::from([9002]),
-            logged_messages: HashSet::from([51]), // id 51 is inside ch 11's remaining `array` (51..=250)
         };
-        // Mark id 52 ephemeral inside ch 11 as well.
+        // Mark id 52 ephemeral inside ch 11's remaining `array` (51..=250) as well.
         if let Some(m) = stores
             .messages
             .get_mut(&11)
@@ -9874,11 +9962,10 @@ mod tests {
         // Open channel 10 and its `before` cache are untouched.
         assert_eq!(stores.messages[&10].len(), 150);
         assert_eq!(stores.windows[&10].before_cache().len(), 50);
-        // Logged/ephemeral channel 11 survived, discarded `before`, set `has_more_before`, kept ids 51 & 52 + newest 50.
+        // Ephemeral channel 11 survived, discarded `before`, set `has_more_before`, kept id 52 + newest 50.
         assert!(stores.windows[&11].before_cache().is_empty());
         assert!(stores.windows[&11].has_more_before);
-        assert_eq!(stores.messages[&11].len(), 52);
-        assert!(stores.messages[&11].iter().any(|m| m.id == 51));
+        assert_eq!(stores.messages[&11].len(), 51);
         assert!(stores.messages[&11].iter().any(|m| m.id == 52));
         assert_eq!(stores.messages[&11].last().map(|m| m.id), Some(250));
         // Most recent closed channel 34 stayed and dropped its 60-message `before` cache.

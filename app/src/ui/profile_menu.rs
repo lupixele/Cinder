@@ -1,5 +1,6 @@
 //! The profile's overflow menu (module 987307, `user-profile-overflow-menu`, "Profile Actions") and its banner
-//! friend button (module 508882). Groups: Share Profile and Invite to Server; Ignore, Block and Report User Profile.
+//! friend button (module 508882). Groups: Share Profile and Invite to Server; Ignore, Block and Report User Profile;
+//! in developer mode Copy User Info (module 666297 `eu`).
 //! The menu opens 8px left of the button, level with its top. Measured in
 //! `design/dom/menus/dm-profile-more-darker-cozy.json` and `dm-profile-invite-darker-cozy.json`.
 //!
@@ -24,11 +25,14 @@ use std::collections::HashSet;
 /// Fetched-key prefix of the one-use invite made for a person: `profile-invite:{user}`.
 pub(super) const INVITE_KEY: &str = "profile-invite:";
 
+const INVITE_ROW: &str = "invite-to-server";
+const COPY_ROW: &str = "copy-user-info";
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct ProfileMenu {
     pub user: Id,
-    /// The Invite to Server submenu is open.
-    pub invite: bool,
+    /// The row whose submenu is open: [`INVITE_ROW`] or [`COPY_ROW`].
+    pub submenu: Option<&'static str>,
     /// Servers whose invite went out from this menu.
     pub sent: HashSet<Id>,
     /// The probe of the button it hangs off, and whether it opens to that button's right (the full profile) rather
@@ -194,9 +198,9 @@ impl Root {
             .on_hover(cx.listener(move |this, inside: &bool, _, cx| {
                 if *inside
                     && let Some(menu) = this.profile_menu.as_mut()
-                    && menu.invite != caret
+                    && menu.submenu != caret.then_some(id)
                 {
-                    menu.invite = caret;
+                    menu.submenu = caret.then_some(id);
                     cx.notify();
                 }
             }))
@@ -302,7 +306,7 @@ impl Root {
                 .stores
                 .members
                 .get(origin, user)
-                .and_then(|member| member.nick.clone());
+                .and_then(|member| member.shown_nick().map(str::to_owned));
             (
                 "view-server-profile",
                 dc_intl::t("DisZzB"),
@@ -471,7 +475,7 @@ impl Root {
                 if Some(user) != me && !bot && !guilds.is_empty() && !blocked && !ignored {
                     first.push(
                         self.profile_row(
-                            "invite-to-server",
+                            INVITE_ROW,
                             dc_intl::tr("Invite to Server").into(),
                             false,
                             true,
@@ -551,6 +555,19 @@ impl Root {
                     );
                     rows.extend(second);
                 }
+                if self.developer_mode() {
+                    rows.push(
+                        div()
+                            .my(px(8.))
+                            .h(px(1.))
+                            .bg(color("--border-subtle"))
+                            .into_any_element(),
+                    );
+                    rows.push(
+                        self.profile_row(COPY_ROW, dc_intl::t("QvQeLv").into(), false, true, cx)
+                            .into_any_element(),
+                    );
+                }
                 // Not in the pinned client: CancelFriendRequest's row at the end (`plugin_hooks.rs`).
                 if self.stores.relationships.get(&user) == Some(&RELATIONSHIP_OUTGOING)
                     && super::plugin_hooks::cancel_friend_request()
@@ -558,7 +575,7 @@ impl Root {
                     rows.push(
                         self.profile_row(
                             "cancel-friend-request",
-                            super::plugin_hooks::CANCEL_FRIEND_REQUEST.into(),
+                            dc_intl::tr(super::plugin_hooks::CANCEL_FRIEND_REQUEST).into(),
                             false,
                             false,
                             cx,
@@ -570,6 +587,8 @@ impl Root {
                         .into_any_element(),
                     );
                 }
+                // Not in the pinned client: EditUsers' row at the end (`plugin_hooks/edit_users.rs`).
+                rows.extend(self.edit_user_profile_row(user, cx));
                 (menu.anchor, rows)
             }
         };
@@ -616,7 +635,7 @@ impl Root {
                                 };
                                 // The submenu and the button that toggles the menu are not outside it.
                                 let keep =
-                                    (this.profile_menu.as_ref().is_some_and(|menu| menu.invite)
+                                    (this.profile_menu.as_ref().is_some_and(|menu| menu.submenu.is_some())
                                         && inside("submenu"))
                                         || (event.button == gpui::MouseButton::Left
                                             && this
@@ -639,19 +658,83 @@ impl Root {
                 ),
         )
         .with_priority(4)
+        .stacked_as("profile-menu")
         .into_any_element();
         Some(menu_layer)
     }
 
-    /// Invite to Server's submenu, a root layer like every submenu (absolute boxes sit in their parent).
+    /// The server whose profile of the menu's person is in view: the full profile's, the popout's, none in a DM's panel.
+    fn profile_menu_guild(&self, menu: &ProfileMenu) -> Option<Id> {
+        match self.full_profile.as_ref().filter(|open| open.user == menu.user) {
+            Some(open) => open.guild,
+            None if menu.anchor.starts_with("dm-profile") => None,
+            None => self.guild,
+        }
+    }
+
+    /// What Copy User Info copies, by its rows' labels. The profile link's row is behind an experiment that is off
+    /// (module 342053); Share Profile has the link.
+    fn copied_user_info(&self, user: Id, guild: Option<Id>) -> Vec<(&'static str, String)> {
+        let mut rows = vec![("/AXYnE", user.to_string())];
+        let member = guild.and_then(|guild| {
+            let hash = self.stores.members.get(guild, user)?.avatar.as_deref()?;
+            Some(super::cdn::member_avatar(guild, user, hash, 1024, true))
+        });
+        let avatar = member.or_else(|| {
+            let hash = self.stores.users.get(&user)?.avatar.as_deref()?;
+            Some(super::cdn::user_avatar(user, hash, 1024, true))
+        });
+        rows.extend(avatar.map(|url| ("gERDvM", url)));
+        let banner = self.fetched.get(&format!("profile:{user}")).and_then(|body| {
+            use super::profile_art::{banner_source_at, live_banner_source};
+            live_banner_source(user, guild, body, 1024)
+                .or_else(|| banner_source_at(user, guild, body, 1024))
+        });
+        rows.extend(banner.map(|(_, url)| ("hsNv0R", url)));
+        rows
+    }
+
+    fn copy_user_info_layer(
+        &self,
+        menu: &ProfileMenu,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let anchor = format!("profile-menu-{COPY_ROW}");
+        let row = self.tip_anchors.borrow().get(anchor.as_str()).copied()?;
+        let rows = self
+            .copied_user_info(menu.user, self.profile_menu_guild(menu))
+            .into_iter()
+            .map(|(label, text)| {
+                let id = SharedString::from(format!("profile-copy-{label}"));
+                let item = self
+                    .submenu_item(id, None, dc_intl::t(label).to_owned(), 34.)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.profile_menu = None;
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
+                        cx.notify();
+                    }))
+                    .into_any_element();
+                (item, 34.)
+            })
+            .collect();
+        Some(self.submenu_frame(rows, row, window))
+    }
+
+    /// The open submenu, a root layer like every submenu (absolute boxes sit in their parent).
     pub(super) fn profile_submenu_layer(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let menu = self.profile_menu.as_ref()?;
-        if !menu.invite || self.profile_menu_which != Which::Overflow {
+        if self.profile_menu_which != Which::Overflow {
             return None;
+        }
+        match menu.submenu? {
+            COPY_ROW => return self.copy_user_info_layer(menu, window, cx),
+            INVITE_ROW => {}
+            _ => return None,
         }
         let user = menu.user;
         let row = self
@@ -711,7 +794,7 @@ impl Root {
         let cancel = relationship == Some(RELATIONSHIP_OUTGOING)
             && super::plugin_hooks::cancel_friend_request();
         let tip = if cancel {
-            super::plugin_hooks::CANCEL_FRIEND_REQUEST
+            dc_intl::tr(super::plugin_hooks::CANCEL_FRIEND_REQUEST)
         } else {
             tip
         };
@@ -768,5 +851,90 @@ impl Root {
             cx,
         )
         .into_any_element()
+    }
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod tests {
+    use super::*;
+    use crate::ui::jump::first_page_tests::root;
+    use gpui::{Modifiers, MouseButton, MouseMoveEvent};
+
+    const OTHER: Id = 14;
+
+    #[test]
+    fn developer_mode_copies_a_persons_ids_and_pictures_from_the_profile_menu() {
+        std::thread::Builder::new()
+            .stack_size(256 << 20)
+            .spawn(|| {
+                let mut cx = gpui::TestAppContext::single();
+                {
+                    let (root, _queue, cx) = root(&mut cx);
+                    let bounds = |root: &gpui::Entity<Root>,
+                                  cx: &mut gpui::VisualTestContext,
+                                  probe: &str| {
+                        root.update(cx, |_, cx| cx.notify());
+                        cx.run_until_parked();
+                        root.update(cx, |root, _| root.tip_anchors.borrow().get(probe).copied())
+                    };
+                    root.update(cx, |root, cx| {
+                        root.stores.dispatch(
+                            "RELATIONSHIP_ADD",
+                            &json!({"id": OTHER.to_string(), "type": 1, "user": {
+                                "id": OTHER.to_string(), "username": "other", "avatar": "a_0f"}}),
+                        );
+                        root.fetched.insert(
+                            format!("profile:{OTHER}"),
+                            json!({"user": {"banner": "0b"}}),
+                        );
+                        root.tip_anchors.borrow_mut().insert(
+                            "popout-more".into(),
+                            gpui::Bounds::new(point(px(700.), px(100.)), gpui::size(px(32.), px(32.))),
+                        );
+                        root.open_profile_menu_at(OTHER, Which::Overflow, "popout-more", false, cx);
+                        assert_eq!(
+                            root.copied_user_info(OTHER, None),
+                            [
+                                ("/AXYnE", "14".to_owned()),
+                                (
+                                    "gERDvM",
+                                    "https://cdn.discordapp.com/avatars/14/a_0f.webp?size=1024&animated=true"
+                                        .to_owned()
+                                ),
+                                (
+                                    "hsNv0R",
+                                    "https://cdn.discordapp.com/banners/14/0b.png?size=1024".to_owned()
+                                ),
+                            ]
+                        );
+                    });
+                    let row = format!("profile-menu-{COPY_ROW}");
+                    assert_eq!(bounds(&root, cx, &row), None, "not without developer mode");
+                    root.update(cx, |root, _| root.stores.prefs.insert("developer_mode", 1));
+                    let row = bounds(&root, cx, &row).expect("the row with developer mode");
+                    cx.simulate_event(MouseMoveEvent {
+                        position: row.center(),
+                        pressed_button: None,
+                        modifiers: Modifiers::default(),
+                    });
+                    let submenu = bounds(&root, cx, "submenu").expect("its submenu");
+                    // The first row, under the submenu's padding.
+                    let at = point(submenu.center().x, submenu.top() + px(9. + 17.));
+                    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+                    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+                    cx.run_until_parked();
+                    assert_eq!(
+                        cx.read_from_clipboard().and_then(|item| item.text()),
+                        Some("14".to_owned())
+                    );
+                    root.update(cx, |root, _| assert!(root.profile_menu.is_none()));
+                }
+                cx.run_until_parked();
+                cx.update(|cx| cx.quit());
+                cx.run_until_parked();
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }

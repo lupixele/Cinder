@@ -12,7 +12,11 @@
 //!   "start_ms": N}`, then `{"at_ms": N, "payload": {...}}` dispatches. From `start_ms` after READY the dispatches are
 //!   sent at their offsets, and the whole list again every `loop_ms` for as long as the connection lives. In every pass
 //!   `{snowflake}` becomes a new id, `{now}` the time as a message timestamp and `{now_ms}` the time in milliseconds,
-//!   so a looped MESSAGE_CREATE is a new message each time.
+//!   so a looped MESSAGE_CREATE is a new message each time; `{last}` is the id `{snowflake}` gave last, for the change
+//!   or the deletion of that message. With `"people": N` in the first line, `{who}` is the user id of somebody drawn
+//!   anew for every dispatch from N made-up people (the same one in the whole dispatch), `{who_n}` their number and
+//!   `{who_hash}` a picture hash of theirs: few people over and over, or new ones all the time. `"passes": N`
+//!   ends the chatter after N passes, so what stays once it is quiet can be told from what comes with the traffic.
 //! - **WebSocket** (the gateway, ETF over `zstd-stream` as `dc-gateway` speaks it): HELLO after the recorded connect
 //!   time; on IDENTIFY, READY after the recorded identify-to-READY time (a fixed server time, `--ready-delay-ms` to set
 //!   another), then READY_SUPPLEMENTAL and what the server pushed unasked in the first seconds, at their recorded
@@ -36,6 +40,8 @@ use tungstenite::{Message, handshake::derive_accept_key};
 const START_BURST: Duration = Duration::from_secs(5);
 /// A dispatch this long after a client op is not that op's answer.
 const ANSWER_WINDOW_MS: u64 = 3000;
+/// How often the log says how many chatter dispatches were sent.
+const CHATTER_NOTE: Duration = Duration::from_secs(10);
 const OP_DISPATCH: u64 = 0;
 const OP_HEARTBEAT: u64 = 1;
 const OP_IDENTIFY: u64 = 2;
@@ -91,6 +97,9 @@ struct Chatter {
     loop_ms: u64,
     start_ms: u64,
     items: Vec<(u64, String)>,
+    people: u64,
+    /// After how many passes it ends.
+    passes: u64,
 }
 
 impl Chatter {
@@ -113,6 +122,8 @@ impl Chatter {
             loop_ms: head["loop_ms"].as_u64().unwrap_or(0).max(last + 1),
             start_ms: head["start_ms"].as_u64().unwrap_or(0),
             items,
+            people: head["people"].as_u64().unwrap_or(1).max(1),
+            passes: head["passes"].as_u64().unwrap_or(u64::MAX),
         })
     }
 }
@@ -142,17 +153,60 @@ fn timestamp(ms: u64) -> String {
     )
 }
 
-/// One chatter dispatch for this moment: its placeholders filled, `counter` making every id of the run distinct.
-fn chatter_payload(text: &str, counter: &mut u64) -> Option<Value> {
+/// The user id of the first of the chatter's made-up people.
+const FIRST_PERSON: u64 = 400_000_000_000_000_000;
+
+/// What the chatter's placeholders are filled from.
+struct Fill {
+    /// Makes every id of the run distinct.
+    counter: u64,
+    /// The id `{snowflake}` gave last.
+    last: u64,
+    people: u64,
+    dice: u64,
+}
+
+impl Fill {
+    fn new(people: u64) -> Self {
+        Self {
+            counter: 0,
+            last: 0,
+            people,
+            dice: 0,
+        }
+    }
+
+    /// One of the people (splitmix64: the same ones in the same order every run).
+    fn person(&mut self) -> u64 {
+        self.dice = self.dice.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut mixed = self.dice;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        (mixed ^ (mixed >> 31)) % self.people
+    }
+}
+
+/// One chatter dispatch for this moment: its placeholders filled.
+fn chatter_payload(text: &str, fill: &mut Fill) -> Option<Value> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as u64);
     let mut text = text.replace("{now_ms}", &now.to_string());
     text = text.replace("{now}", &timestamp(now));
+    if text.contains("{last}") {
+        text = text.replace("{last}", &fill.last.to_string());
+    }
+    if text.contains("{who") {
+        let person = fill.person();
+        text = text
+            .replace("{who}", &(FIRST_PERSON + person).to_string())
+            .replace("{who_n}", &person.to_string())
+            .replace("{who_hash}", &format!("{:032x}", u128::from(person) + 1));
+    }
     while text.contains("{snowflake}") {
-        *counter += 1;
-        let id = (now.saturating_sub(DISCORD_EPOCH_MS) << 22) | (*counter & 0x3F_FFFF);
-        text = text.replacen("{snowflake}", &id.to_string(), 1);
+        fill.counter += 1;
+        fill.last = (now.saturating_sub(DISCORD_EPOCH_MS) << 22) | (fill.counter & 0x3F_FFFF);
+        text = text.replacen("{snowflake}", &fill.last.to_string(), 1);
     }
     serde_json::from_str(&text).ok()
 }
@@ -630,16 +684,20 @@ fn gateway(stream: TcpStream, state: &State) -> Result<()> {
     state.note("gateway connected");
     // The chatter: when its first pass starts (set by IDENTIFY), the pass and the item that come next.
     let mut chatter_from: Option<Instant> = None;
-    let (mut chatter_pass, mut chatter_next, mut chatter_ids) = (0u64, 0usize, 0u64);
+    let (mut chatter_pass, mut chatter_next) = (0u64, 0usize);
+    let mut chatter_fill = Fill::new(recording.chatter.as_ref().map_or(1, |chatter| chatter.people));
+    let mut chatter_noted = Instant::now();
     loop {
-        if let (Some(chatter), Some(from)) = (&recording.chatter, chatter_from) {
+        if let (Some(chatter), Some(from)) = (&recording.chatter, chatter_from)
+            && chatter_pass < chatter.passes
+        {
             while let Some((offset, text)) = chatter.items.get(chatter_next) {
                 let due = from + Duration::from_millis(chatter_pass * chatter.loop_ms + offset);
                 if due > Instant::now() {
                     break;
                 }
                 chatter_next += 1;
-                if let Some(mut payload) = chatter_payload(text, &mut chatter_ids) {
+                if let Some(mut payload) = chatter_payload(text, &mut chatter_fill) {
                     seq += 1;
                     payload["s"] = json!(seq);
                     let bytes = compress(&mut encoder, &dc_proto::etf::pack(&payload))?;
@@ -649,6 +707,13 @@ fn gateway(stream: TcpStream, state: &State) -> Result<()> {
             if chatter_next >= chatter.items.len() {
                 chatter_next = 0;
                 chatter_pass += 1;
+                if chatter_noted.elapsed() >= CHATTER_NOTE || chatter_pass == chatter.passes {
+                    chatter_noted = Instant::now();
+                    state.note(&format!(
+                        "chatter: {} dispatches sent",
+                        chatter_pass * chatter.items.len() as u64
+                    ));
+                }
             }
         }
         queue.sort_by_key(|pending| pending.at);
@@ -871,7 +936,7 @@ mod tests {
         assert_eq!((chatter.loop_ms, chatter.start_ms), (41, 500));
         assert_eq!(chatter.items.len(), 2);
         assert_eq!(chatter.items[0].0, 5);
-        let mut counter = 0;
+        let mut counter = Fill::new(1);
         let first = chatter_payload(&chatter.items[1].1, &mut counter).unwrap();
         let second = chatter_payload(&chatter.items[1].1, &mut counter).unwrap();
         let id = |payload: &Value| payload["d"]["id"].as_str().unwrap().parse::<u64>().unwrap();
@@ -891,6 +956,31 @@ mod tests {
                 .parse::<u64>()
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn chatter_draws_its_people_from_as_many_as_it_is_told() {
+        let text = json!({"d": {"id": "{snowflake}", "user": {"id": "{who}", "username": "user{who_n}", "avatar": "{who_hash}"}, "user_id": "{who}"}}).to_string();
+        let drawn = |people| {
+            let mut fill = Fill::new(people);
+            (0..400)
+                .map(|_| {
+                    let payload = chatter_payload(&text, &mut fill).unwrap();
+                    let d = &payload["d"];
+                    assert_eq!(d["user"]["id"], d["user_id"], "one person in the whole dispatch");
+                    assert_eq!(d["user"]["avatar"].as_str().unwrap().len(), 32);
+                    d["user_id"].as_str().unwrap().to_owned()
+                })
+                .collect::<std::collections::HashSet<_>>()
+        };
+        assert_eq!(drawn(7).len(), 7);
+        assert!(drawn(1_000_000).len() > 390);
+        // The change of a message names the one sent before it.
+        let mut fill = Fill::new(1);
+        let sent = chatter_payload(&text, &mut fill).unwrap();
+        let change = json!({"d": {"id": "{last}"}}).to_string();
+        let changed = chatter_payload(&change, &mut fill).unwrap();
+        assert_eq!(sent["d"]["id"], changed["d"]["id"]);
     }
 
     #[test]

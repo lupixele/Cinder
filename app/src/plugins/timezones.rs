@@ -350,12 +350,7 @@ pub(crate) fn format_display(
     let short = if twenty_four {
         format!("{:02}:{:02}", dt.hour(), dt.minute())
     } else {
-        let hour12 = match dt.hour() % 12 {
-            0 => 12,
-            h => h,
-        };
-        let suffix = if dt.hour() < 12 { "AM" } else { "PM" };
-        format!("{hour12}:{:02} {suffix}", dt.minute())
+        crate::ui::timestamps::time_words(dt.time())
     };
     let local = is_local_offset(offset);
     let is_hidden_local = local && !show_local_tz;
@@ -372,13 +367,12 @@ pub(crate) fn format_display(
     } else {
         short
     };
+    let date = crate::ui::timestamps::date_words(dt.date_naive(), "yMMMMEEEEd");
+    let time = dt.format("%H:%M").to_string();
     let long = if is_hidden_local {
-        format!(
-            "{} (Your local timezone)",
-            dt.format("%A, %B %-d, %Y at %H:%M")
-        )
+        dc_intl::msg!("plugin.timezones.own", date = date, time = time)
     } else {
-        format!("{} ({zone})", dt.format("%A, %B %-d, %Y at %H:%M"))
+        dc_intl::msg!("plugin.timezones.other", date = date, time = time, zone = zone)
     };
     Some((display, long))
 }

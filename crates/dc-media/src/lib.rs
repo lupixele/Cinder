@@ -21,6 +21,7 @@ pub mod decode;
 pub mod gpu;
 pub mod h264;
 pub mod hevc;
+pub mod held;
 pub mod scale;
 pub mod screen;
 #[cfg(feature = "sim")]

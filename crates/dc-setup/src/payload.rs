@@ -28,9 +28,9 @@ const HASH_LEN: usize = 32;
 /// Hash, length and magic.
 const TAIL_LEN: usize = HASH_LEN + 8 + 8;
 
-pub const DAMAGED: &str = "The setup file is damaged: its contents do not match the checksum stored in it. Download gravecord-setup.exe again.";
+pub const DAMAGED: &str = "The setup file is damaged: its contents do not match the checksum stored in it. Download cinder-setup.exe again.";
 pub const OTHER_VERSION: &str = "This update is for another version of Cinder than the one installed here. Download cinder-setup.exe instead.";
-pub const OLD_FORMAT: &str = "This setup file was packaged by an older version and cannot be verified. Download gravecord-setup.exe again.";
+pub const OLD_FORMAT: &str = "This setup file was packaged by an older version and cannot be verified. Download cinder-setup.exe again.";
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Entry {

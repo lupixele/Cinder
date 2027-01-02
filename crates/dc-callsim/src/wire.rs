@@ -256,6 +256,13 @@ pub(crate) fn is_keepalive(packet: &[u8]) -> bool {
     packet.len() == 8 && packet[..4] == [0x13, 0x37, 0xca, 0xfe]
 }
 
+/// What a voice server answers it with: a mark of its own and the same sequence.
+pub(crate) fn keepalive_answer(packet: &[u8]) -> Vec<u8> {
+    let mut answer = vec![0x13, 0x37, 0xf0, 0x0d];
+    answer.extend_from_slice(&packet[4..]);
+    answer
+}
+
 /// One packet of a compound RTCP datagram.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Rtcp<'a> {

@@ -5,7 +5,7 @@
 
 use super::motion::{PopKind, PopSide, Popout as _};
 use super::{
-    Root, SANS, Theme, color, font, hsla, kerning, selection_highlight, shadow_border, theme,
+    Root, Theme, color, font, hsla, kerning, selection_highlight, shadow_border, theme,
     ui_font,
 };
 use crate::inline::{BoxStyle, COMMAND_POPOUT_BLOCK_OFFSET, Piece, inline};
@@ -686,6 +686,7 @@ impl Root {
                         radius: px(3.),
                         text_line_height: px(20.),
                         text_top: px(0.),
+                        name: true,
                         ..BoxStyle::default()
                     });
                     let hover = user_id.map(|_| (hsla("--brand-500"), hsla("--white")));

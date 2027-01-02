@@ -9,8 +9,10 @@
 use crate::audio::TrackEncoder;
 use crate::autoclip::{AutoClipDetector, AutoClipTrigger};
 use crate::buffer::{
-    AudioPacket, AudioRing, MAX_VIDEO_BYTES, PACKET_MS, SavedFrames, VideoData, VideoRing, now_ms,
+    AudioPacket, AudioRing, MAX_VIDEO_BYTES, OlderSample, PACKET_MS, SavedFrames, VideoData,
+    VideoRing, is_lost_video, now_ms,
 };
+use crate::disk::{BufferFile, DiskPlace, Drive, Limits, Trouble};
 use crate::metadata::ClipMetadata;
 use crate::mp4::{self, AudioInput, VideoInput, VideoSample};
 use crate::sps;
@@ -19,7 +21,8 @@ use std::fs;
 use std::io::{self, BufWriter};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use tracing::{debug, warn};
 
 /// The audio that is buffered keeps this much more than the video, so a clip's audio reaches back to the keyframe the
@@ -32,6 +35,14 @@ const GAP_MS: i64 = 30;
 const MAX_FRAME_GAP_TICKS: u64 = 5 * mp4::VIDEO_TIMESCALE as u64;
 /// Maximum retained speaking transitions in the rolling buffer.
 const MAX_SPEAKING_EVENTS: usize = 4_096;
+/// How many blocks of video may wait for the drive. When it is slower than that, video waits in the ring instead.
+const WAITING_BLOCKS: usize = 4;
+/// The shortest time between two blocks, so that a buffer that just became long goes to the drive bit by bit.
+const BLOCK_PAUSE_MS: u64 = 100;
+/// How long video stays in memory after the drive gave trouble.
+const TROUBLE_PAUSE_MS: u64 = 60_000;
+/// How often a snapshot is taken again when its first picture is lost.
+const SNAPSHOT_TRIES: usize = 3;
 
 #[derive(Clone, Copy, Debug)]
 struct SpeakingEvent {
@@ -115,7 +126,56 @@ impl TrackBuf {
     }
 }
 
+/// Pictures on their way to the buffer's file.
+type Waiting = Vec<OlderSample>;
+
+enum Spilling {
+    No,
+    Yes(SyncSender<Waiting>),
+    /// Video stays in memory until this time.
+    Trouble(Trouble, u64),
+}
+
+/// Whether and how the older video goes to the buffer's file.
+struct Spill {
+    /// `None` while it is switched off.
+    drive: Option<Arc<dyn Drive>>,
+    limits: Limits,
+    /// The recording was once longer than what stays in memory: it is kept on the disk until it ends.
+    long: bool,
+    state: Spilling,
+    /// Counts up whenever a writer's work is not wanted any more.
+    writer: u64,
+    /// When the next block may go.
+    next_at: u64,
+}
+
+impl Spill {
+    fn new() -> Self {
+        Self {
+            drive: None,
+            limits: Limits::default(),
+            long: false,
+            state: Spilling::No,
+            writer: 0,
+            next_at: 0,
+        }
+    }
+
+    /// The recording ended, or begins again with another length or switch. The file goes with the last picture in it.
+    fn stop(&mut self) {
+        self.long = false;
+        self.writer += 1;
+        self.next_at = 0;
+        // Trouble ends with its time, and one that was for the whole recording with the recording.
+        if !matches!(self.state, Spilling::Trouble(_, until) if until != u64::MAX) {
+            self.state = Spilling::No;
+        }
+    }
+}
+
 struct Inner {
+    spill: Spill,
     /// What the app announced the next stream shows, taken by the next [`Recorder::attach`].
     announced: Option<SourceInfo>,
     source: Option<SourceInfo>,
@@ -136,6 +196,7 @@ struct Inner {
 impl Inner {
     fn new() -> Self {
         Self {
+            spill: Spill::new(),
             announced: None,
             source: None,
             video: VideoRing::default(),
@@ -151,11 +212,62 @@ impl Inner {
 
     fn free(&mut self) {
         self.source = None;
+        self.spill.stop();
         self.video.clear();
         self.application.clear();
         self.voices.clear();
         self.speaking_events.clear();
         self.autoclip.reset();
+    }
+
+    /// Sends the next block of older video to the buffer's file when there is one. Never waits: what the drive does not
+    /// take stays in memory.
+    fn spill(&mut self, origin: &Arc<Mutex<Inner>>, now: u64) {
+        let Some(drive) = &self.spill.drive else {
+            return;
+        };
+        if now < self.spill.next_at {
+            return;
+        }
+        let limits = self.spill.limits;
+        self.spill.long |= self.video.resident_bytes() > limits.start;
+        if !self.spill.long || matches!(self.spill.state, Spilling::Trouble(_, until) if now < until) {
+            return;
+        }
+        self.spill.next_at = now + BLOCK_PAUSE_MS;
+        let Some((samples, place)) =
+            self.video.older(now.saturating_sub(limits.kept_ms), limits.block)
+        else {
+            return;
+        };
+        if !matches!(self.spill.state, Spilling::Yes(_)) {
+            let (sender, waiting) = sync_channel(WAITING_BLOCKS);
+            let (origin, drive, number) = (Arc::downgrade(origin), drive.clone(), self.spill.writer);
+            let started = std::thread::Builder::new()
+                .name("dc-clips-disk".into())
+                .stack_size(256 * 1024)
+                .spawn(move || write_older(&origin, drive, number, limits.block, &waiting));
+            if let Err(error) = started {
+                warn!("clip buffer: no thread for the disk: {error}");
+                self.spill.state = Spilling::Trouble(Trouble::NoFile, now + TROUBLE_PAUSE_MS);
+                return;
+            }
+            self.spill.state = Spilling::Yes(sender);
+        }
+        if let Spilling::Yes(sender) = &self.spill.state {
+            match sender.try_send(samples) {
+                Ok(()) => self.video.hand_out(place),
+                Err(TrySendError::Full(_)) => {}
+                Err(TrySendError::Disconnected(_)) => self.trouble(Trouble::Write, now + TROUBLE_PAUSE_MS),
+            }
+        }
+    }
+
+    /// Video stays in memory until `until`. What is in the file already stays there.
+    fn trouble(&mut self, trouble: Trouble, until: u64) {
+        self.spill.writer += 1;
+        self.spill.state = Spilling::Trouble(trouble, until);
+        self.video.hand_out(0);
     }
 
     fn evict_voices(&mut self, now: u64, keep: u64) {
@@ -186,7 +298,108 @@ pub struct Recorder {
     /// The generation attached by Go Live (`attach_stream`), 0 when the source is standalone game capture or none.
     stream_generation: AtomicU64,
     next_generation: AtomicU64,
-    inner: std::sync::Arc<Mutex<Inner>>,
+    inner: Arc<Mutex<Inner>>,
+}
+
+/// Where the video of the buffer is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DiskUse {
+    /// The disk may be used. A recording that is short enough still stays in memory.
+    pub on: bool,
+    /// Bytes of video in the buffer's file.
+    pub bytes: usize,
+    /// Why video stays in memory now although it is long enough for the disk.
+    pub trouble: Option<Trouble>,
+}
+
+/// Writes blocks of older video until the recorder has no use for them, and then lets the ring read them from the file.
+fn write_older(
+    origin: &Weak<Mutex<Inner>>,
+    drive: Arc<dyn Drive>,
+    number: u64,
+    block: usize,
+    waiting: &Receiver<Waiting>,
+) {
+    let result = (|| {
+        let file = BufferFile::create(drive, block)?;
+        debug!("clip buffer: older video goes to the disk");
+        let mut bytes = Vec::with_capacity(block);
+        while let Ok(samples) = waiting.recv() {
+            bytes.clear();
+            for sample in &samples {
+                bytes.extend_from_slice(&sample.data);
+            }
+            let Some(block) = file.store(&bytes)? else {
+                continue;
+            };
+            let stored = VideoData::stored(block, &samples);
+            let Some(origin) = origin.upgrade() else {
+                break;
+            };
+            let mut inner = origin.lock().unwrap_or_else(|e| e.into_inner());
+            if inner.spill.writer != number {
+                break;
+            }
+            inner.video.use_stored(&samples, stored);
+            // The ring let go of the samples. Their memory is freed here, after the lock.
+            drop(inner);
+        }
+        Ok(())
+    })();
+    let Err((trouble, error)): Result<(), (Trouble, io::Error)> = result else {
+        return;
+    };
+    warn!("clip buffer: video stays in memory ({trouble:?}): {error}");
+    if let Some(origin) = origin.upgrade() {
+        let mut inner = origin.lock().unwrap_or_else(|e| e.into_inner());
+        if inner.spill.writer == number {
+            let now = inner.video.span().map_or(0, |(_, newest)| newest);
+            inner.trouble(trouble, now + TROUBLE_PAUSE_MS);
+        }
+    }
+}
+
+/// Reads the video in the buffer's file into memory again, after the disk was switched off. The file goes when nothing
+/// is left in it.
+fn bring_back(origin: &Mutex<Inner>) {
+    let lock = || origin.lock().unwrap_or_else(|e| e.into_inner());
+    let mut place = 0;
+    loop {
+        let pictures = {
+            let inner = lock();
+            if inner.spill.drive.is_some() {
+                return;
+            }
+            inner.video.in_file(place, 64)
+        };
+        let Some((last, _)) = pictures.last() else {
+            return;
+        };
+        place = last + 1;
+        for (place, data) in &pictures {
+            let mut bytes = Vec::new();
+            // One that cannot be read stays as it is: a clip that needs it finds out.
+            if data.read_into(&mut bytes).is_ok() {
+                lock().video.use_memory(*place, data, bytes.into());
+            }
+        }
+    }
+}
+
+/// Finds the newest of `samples` that cannot be read and drops everything up to it, so that the next snapshot is of what
+/// is left. The rest of the recording stays in memory when it was the buffer's own file that failed.
+fn lose(origin: &Mutex<Inner>, samples: &[VideoSample<VideoData>]) {
+    let mut scratch = Vec::new();
+    let lost = samples.iter().rev().find(|sample| sample.data.read_into(&mut scratch).is_err());
+    let Some(lost) = lost else {
+        return;
+    };
+    warn!("clip buffer: older video could not be read back; clips of it are shorter");
+    let mut inner = origin.lock().unwrap_or_else(|e| e.into_inner());
+    inner.video.lose_through(&lost.data);
+    if lost.data.in_buffer_file() && inner.spill.drive.is_some() {
+        inner.trouble(Trouble::Read, u64::MAX);
+    }
 }
 
 /// A recorder of its own, for tests and replays; it lives as long as the process.
@@ -196,7 +409,7 @@ pub fn standalone() -> &'static Recorder {
         live: AtomicU64::new(0),
         stream_generation: AtomicU64::new(0),
         next_generation: AtomicU64::new(1),
-        inner: std::sync::Arc::new(Mutex::new(Inner::new())),
+        inner: Arc::new(Mutex::new(Inner::new())),
     }))
 }
 
@@ -208,7 +421,7 @@ pub fn recorder() -> &'static Recorder {
         live: AtomicU64::new(0),
         stream_generation: AtomicU64::new(0),
         next_generation: AtomicU64::new(1),
-        inner: std::sync::Arc::new(Mutex::new(Inner::new())),
+        inner: Arc::new(Mutex::new(Inner::new())),
     })
 }
 
@@ -221,6 +434,10 @@ impl Recorder {
     /// Turning it off frees the buffer at once.
     pub fn configure(&self, enabled: bool, length_ms: u64) {
         let mut inner = self.lock();
+        if inner.length_ms != length_ms {
+            inner.spill.stop();
+            inner.video.hand_out(0);
+        }
         inner.length_ms = length_ms;
         self.enabled.store(enabled, Ordering::Release);
         if enabled {
@@ -233,6 +450,48 @@ impl Recorder {
             inner.evict_speaking(now);
         } else {
             inner.free_media();
+        }
+    }
+
+    /// Where the older video of a long recording is kept instead of in memory, or `None` to keep all of it in memory.
+    /// Switching it off brings what is in the file back.
+    pub fn set_disk(&self, place: Option<DiskPlace>) {
+        self.set_drive(place.map(|place| Arc::new(place) as Arc<dyn Drive>));
+    }
+
+    fn set_drive(&self, drive: Option<Arc<dyn Drive>>) {
+        let mut inner = self.lock();
+        if drive.is_some() == inner.spill.drive.is_some() {
+            return;
+        }
+        inner.spill.stop();
+        inner.video.hand_out(0);
+        inner.spill.drive = drive;
+        if inner.spill.drive.is_some() || inner.video.in_file(0, 1).is_empty() {
+            return;
+        }
+        drop(inner);
+        let origin = self.inner.clone();
+        let started = std::thread::Builder::new()
+            .name("dc-clips-disk".into())
+            .stack_size(256 * 1024)
+            .spawn(move || bring_back(&origin));
+        if let Err(error) = started {
+            // The video stays readable in the file, which goes when the window has passed it.
+            warn!("clip buffer: no thread for the disk: {error}");
+        }
+    }
+
+    /// Where the video is, for the memory report.
+    pub fn disk_use(&self) -> DiskUse {
+        let inner = self.lock();
+        DiskUse {
+            on: inner.spill.drive.is_some(),
+            bytes: inner.video.file_bytes(),
+            trouble: match inner.spill.state {
+                Spilling::Trouble(trouble, _) if inner.spill.long => Some(trouble),
+                _ => None,
+            },
         }
     }
 
@@ -456,6 +715,13 @@ impl Recorder {
         )
     }
 
+    /// Bytes the audio packets of every track take.
+    pub fn held_audio_bytes(&self) -> usize {
+        let inner = self.lock();
+        let voices: usize = inner.voices.values().map(|buf| buf.ring.bytes()).sum();
+        inner.application.ring.bytes() + voices
+    }
+
     /// Cuts the newest window of the buffer, as `saveClipEx` is asked to (`startMs = now - clipsLength`, `endMs = now`),
     /// retaining shared samples so I/O never needs the ring lock or a second video buffer.
     pub fn snapshot(&self) -> Result<Snapshot, SnapshotError> {
@@ -465,6 +731,16 @@ impl Recorder {
     /// [`Recorder::snapshot`] with the end of the window given, for replays and tests that feed the buffer by their own
     /// clock.
     pub fn snapshot_at(&self, end: u64) -> Result<Snapshot, SnapshotError> {
+        let mut tries = 1;
+        loop {
+            match self.try_snapshot(end) {
+                Err(SnapshotError::SavedFrameUnavailable) if tries < SNAPSHOT_TRIES => tries += 1,
+                result => return result,
+            }
+        }
+    }
+
+    fn try_snapshot(&self, end: u64) -> Result<Snapshot, SnapshotError> {
         if !self.is_enabled() {
             return Err(SnapshotError::NotEnabled);
         }
@@ -473,14 +749,17 @@ impl Recorder {
         let Some(source) = inner.source.clone() else {
             return Err(SnapshotError::NoSource);
         };
-        if inner.video.is_empty() {
-            return Err(SnapshotError::NotReady);
-        }
         let length = inner.length_ms;
+        let shorter = inner.video.lost_any(end, length);
+        // A buffer that lost its video has not just begun.
+        let or_lost = |error| if shorter { SnapshotError::SavedFrameUnavailable } else { error };
+        if inner.video.is_empty() {
+            return Err(or_lost(SnapshotError::NotReady));
+        }
         let window = inner
             .video
             .cut(end, length)
-            .ok_or(SnapshotError::WarmingUp)?;
+            .ok_or(or_lost(SnapshotError::WarmingUp))?;
         let params = window[0]
             .params
             .clone()
@@ -641,10 +920,13 @@ impl Recorder {
         let picture = video.samples[0]
             .data
             .read_into(&mut scratch)
-            .map_err(|_| SnapshotError::SavedFrameUnavailable)?;
+            .map_err(|_| {
+                lose(&self.inner, &video.samples);
+                SnapshotError::SavedFrameUnavailable
+            })?;
         let first_keyframe = crate::preview::annex_b(&video.sps, &video.pps, true, picture);
         Ok(Snapshot {
-            origin: std::sync::Arc::downgrade(&self.inner),
+            origin: Arc::downgrade(&self.inner),
             source,
             start_ms: first_arrival,
             end_ms: end_of_clip,
@@ -654,6 +936,7 @@ impl Recorder {
             first_keyframe,
             speaking_timeline,
             speaking_users: speaking_users_set.into_iter().collect(),
+            shorter,
         })
     }
 }
@@ -661,6 +944,7 @@ impl Recorder {
 impl Inner {
     /// Frees the pictures and the audio but keeps the source, as when clipping is turned off during a stream.
     fn free_media(&mut self) {
+        self.spill.stop();
         self.video.clear();
         self.application.clear();
         self.voices.clear();
@@ -729,6 +1013,7 @@ impl Tap {
             .push(now, frame.timestamp, frame.keyframe, &frame.data);
         let (length, max) = (inner.length_ms, inner.max_bytes);
         inner.video.evict(now, length, max);
+        inner.spill(&self.recorder.inner, now);
     }
 
     /// Interleaved samples at 48 kHz that were captured just now: stereo for the stream audio, mono for the voice.
@@ -791,7 +1076,7 @@ impl Drop for TapGuard {
 
 /// A cut window, ready to be written.
 pub struct Snapshot {
-    origin: std::sync::Weak<Mutex<Inner>>,
+    origin: Weak<Mutex<Inner>>,
     pub source: SourceInfo,
     /// The steady-clock times the window covers.
     pub start_ms: u64,
@@ -806,11 +1091,14 @@ pub struct Snapshot {
     pub speaking_timeline: Vec<serde_json::Value>,
     /// User IDs who spoke or contributed a voice track during `[start_ms, end_ms]`.
     pub speaking_users: Vec<u64>,
+    /// The clip begins later than asked, because video before it could not be read back from the disk.
+    pub shorter: bool,
 }
 
 impl Snapshot {
     /// Writes the clip to `path` (its folder is created) through a temporary file next to it, so a failed save never
     /// leaves a half file under the clip's name. `meta.length` is set to the clip's length. Returns the size in bytes.
+    /// After an error that [`is_lost_video`], a new snapshot of the same time gives the part that can still be read.
     pub fn write(&self, path: &Path, meta: &mut ClipMetadata) -> io::Result<u64> {
         meta.length = self.duration_ms;
         if let Some(folder) = path.parent() {
@@ -850,6 +1138,11 @@ impl Snapshot {
             && let Err(error) = fs::remove_file(&part)
         {
             warn!("could not remove the unfinished clip: {error}");
+        }
+        if result.as_ref().is_err_and(is_lost_video)
+            && let Some(origin) = self.origin.upgrade()
+        {
+            lose(&origin, &self.video.samples);
         }
         result
     }
@@ -991,8 +1284,12 @@ mod tests {
         tap.push_audio(Track::Application, &vec![0.1; 1920 * 3]);
         let (video, application, _) = recorder.held();
         assert!(video > 0 && application > 0);
+        // 128 kb/s is 320 bytes for a packet of 20 ms, less for an easy sound.
+        let audio = recorder.held_audio_bytes();
+        assert!(audio > application * 50 && audio < 8_000, "{audio}");
         recorder.configure(false, 30_000);
         assert_eq!(recorder.held(), (0, 0, 0));
+        assert_eq!(recorder.held_audio_bytes(), 0);
         // And the tap records nothing while it is off.
         tap.push_video(&dc_media::EncodedFrame {
             data: vec![0, 0, 0, 1, 0x65, 1],
@@ -1246,5 +1543,309 @@ mod tests {
             recorder2.take_due_autoclip_at(33_000).is_none(),
             "expired trigger must not fire late"
         );
+    }
+}
+
+#[cfg(test)]
+mod disk_tests {
+    use super::*;
+    use crate::disk::tests::{FakeDrive, gone, place};
+    use std::time::{Duration, Instant};
+
+    const LENGTH_MS: u64 = 10_000;
+    const STEP_MS: u64 = 50;
+    const LIMITS: Limits = Limits { start: 60_000, block: 16_000, kept_ms: 500 };
+
+    /// The same pictures for two recorders: 20 a second of changing size, and a keyframe every second.
+    struct Pictures {
+        keyframe: Vec<u8>,
+        state: u32,
+        count: u32,
+    }
+
+    impl Pictures {
+        fn new() -> Self {
+            let mut generator = dc_media::synthetic::Generator::new(320, 180, 10, 400_000).unwrap();
+            Self { keyframe: generator.next(true).unwrap().unwrap().data, state: 0x9E37_79B9, count: 0 }
+        }
+
+        fn next(&mut self) -> (dc_media::EncodedFrame, u64) {
+            let index = self.count;
+            self.count += 1;
+            let keyframe = index.is_multiple_of(20);
+            let mut data = if keyframe { self.keyframe.clone() } else { vec![0, 0, 0, 1, 0x41] };
+            self.state = self.state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let size = data.len() + 400 + (self.state >> 16) as usize % 1_400;
+            // No zeros: they could look like a start code.
+            data.extend((data.len()..size).map(|at| (at as u32 ^ self.state) as u8 | 1));
+            let frame = dc_media::EncodedFrame {
+                data,
+                keyframe,
+                timestamp: index * 90 * STEP_MS as u32,
+                codec: dc_media::VideoCodec::H264,
+            };
+            (frame, 1_000 + u64::from(index) * STEP_MS)
+        }
+    }
+
+    /// A recorder with the disk, beside one that keeps everything in memory and is the truth.
+    struct Pair {
+        disk: &'static Recorder,
+        memory: &'static Recorder,
+        taps: [Tap; 2],
+        pictures: Pictures,
+        now: u64,
+    }
+
+    impl Pair {
+        fn new(drive: Option<Arc<dyn Drive>>) -> Self {
+            let (disk, memory) = (standalone(), standalone());
+            disk.lock().spill.limits = LIMITS;
+            disk.set_drive(drive);
+            for recorder in [disk, memory] {
+                recorder.configure(true, LENGTH_MS);
+            }
+            Self { disk, memory, taps: [disk.attach(), memory.attach()], pictures: Pictures::new(), now: 0 }
+        }
+
+        fn push(&mut self) {
+            let (frame, now) = self.pictures.next();
+            for tap in &self.taps {
+                tap.push_video_at(&frame, now);
+            }
+            self.now = now;
+        }
+
+        /// Records on, and waits for the writer after every picture.
+        fn record(&mut self, seconds: u64) {
+            for _ in 0..seconds * 1_000 / STEP_MS {
+                self.push();
+                let began = Instant::now();
+                while self.disk.lock().writing() {
+                    assert!(began.elapsed() < Duration::from_secs(10), "the writer is stuck");
+                    std::thread::yield_now();
+                }
+            }
+        }
+
+        fn same_clip(&self) {
+            let (disk, memory) = (self.disk.snapshot_at(self.now).unwrap(), self.memory.snapshot_at(self.now).unwrap());
+            assert!(!disk.shorter);
+            assert!(written(&disk) == written(&memory), "the clips differ");
+        }
+
+        fn in_memory(&self) -> usize {
+            self.disk.held().0
+        }
+    }
+
+    impl Inner {
+        /// Whether pictures were handed to the writer that are not in the file yet.
+        fn writing(&self) -> bool {
+            matches!(self.spill.state, Spilling::Yes(_)) && self.video.waits_for_file()
+        }
+    }
+
+    /// The clip's file, byte for byte. The ring does not learn of it, so it keeps reading from the buffer's own file.
+    fn written(snapshot: &Snapshot) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        mp4::write_indexed(&mut bytes, &snapshot.video, &snapshot.audio, b"{}", |_| ()).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn a_clip_is_the_same_from_the_disk_while_blocks_are_used_again() {
+        let drive = Arc::new(FakeDrive::default());
+        let mut pair = Pair::new(Some(drive.clone()));
+        pair.record(12);
+        for _ in 0..8 {
+            pair.record(7);
+            pair.same_clip();
+            // What is newer than half a second, a block that is not full, and nothing else.
+            assert!(pair.in_memory() < 45_000, "{}", pair.in_memory());
+            assert!(pair.disk.disk_use().bytes > 150_000);
+        }
+        // More than a minute went through a file that holds the eleven seconds of the buffer.
+        let (written, held) = (drive.faults.writes.load(Ordering::SeqCst) * LIMITS.block, pair.memory.held().0);
+        assert!(written > held * 4, "{written} of {held}");
+        assert!(drive.bytes.lock().unwrap().len() < held * 3 / 2);
+        assert_eq!(drive.files.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_short_recording_makes_no_file() {
+        let drive = Arc::new(FakeDrive::default());
+        let mut pair = Pair::new(Some(drive.clone()));
+        pair.disk.configure(true, 1_000);
+        pair.record(30);
+        assert_eq!(pair.disk.disk_use(), DiskUse { on: true, bytes: 0, trouble: None });
+        assert_eq!(drive.files.load(Ordering::SeqCst), 0);
+        // Over the limit once, it stays on the disk until the length changes, also when it takes less again.
+        pair.disk.configure(true, LENGTH_MS);
+        pair.record(12);
+        pair.disk.lock().spill.limits.start = usize::MAX;
+        pair.record(12);
+        assert!(pair.in_memory() < 45_000);
+        pair.disk.configure(true, LENGTH_MS + 1);
+        pair.record(12);
+        assert_eq!(pair.disk.disk_use().bytes, 0);
+    }
+
+    #[test]
+    fn a_snapshot_keeps_its_video_while_the_ring_goes_on() {
+        let drive = Arc::new(FakeDrive::default());
+        let mut pair = Pair::new(Some(drive));
+        pair.record(15);
+        let (disk, memory) = (pair.disk.snapshot_at(pair.now).unwrap(), pair.memory.snapshot_at(pair.now).unwrap());
+        pair.record(30);
+        pair.same_clip();
+        for tap in &pair.taps {
+            tap.finish();
+        }
+        assert!(written(&disk) == written(&memory));
+    }
+
+    #[test]
+    fn a_clip_saved_while_a_block_is_written_is_whole() {
+        let drive = Arc::new(FakeDrive::default());
+        let mut pair = Pair::new(Some(drive.clone()));
+        pair.record(12);
+        drive.faults.stuck.store(true, Ordering::SeqCst);
+        // The drive takes nothing for longer than the buffer is: no push waits, and no picture is missing.
+        let began = Instant::now();
+        for _ in 0..30 * 1_000 / STEP_MS {
+            pair.push();
+        }
+        assert!(began.elapsed() < Duration::from_secs(5));
+        pair.same_clip();
+        assert_eq!(pair.disk.disk_use(), DiskUse { on: true, bytes: 0, trouble: None });
+        assert_eq!(pair.in_memory(), pair.memory.held().0);
+        drive.faults.stuck.store(false, Ordering::SeqCst);
+        // The blocks that waited are for pictures the ring dropped; the next ones are used.
+        let began = Instant::now();
+        while pair.disk.disk_use().bytes == 0 {
+            assert!(began.elapsed() < Duration::from_secs(10));
+            pair.push();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        pair.record(10);
+        pair.same_clip();
+        assert!(pair.in_memory() < 45_000);
+    }
+
+    #[test]
+    fn a_failing_drive_leaves_the_video_in_memory_and_is_tried_again_after_a_minute() {
+        let drive = Arc::new(FakeDrive::default());
+        let mut pair = Pair::new(Some(drive.clone()));
+        drive.faults.fails_from.store(7, Ordering::SeqCst);
+        pair.record(30);
+        pair.same_clip();
+        assert_eq!(pair.disk.disk_use(), DiskUse { on: true, bytes: 0, trouble: Some(Trouble::Write) });
+        assert_eq!(pair.in_memory(), pair.memory.held().0);
+        let (writes, files) = (&drive.faults.writes, &drive.files);
+        assert_eq!((writes.load(Ordering::SeqCst), files.load(Ordering::SeqCst)), (7, 1));
+        pair.record(60);
+        assert_eq!((writes.load(Ordering::SeqCst), files.load(Ordering::SeqCst)), (8, 2));
+        drive.faults.fails_from.store(0, Ordering::SeqCst);
+        pair.record(60);
+        pair.same_clip();
+        assert_eq!(pair.disk.disk_use().trouble, None);
+        assert!(pair.in_memory() < 45_000);
+    }
+
+    #[test]
+    fn a_full_or_read_only_drive_gets_no_file() {
+        let drive = Arc::new(FakeDrive::default());
+        drive.taken.store(u64::MAX - (1 << 30), Ordering::SeqCst);
+        let mut pair = Pair::new(Some(drive.clone()));
+        pair.record(20);
+        pair.same_clip();
+        assert_eq!(pair.disk.disk_use().trouble, Some(Trouble::Full));
+        drive.taken.store(0, Ordering::SeqCst);
+        drive.refuses.store(true, Ordering::SeqCst);
+        pair.record(60);
+        pair.same_clip();
+        assert_eq!(pair.disk.disk_use().trouble, Some(Trouble::NoFile));
+        assert_eq!((pair.in_memory(), drive.files.load(Ordering::SeqCst)), (pair.memory.held().0, 0));
+        drive.refuses.store(false, Ordering::SeqCst);
+        pair.record(61);
+        pair.same_clip();
+        assert!(pair.in_memory() < 45_000);
+    }
+
+    #[test]
+    fn video_that_cannot_be_read_back_makes_the_clip_shorter_and_says_so() {
+        let drive = Arc::new(FakeDrive::default());
+        let mut pair = Pair::new(Some(drive.clone()));
+        pair.record(10);
+        // The first blocks of the file are the oldest video: the ring did not wrap yet.
+        drive.faults.unreadable_before.store(LIMITS.block as u64 * 5, Ordering::SeqCst);
+        let clip = pair.disk.snapshot_at(pair.now).unwrap();
+        assert!(clip.shorter && clip.video.samples[0].sync);
+        let whole = pair.memory.snapshot_at(pair.now).unwrap();
+        let (short, all) = (clip.video.samples.len(), whole.video.samples.len());
+        assert!(short < all - 60 && short > 40, "{short} of {all}");
+        // It is exactly the end of the whole clip.
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        for (left, right) in clip.video.samples.iter().zip(&whole.video.samples[all - short..]) {
+            assert_eq!(left.data.read_into(&mut a).unwrap(), right.data.read_into(&mut b).unwrap());
+        }
+        let _ = written(&clip);
+        // The recording stays in memory from here on, also after a minute, and later clips are whole.
+        let writes = drive.faults.writes.load(Ordering::SeqCst);
+        pair.record(90);
+        pair.same_clip();
+        assert_eq!(drive.faults.writes.load(Ordering::SeqCst), writes);
+        assert_eq!(pair.disk.disk_use(), DiskUse { on: true, bytes: 0, trouble: Some(Trouble::Read) });
+        // The next recording uses the disk again.
+        drive.faults.unreadable_before.store(0, Ordering::SeqCst);
+        for (tap, recorder) in pair.taps.iter_mut().zip([pair.disk, pair.memory]) {
+            tap.finish();
+            *tap = recorder.attach();
+        }
+        pair.record(20);
+        pair.same_clip();
+        assert!(pair.in_memory() < 45_000);
+    }
+
+    #[test]
+    fn video_lost_in_the_middle_of_a_save_gives_an_error_and_then_what_is_left() {
+        let drive = Arc::new(FakeDrive::default());
+        let mut pair = Pair::new(Some(drive.clone()));
+        pair.record(10);
+        let clip = pair.disk.snapshot_at(pair.now).unwrap();
+        assert!(!clip.shorter);
+        drive.faults.unreadable_before.store(LIMITS.block as u64 * 5, Ordering::SeqCst);
+        let path = std::env::temp_dir().join(format!("dc-clips-lost-{}.mp4", std::process::id()));
+        let mut meta = ClipMetadata::new_manual("1".into(), 1, String::new(), Vec::new());
+        let error = clip.write(&path, &mut meta).unwrap_err();
+        assert!(is_lost_video(&error));
+        assert!(!path.exists() && !path.with_extension("mp4.part").exists());
+        let rest = pair.disk.snapshot_at(pair.now).unwrap();
+        assert!(rest.shorter && rest.video.samples.len() > 40);
+        rest.write(&path, &mut meta).unwrap();
+        fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn switching_the_disk_off_brings_the_video_back_and_deletes_the_file() {
+        let place = place("switch");
+        let mut pair = Pair::new(Some(Arc::new(place.clone())));
+        pair.record(20);
+        pair.same_clip();
+        assert!(place.folder.exists() && pair.in_memory() < 45_000);
+        pair.disk.set_disk(None);
+        assert!(gone(&place.folder));
+        assert_eq!(pair.in_memory(), pair.memory.held().0);
+        pair.same_clip();
+        pair.disk.set_disk(Some(place.clone()));
+        pair.record(5);
+        pair.same_clip();
+        assert!(place.folder.exists() && pair.in_memory() < 45_000);
+        // And when the recording stops.
+        for tap in &pair.taps {
+            tap.finish();
+        }
+        assert!(gone(&place.folder));
     }
 }

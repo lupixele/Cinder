@@ -67,38 +67,18 @@ pub(super) enum Silence {
 impl Silence {
     /// The notice's title and body. `keys` is the save keybind.
     pub(super) fn text(&self, keys: &str) -> (String, String) {
-        let nothing = "No clip saved".to_owned();
+        let nothing = dc_intl::tr("No clip saved").to_owned();
+        let with = |key: &str, name: &str| dc_intl::msg!(key, name = name, keys = keys);
         match self {
-            Silence::NoFolder => (nothing, "Choose where clips are saved in Settings, Clips.".to_owned()),
-            Silence::OnlyStreams => (
-                nothing,
-                "You are not streaming. Turn on \"Record clips without streaming\" in Settings, Clips to clip any game."
-                    .to_owned(),
-            ),
-            Silence::NoGame => (
-                nothing,
-                format!("There is no game in front. Press {keys} while you are in the game."),
-            ),
-            Silence::NowRecordingUnknown(name) => (
-                format!("Recording {name} from now on"),
-                format!(
-                    "It is not on the game list, so nothing was recorded until now. Press {keys} again to save a clip. Click here to always record it."
-                ),
-            ),
-            Silence::NowRecording(name) => (
-                format!("Recording {name} from now on"),
-                format!("The recording had not started yet. Press {keys} again to save a clip."),
-            ),
-            Silence::NoPicture(name) => (
-                nothing,
-                format!("No picture of {name} arrives. Set the game to borderless or windowed and try again."),
-            ),
-            Silence::JustStarted => (
-                nothing,
-                "The recording has only just started. Try again in a few seconds.".to_owned(),
-            ),
-            Silence::Failed(why) => (nothing, format!("The recording could not start: {why}")),
-            Silence::TooManySaves => (nothing, "The clips before it are still being saved.".to_owned()),
+            Silence::NoFolder => (nothing, dc_intl::t("clips.no-folder").to_owned()),
+            Silence::OnlyStreams => (nothing, dc_intl::t("clips.only-streams").to_owned()),
+            Silence::NoGame => (nothing, with("clips.no-game", "")),
+            Silence::NowRecordingUnknown(name) => (with("clips.now-recording", name), with("clips.now-unknown", name)),
+            Silence::NowRecording(name) => (with("clips.now-recording", name), with("clips.now-started", name)),
+            Silence::NoPicture(name) => (nothing, with("clips.no-picture", name)),
+            Silence::JustStarted => (nothing, dc_intl::t("clips.just-started").to_owned()),
+            Silence::Failed(why) => (nothing, dc_intl::msg!("clips.not-started", why = dc_intl::tr(why))),
+            Silence::TooManySaves => (nothing, dc_intl::t("clips.busy").to_owned()),
         }
     }
 }
@@ -229,6 +209,7 @@ impl Engine {
     /// `setClipsRecordingEnabled` and `setClipBufferLength`: the recorder keeps the stream's last `clipsLength` while
     /// clipping is on for this account, and nothing otherwise.
     pub(super) fn configure(&self, settings: &ClipsSettings) {
+        dc_clips::recorder().set_disk(disk_place(settings));
         dc_clips::recorder().configure(
             settings.clips_enabled && self.listed.get(),
             settings.clips_length.millis(),
@@ -292,6 +273,12 @@ impl Engine {
     }
 }
 
+/// Where the older video of a long recording goes, unless it is switched off.
+fn disk_place(settings: &ClipsSettings) -> Option<dc_clips::DiskPlace> {
+    let folder = crate::storage::clip_buffer_folder().filter(|_| settings.buffer_on_disk)?;
+    Some(dc_clips::DiskPlace { folder, free: crate::storage::free_bytes })
+}
+
 /// The wall clock in milliseconds since the Unix epoch.
 fn epoch_ms() -> u64 {
     std::time::SystemTime::now()
@@ -332,22 +319,61 @@ fn thumbnail(first_unit: &[u8]) -> String {
 /// What the save thread hands back.
 struct Saved {
     clip: Clip,
+    /// The clip begins later than it should: video before it could not be read from the drive.
+    shorter: bool,
 }
 
 enum SaveFailure {
     /// `buffer_warming_up`: no keyframe held yet.
     WarmingUp,
+    /// Video of the buffer could not be read from the drive. What is left of it can still be saved.
+    Lost(String),
     Error(String),
 }
 
-/// Cuts the window, populates speaking participants/timeline/auto-clip metadata, makes the thumbnail,
-/// and writes the file. Runs off the interface thread.
+/// How often a save begins again with what is left of the video.
+const SAVE_TRIES: usize = 3;
+
+/// Saves the window that ends now. Runs off the interface thread.
 fn run_save(
     dir: PathBuf,
-    mut meta: ClipMetadata,
+    meta: ClipMetadata,
     auto_trigger: Option<dc_clips::AutoClipTrigger>,
 ) -> Result<Saved, SaveFailure> {
-    let snapshot = match dc_clips::recorder().snapshot() {
+    let recorder = dc_clips::recorder();
+    save_window(recorder, dc_clips::now_ms(), &dir, &meta, auto_trigger.as_ref())
+}
+
+fn save_window(
+    recorder: &dc_clips::Recorder,
+    end: u64,
+    dir: &Path,
+    meta: &ClipMetadata,
+    auto_trigger: Option<&dc_clips::AutoClipTrigger>,
+) -> Result<Saved, SaveFailure> {
+    let mut tries = 1;
+    loop {
+        match try_save(recorder, end, dir, meta.clone(), auto_trigger) {
+            Err(SaveFailure::Lost(error)) if tries < SAVE_TRIES => {
+                tracing::warn!("clips: saving what is left of the video: {error}");
+                tries += 1;
+            }
+            Err(SaveFailure::Lost(error)) => return Err(SaveFailure::Error(error)),
+            result => return result,
+        }
+    }
+}
+
+/// Cuts the window, populates speaking participants/timeline/auto-clip metadata, makes the thumbnail,
+/// and writes the file.
+fn try_save(
+    recorder: &dc_clips::Recorder,
+    end: u64,
+    dir: &Path,
+    mut meta: ClipMetadata,
+    auto_trigger: Option<&dc_clips::AutoClipTrigger>,
+) -> Result<Saved, SaveFailure> {
+    let snapshot = match recorder.snapshot_at(end) {
         Ok(snapshot) => snapshot,
         Err(SnapshotError::WarmingUp) => return Err(SaveFailure::WarmingUp),
         Err(other) => return Err(SaveFailure::Error(other.to_string())),
@@ -396,21 +422,25 @@ fn run_save(
     let path = dir.join(dc_clips::file_name(&meta.application_name, &meta.id));
     let size = snapshot
         .write(&path, &mut meta)
-        .map_err(|error| SaveFailure::Error(format!("could not write the clip: {error}")))?;
+        .map_err(|error| {
+            let message = format!("could not write the clip: {error}");
+            if dc_clips::is_lost_video(&error) { SaveFailure::Lost(message) } else { SaveFailure::Error(message) }
+        })?;
     Ok(Saved {
         clip: Clip {
             meta,
             filepath: path,
             size_bytes: size,
         },
+        shorter: snapshot.shorter,
     })
 }
 
 /// Quiet toast shown when an auto clip finishes saving.
 fn auto_clip_toast(kind: dc_clips::SignalKind) -> &'static str {
     match kind {
-        dc_clips::SignalKind::Shouting => "Auto Clip saved (Shouting)",
-        dc_clips::SignalKind::Laughter => "Auto Clip saved (LOL)",
+        dc_clips::SignalKind::Shouting => dc_intl::tr("Auto Clip saved (Shouting)"),
+        dc_clips::SignalKind::Laughter => dc_intl::tr("Auto Clip saved (LOL)"),
     }
 }
 
@@ -440,6 +470,15 @@ pub(super) struct ClipMicSituation {
     pub in_voice_call: bool,
     /// An account session is active with a known user id (not logged out, switching, or quitting).
     pub session_active: bool,
+}
+
+/// The toast for what the clip microphone has to tell, and whether it is good news.
+fn clip_mic_toast(notice: dc_voice::ClipMicNotice) -> (&'static str, bool) {
+    match notice {
+        dc_voice::ClipMicNotice::Unavailable(_) => (dc_intl::t("clips.mic-failed"), false),
+        dc_voice::ClipMicNotice::Lost => (dc_intl::t("clips.mic-lost"), false),
+        dc_voice::ClipMicNotice::Back => (dc_intl::t("clips.mic-back"), true),
+    }
 }
 
 /// Whether standalone no-stream clip capture should hold the user's microphone open.
@@ -599,7 +638,7 @@ impl Root {
     }
 
     /// Opens or closes the standalone clip microphone to match [`should_open_clip_mic`], syncs
-    /// mute state, and surfaces any once-per-outage open failure as a toast.
+    /// mute state, and says in a toast when it is gone and when it is back.
     pub(in crate::ui) fn clips_sync_mic(&mut self, cx: &mut Context<Self>) {
         let situation = self.clips_mic_situation();
         if !should_open_clip_mic(&situation) {
@@ -614,15 +653,11 @@ impl Root {
         if let Some(mic) = &self.clips.engine.mic {
             if mic.user_id() == user_id {
                 mic.set_muted(muted);
-                if let Some(error) = mic.take_failure() {
-                    self.clips
-                        .engine
-                        .note(format!("clip mic unavailable: {error}"));
+                if let Some(notice) = mic.take_notice() {
+                    self.clips.engine.note(format!("clip mic: {notice:?}"));
                     if !crate::storage::is_capture_run() {
-                        self.show_app_toast(
-                            "Could not open microphone; clips will continue without your voice",
-                            cx,
-                        );
+                        let (text, good) = clip_mic_toast(notice);
+                        self.put_app_toast(text.to_owned(), good, cx);
                     }
                 }
                 return;
@@ -672,7 +707,7 @@ impl Root {
                         .note(format!("clip mic could not start: {error}"));
                     if !crate::storage::is_capture_run() {
                         self.show_app_toast(
-                            "Could not open microphone; clips will continue without your voice",
+                            dc_intl::t("clips.mic-failed"),
                             cx,
                         );
                     }
@@ -1389,7 +1424,7 @@ impl Root {
                 .report_auto_error("No clips storage location is configured".to_owned())
                 && !crate::storage::is_capture_run()
             {
-                self.show_app_toast("Auto Clip failed: choose a clips storage folder", cx);
+                self.show_app_toast(dc_intl::tr("Auto Clip failed: choose a clips storage folder"), cx);
             }
             cx.notify();
             return;
@@ -1488,7 +1523,7 @@ impl Root {
     ) {
         let is_auto = auto_toast.is_some();
         match result {
-            Ok(Saved { clip }) => {
+            Ok(Saved { clip, shorter }) => {
                 self.clips.engine.note(format!(
                     "CLIPS_SAVE_CLIP id={id} file={} bytes={} lengthMs={}",
                     clip.filepath.display(),
@@ -1496,18 +1531,24 @@ impl Root {
                     clip.meta.length
                 ));
                 self.clips.engine.clip_saved(clip);
+                let short = shorter.then(|| {
+                    dc_intl::tr("Clip saved, but it is shorter: part of the recording could not be read from the drive")
+                });
+                let quiet = crate::storage::is_capture_run();
                 if let Some(toast_msg) = auto_toast {
                     self.clips.engine.clear_auto_error();
                     self.clips.engine.last_error = None;
                     self.clips_prune_auto_clips(cx);
                     self.clips_after_save(cx);
-                    if !crate::storage::is_capture_run() {
-                        self.show_app_toast(toast_msg, cx);
+                    if !quiet {
+                        self.show_app_toast(short.unwrap_or(toast_msg), cx);
                     }
                 } else {
                     self.clips_after_save(cx);
-                    if !crate::storage::is_capture_run() {
-                        self.show_success_toast("Clip saved".to_owned(), cx);
+                    if let Some(short) = short.filter(|_| !quiet) {
+                        self.show_app_toast(short, cx);
+                    } else if !quiet {
+                        self.show_success_toast(dc_intl::tr("Clip saved").to_owned(), cx);
                     }
                 }
             }
@@ -1527,7 +1568,7 @@ impl Root {
                     self.clips_say(&Silence::JustStarted, cx);
                 }
             }
-            Err(SaveFailure::Error(message)) => {
+            Err(SaveFailure::Lost(message) | SaveFailure::Error(message)) => {
                 // `CLIPS_SAVE_CLIP_ERROR`: the sound stops, `clip_error` plays for manual clips.
                 if let Some(sound) = sound {
                     sound.stop();
@@ -1541,7 +1582,7 @@ impl Root {
                     if self.clips.engine.report_auto_error(message)
                         && !crate::storage::is_capture_run()
                     {
-                        self.show_app_toast("Unable to save auto clip", cx);
+                        self.show_app_toast(dc_intl::tr("Unable to save auto clip"), cx);
                     }
                 } else {
                     crate::sounds::play_with("clip_error", SAVE_SOUND_VOLUME, Output::Default);
@@ -1550,7 +1591,7 @@ impl Root {
                         .engine
                         .note("notification \"Unable to save clip\" (not drawn: no capture of it)");
                     if !crate::storage::is_capture_run() {
-                        self.show_app_toast("Unable to save clip", cx);
+                        self.show_app_toast(dc_intl::tr("Unable to save clip"), cx);
                         self.overlay_clip_notice("1ZbZuh", cx);
                     }
                     self.clips.engine.last_error = Some(message);
@@ -1610,6 +1651,56 @@ impl Root {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_switch_decides_whether_the_buffer_has_a_place_on_the_disk() {
+        let mut settings = ClipsSettings { buffer_on_disk: true, ..Default::default() };
+        let place = disk_place(&settings).expect("a place while it is on");
+        assert!(place.folder.ends_with("clip-buffer"));
+        assert!((place.free)(&std::env::temp_dir()).unwrap() > 0);
+        settings.buffer_on_disk = false;
+        assert!(disk_place(&settings).is_none());
+    }
+
+    #[test]
+    fn a_save_that_finds_lost_video_writes_the_rest_and_says_that_it_is_shorter() {
+        let recorder = dc_clips::standalone();
+        recorder.configure(true, 10_000);
+        let tap = recorder.attach();
+        let mut generator = dc_media::synthetic::Generator::new(160, 96, 10, 400_000).unwrap();
+        for index in 0..40u64 {
+            let mut frame = generator.next(index % 10 == 0).unwrap().expect("a picture");
+            frame.timestamp = index as u32 * 9_000;
+            tap.push_video_at(&frame, 1_000 + index * 100);
+        }
+        let dir = std::env::temp_dir().join(format!("gravecord-clip-shorter-{}", std::process::id()));
+        let save = |id: &str| {
+            let meta = ClipMetadata::new_manual(id.into(), 1, String::new(), Vec::new());
+            save_window(recorder, 4_900, &dir, &meta, None)
+        };
+        let Ok(whole) = save("whole") else { panic!("the first clip is saved") };
+        assert!(!whole.shorter);
+        // The buffer reads what it saved from the clip now. Change a picture of its second second.
+        let path = &whole.clip.filepath;
+        let index = dc_clips::mp4::read_video_index(&mut std::fs::File::open(path).unwrap()).unwrap();
+        let mut bytes = std::fs::read(path).unwrap();
+        bytes[index.samples[15].offset as usize + 4] ^= 1;
+        std::fs::write(path, &bytes).unwrap();
+        let Ok(rest) = save("rest") else { panic!("what is left is saved") };
+        assert!(rest.shorter);
+        assert_eq!((whole.clip.meta.length, rest.clip.meta.length), (4_000, 2_000));
+        assert!(dc_clips::load_file(&rest.clip.filepath).is_some());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_clip_microphone_that_is_back_gets_a_message_of_its_own() {
+        use dc_voice::ClipMicNotice::{Back, Lost, Unavailable};
+        let [failed, lost, back] = [Unavailable("no"), Lost, Back].map(clip_mic_toast);
+        assert!(!failed.1 && !lost.1 && back.1);
+        assert!(failed.0 != lost.0 && lost.0 != back.0);
+        assert!(lost.0.contains("until it is back"));
+    }
 
     fn clip(id: &str, candidate: bool) -> Clip {
         let mut meta = ClipMetadata::new_manual(id.into(), 1, "G".into(), vec![]);

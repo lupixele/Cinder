@@ -569,12 +569,30 @@ struct TokenSource {
     spans: Vec<TokenSpan>,
 }
 
+/// The text of an empty field. A message or key is looked up at each paint, so it follows the interface language.
+#[derive(Clone, Debug, PartialEq)]
+enum Placeholder {
+    Text(SharedString),
+    /// An en-US text (`dc_intl::tr`).
+    Message(&'static str),
+    /// A catalog key (`dc_intl::t`).
+    Key(&'static str),
+}
+
+impl Placeholder {
+    fn shown(&self) -> SharedString {
+        match self {
+            Placeholder::Text(text) => text.clone(),
+            Placeholder::Message(message) => dc_intl::tr(message).into(),
+            Placeholder::Key(key) => dc_intl::t(key).into(),
+        }
+    }
+}
+
 pub struct Editor {
     focus: FocusHandle,
     buffer: TextBuffer,
-    placeholder: SharedString,
-    /// An en-US message shown as the placeholder in the current interface language, read at each paint.
-    placeholder_message: Option<&'static str>,
+    placeholder: Placeholder,
     ellipsis_placeholder: bool,
     style: Rc<EditorStyle>,
     laid: Rc<RefCell<Laid>>,
@@ -681,8 +699,7 @@ impl Editor {
         Self {
             focus,
             buffer: TextBuffer::default(),
-            placeholder: SharedString::default(),
-            placeholder_message: None,
+            placeholder: Placeholder::Text(SharedString::default()),
             ellipsis_placeholder: false,
             style: Rc::new(style),
             laid: Rc::default(),
@@ -1158,14 +1175,17 @@ impl Editor {
     }
 
     pub fn set_placeholder(&mut self, placeholder: String) {
-        self.placeholder = placeholder.into();
-        self.placeholder_message = None;
+        self.placeholder = Placeholder::Text(placeholder.into());
     }
 
     /// The placeholder is an en-US message (`dc_intl::tr`), so it follows the interface language while shown.
     pub fn set_placeholder_message(&mut self, message: &'static str) {
-        self.placeholder = message.into();
-        self.placeholder_message = Some(message);
+        self.placeholder = Placeholder::Message(message);
+    }
+
+    /// As `set_placeholder_message`, for a text that is chosen by its catalog key (`dc_intl::t`).
+    pub fn set_placeholder_key(&mut self, key: &'static str) {
+        self.placeholder = Placeholder::Key(key);
     }
 
     /// The font the field's text is drawn in. The message boxes, the fields with a formatting preview, take the page's
@@ -1194,11 +1214,7 @@ impl Editor {
             if self.style.placeholder_italic {
                 font.style = gpui::FontStyle::Italic;
             }
-            let hint = match self.placeholder_message {
-                Some(message) => SharedString::from(dc_intl::tr(message)),
-                None => self.placeholder.clone(),
-            };
-            (hint, font, self.style.placeholder.resolve())
+            (self.placeholder.shown(), font, self.style.placeholder.resolve())
         } else {
             (
                 SharedString::from(self.buffer.text().replace('\n', " ")),
@@ -2226,10 +2242,7 @@ impl Element for EditorElement {
                     && !editor.ellipsis_placeholder
                     && let Some(wrap_width) = width
                 {
-                    let hint = match editor.placeholder_message {
-                        Some(message) => SharedString::from(dc_intl::tr(message)),
-                        None => editor.placeholder.clone(),
-                    };
+                    let hint = editor.placeholder.shown();
                     if !hint.is_empty() {
                         let mut font = editor.text_font();
                         if editor.style.placeholder_italic {
@@ -2295,13 +2308,7 @@ impl Element for EditorElement {
                 editor.focus.clone(),
                 editor.style.clone(),
                 editor.laid.clone(),
-                editor
-                    .buffer
-                    .is_empty()
-                    .then(|| match editor.placeholder_message {
-                        Some(message) => SharedString::from(dc_intl::tr(message)),
-                        None => editor.placeholder.clone(),
-                    }),
+                editor.buffer.is_empty().then(|| editor.placeholder.shown()),
                 editor.buffer.selection(),
                 editor.buffer.caret(),
                 editor.enter_inserts_newline,
@@ -2473,14 +2480,8 @@ impl Element for EditorElement {
                     } else {
                         bounds.origin
                     };
-                    let _ = shaped.paint(
-                        origin,
-                        px(style.line_height),
-                        TextAlign::Left,
-                        None,
-                        window,
-                        cx,
-                    );
+                    let line_height = px(style.line_height);
+                    crate::ui::emoji_names::paint_line(&shaped, origin, line_height, window, cx);
                 }
             }
         }

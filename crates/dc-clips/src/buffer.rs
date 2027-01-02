@@ -6,12 +6,13 @@
 //!
 //! The native module's own ring is not in the bundle (plan section 4); this one meets the observable contract: the
 //! buffer holds `clipsLength` of the stream, a save cuts the newest window of that length.
+use crate::disk::{Block, Disk};
 use crate::mp4::{SampleBytes, VideoSample};
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::hash::Hasher;
-use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::io::{self, Write};
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 /// Milliseconds on the steady clock the buffer and the metadata timeline use (the media engine's
@@ -28,9 +29,10 @@ pub const MAX_VIDEO_BYTES: usize = 384 * 1024 * 1024;
 /// An SPS and a PPS NAL unit (without start codes).
 pub type ParameterSets = (Vec<u8>, Vec<u8>);
 
-/// A saved sample stays readable through an open handle if its clip is
-/// renamed, replaced by an edit or deleted. No path is reopened for a
-/// later save. Only frames already written to a finished clip can use this.
+/// A sample in memory, or in a file it is read from when a clip needs it: a
+/// finished clip, or the buffer's own file (`disk`). Both stay readable
+/// through an open handle if the clip is renamed, replaced by an edit or
+/// deleted. No path is reopened for a later save.
 #[derive(Clone, Debug)]
 pub struct VideoData(Storage);
 
@@ -38,11 +40,37 @@ pub struct VideoData(Storage);
 enum Storage {
     Memory(Arc<[u8]>),
     Saved {
-        reader: Arc<Mutex<File>>,
+        from: Arc<Source>,
         offset: u64,
         len: usize,
         checksum: u64,
     },
+}
+
+/// The file of a sample that is not in memory.
+enum Source {
+    Clip(File),
+    Buffer(Block),
+}
+
+impl std::fmt::Debug for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Source::Clip(_) => "Clip",
+            Source::Buffer(_) => "Buffer",
+        })
+    }
+}
+
+/// Video that left memory cannot be read from its file any more, or is not what was written.
+#[derive(Debug, thiserror::Error)]
+#[error("video of the buffer could not be read back: {0}")]
+struct LostVideo(String);
+
+/// Whether a clip could not be written because video of the buffer is lost. The recorder knows which by then, and its
+/// next snapshot is of what is left.
+pub fn is_lost_video(error: &io::Error) -> bool {
+    error.get_ref().is_some_and(|inner| inner.is::<LostVideo>())
 }
 
 impl VideoData {
@@ -59,8 +87,33 @@ impl VideoData {
     fn identity(&self) -> Identity {
         match &self.0 {
             Storage::Memory(data) => Identity::Memory(data.as_ptr()),
-            Storage::Saved { reader, offset, .. } => Identity::Saved(Arc::as_ptr(reader), *offset),
+            Storage::Saved { from, offset, .. } => Identity::Saved(Arc::as_ptr(from), *offset),
         }
+    }
+
+    /// Whether the buffer's own file has it.
+    pub(crate) fn in_buffer_file(&self) -> bool {
+        matches!(&self.0, Storage::Saved { from, .. } if matches!(**from, Source::Buffer(_)))
+    }
+
+    /// The samples of a block of the buffer's file, which has them one after the other.
+    pub(crate) fn stored(block: Block, samples: &[OlderSample]) -> Vec<VideoData> {
+        let mut offset = block.start();
+        let from = Arc::new(Source::Buffer(block));
+        samples
+            .iter()
+            .map(|sample| {
+                let len = sample.data.len();
+                let at = offset;
+                offset += len as u64;
+                VideoData(Storage::Saved {
+                    from: from.clone(),
+                    offset: at,
+                    len,
+                    checksum: checksum(&sample.data),
+                })
+            })
+            .collect()
     }
 }
 
@@ -90,23 +143,23 @@ impl VideoData {
         match &self.0 {
             Storage::Memory(bytes) => Ok(bytes),
             Storage::Saved {
-                reader,
+                from,
                 offset,
                 len,
                 checksum: expected,
             } => {
                 scratch.resize(*len, 0);
-                {
-                    let mut src = reader.lock().unwrap_or_else(|e| e.into_inner());
-                    src.seek(SeekFrom::Start(*offset))?;
-                    src.read_exact(scratch)?;
+                match &**from {
+                    Source::Clip(file) => file.get(scratch, *offset),
+                    Source::Buffer(block) => block.get(scratch, *offset),
                 }
+                .map_err(|e| io::Error::new(e.kind(), LostVideo(e.to_string())))?;
                 // Never silently splice unrelated data into another recording
                 // if an external editor overwrote this file in place.
                 if checksum(scratch) != *expected {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
-                        "saved video changed during the clip window",
+                        LostVideo("it has changed".to_owned()),
                     ));
                 }
                 Ok(scratch)
@@ -118,7 +171,7 @@ impl VideoData {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Identity {
     Memory(*const u8),
-    Saved(*const Mutex<File>, u64),
+    Saved(*const Source, u64),
 }
 
 pub(crate) struct SavedFrames(HashMap<Identity, VideoData>);
@@ -127,7 +180,7 @@ impl SavedFrames {
     /// Calculate checksums outside the recorder lock. A later snapshot
     /// only materializes the one keyframe needed for its thumbnail.
     pub(crate) fn new(reader: File, samples: &[VideoSample<VideoData>], offsets: Vec<u64>) -> Self {
-        let reader = Arc::new(Mutex::new(reader));
+        let from = Arc::new(Source::Clip(reader));
         let mut saved = HashMap::with_capacity(samples.len());
         for (sample, offset) in samples.iter().zip(offsets) {
             if sample.data.size_bytes() == 0 {
@@ -140,7 +193,7 @@ impl SavedFrames {
             saved.insert(
                 sample.data.identity(),
                 VideoData(Storage::Saved {
-                    reader: reader.clone(),
+                    from: from.clone(),
                     offset,
                     len: sample.data.size_bytes(),
                     checksum: signature,
@@ -164,11 +217,23 @@ pub struct VideoFrame {
     pub params: Option<ParameterSets>,
 }
 
+/// A picture that is old enough to leave memory. The places in the ring count from the first picture it ever held.
+pub(crate) struct OlderSample {
+    place: u64,
+    pub(crate) data: Arc<[u8]>,
+}
+
 #[derive(Default)]
 pub struct VideoRing {
     frames: VecDeque<VideoFrame>,
     bytes: usize,
     backed: usize,
+    /// How many pictures were dropped from the front: the place of the first one held.
+    dropped: u64,
+    /// The place up to which pictures were handed out to be written to the buffer's file.
+    handed_out: u64,
+    /// When the newest picture arrived that was dropped because its file could not be read.
+    lost_until: Option<u64>,
     last_timestamp: Option<u32>,
     pts: u64,
     last_params: Option<ParameterSets>,
@@ -202,6 +267,101 @@ impl VideoRing {
                 frame.data = replacement.clone();
             }
         }
+    }
+
+    /// The next pictures that arrived by `until_ms` and are still in memory, enough to fill a block of `size` bytes, and
+    /// the place to give to [`Self::hand_out`] once they are on their way. `None` while there are too few.
+    pub(crate) fn older(&self, until_ms: u64, size: usize) -> Option<(Vec<OlderSample>, u64)> {
+        let first = self.handed_out.max(self.dropped);
+        let (mut samples, mut bytes) = (Vec::new(), 0);
+        for (place, frame) in (first..).zip(self.frames.range((first - self.dropped) as usize..)) {
+            if frame.arrival_ms > until_ms {
+                return None;
+            }
+            // One that is larger than a block stays in memory.
+            if let Some(data) = frame.data.memory().filter(|data| (1..=size).contains(&data.len())) {
+                if bytes + data.len() > size {
+                    return Some((samples, place));
+                }
+                bytes += data.len();
+                samples.push(OlderSample { place, data: data.clone() });
+            }
+        }
+        None
+    }
+
+    /// The pictures before `place` are being written; 0 begins again with every one still in memory.
+    pub(crate) fn hand_out(&mut self, place: u64) {
+        self.handed_out = place;
+    }
+
+    fn at(&mut self, place: u64) -> Option<&mut VideoFrame> {
+        self.frames.get_mut(usize::try_from(place.checked_sub(self.dropped)?).ok()?)
+    }
+
+    /// Lets go of the pictures in memory that are in the buffer's file now, those the ring still holds.
+    pub(crate) fn use_stored(&mut self, samples: &[OlderSample], stored: Vec<VideoData>) {
+        for (sample, stored) in samples.iter().zip(stored) {
+            if let Some(frame) = self.at(sample.place)
+                && frame.data.memory().is_some_and(|held| Arc::ptr_eq(held, &sample.data))
+            {
+                frame.data = stored;
+                self.backed += sample.data.len();
+            }
+        }
+    }
+
+    /// Up to `most` pictures in the buffer's file, from `place` on.
+    pub(crate) fn in_file(&self, place: u64, most: usize) -> Vec<(u64, VideoData)> {
+        let from = place.max(self.dropped);
+        let frames = self.frames.range(((from - self.dropped) as usize).min(self.frames.len())..);
+        (from..)
+            .zip(frames)
+            .filter(|(_, frame)| frame.data.in_buffer_file())
+            .take(most)
+            .map(|(place, frame)| (place, frame.data.clone()))
+            .collect()
+    }
+
+    /// Whether a picture that was handed out is still in memory.
+    #[cfg(test)]
+    pub(crate) fn waits_for_file(&self) -> bool {
+        let out = self.handed_out.saturating_sub(self.dropped) as usize;
+        self.frames.iter().take(out).any(|frame| frame.data.memory().is_some())
+    }
+
+    /// Keeps a picture of the buffer's file in memory again.
+    pub(crate) fn use_memory(&mut self, place: u64, stored: &VideoData, bytes: Arc<[u8]>) {
+        if let Some(frame) = self.at(place)
+            && frame.data.identity() == stored.identity()
+        {
+            let len = bytes.len();
+            frame.data = VideoData(Storage::Memory(bytes));
+            self.backed -= len;
+        }
+    }
+
+    /// Bytes of video in the buffer's own file.
+    pub fn file_bytes(&self) -> usize {
+        self.frames
+            .iter()
+            .filter(|frame| frame.data.in_buffer_file())
+            .map(|frame| frame.data.size_bytes())
+            .sum()
+    }
+
+    /// Drops everything up to and with `data`, which cannot be read any more.
+    pub(crate) fn lose_through(&mut self, data: &VideoData) {
+        let Some(index) = self.frames.iter().position(|frame| frame.data.identity() == data.identity()) else {
+            return;
+        };
+        self.lost_until = Some(self.frames[index].arrival_ms);
+        self.drop_front(index + 1);
+    }
+
+    /// Whether pictures of the window ending at `end_ms` and reaching back `length_ms` are lost.
+    pub(crate) fn lost_any(&self, end_ms: u64, length_ms: u64) -> bool {
+        self.lost_until.is_some_and(|lost| lost > end_ms.saturating_sub(length_ms))
     }
 
     pub fn has_keyframe(&self) -> bool {
@@ -283,6 +443,7 @@ impl VideoRing {
     }
 
     fn drop_front(&mut self, count: usize) {
+        self.dropped += count as u64;
         for frame in self.frames.drain(..count) {
             self.bytes -= frame.data.size_bytes();
             if frame.data.memory().is_none() {
@@ -348,6 +509,12 @@ impl AudioRing {
 
     pub fn is_empty(&self) -> bool {
         self.packets.is_empty()
+    }
+
+    /// Bytes the ring holds: its slots and the packets' own memory.
+    pub fn bytes(&self) -> usize {
+        let packets: usize = self.packets.iter().map(|packet| packet.data.capacity()).sum();
+        self.packets.capacity() * size_of::<AudioPacket>() + packets
     }
 
     pub fn clear(&mut self) {

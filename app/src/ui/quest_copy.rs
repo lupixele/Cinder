@@ -7,8 +7,8 @@
 //! `resolve_cta` and `platform_menu_options` implement the Quest CTA matrix of module 452411 across every
 //! `QuestCtaState` (`UA` of module 79545) and `CtaSurface` (`V3`).
 
+use chrono::DateTime;
 use dc_state::local_time::ToLocal as _;
-use chrono::{DateTime, Datelike};
 use dc_intl::Arg;
 use dc_state::quests::{
     ActivePlatformScreen, ConsolePlatform, ORBS_INTRO_QUEST_ID, Quest, QuestCtaState,
@@ -97,7 +97,7 @@ pub fn format_short_date(iso: &str) -> String {
         .ok()
         .map(|dt| {
             let local = dt.to_local();
-            format!("{}/{}/{}", local.month(), local.day(), local.year())
+            super::timestamps::date_words(local.date_naive(), "yMd")
         })
         .unwrap_or_default()
 }
@@ -108,7 +108,7 @@ pub fn format_month_day(iso: &str) -> String {
         .ok()
         .map(|dt| {
             let local = dt.to_local();
-            format!("{}/{}", local.month(), local.day())
+            super::timestamps::date_words(local.date_naive(), "Md")
         })
         .unwrap_or_default()
 }
@@ -751,7 +751,7 @@ pub fn bar_title(
         return dc_intl::t("2+opCy").to_owned();
     }
     if quest.is_enrolled() && pct > 0. {
-        let pct_text = format!("{}%", (pct * 100.).floor() as u64);
+        let pct_text = dc_intl::percent((pct * 100.).floor());
         return dc_intl::format(
             "lVZaXD",
             &[("percent", Arg::Str(std::borrow::Cow::Borrowed(&pct_text)))],

@@ -1,7 +1,8 @@
 //! The colour picker popout (module 508274, `T`): a saturation and brightness box, a hue slider, a hex field with
 //! its "#" and the eyedropper, and the suggested swatches. Used by the banner colour, the profile theme swatches
 //! (module 927071 `iC` / `iQ` / `iy`), the display name style editor, and the role editor's Custom Color button and
-//! gradient stops (module 48736 renders `VN` without suggestions or eyedropper there).
+//! gradient stops (module 48736 renders `VN` without suggestions or eyedropper there). Not in the pinned client: a
+//! plugin setting that holds a colour opens it too.
 
 use super::{Mode, text};
 use crate::editor::{Editor, EditorEvent};
@@ -29,6 +30,16 @@ pub(in crate::ui) enum Target {
     RoleCustom,
     /// The nth stop of the role editor's gradient strip (module 48736 `k`).
     RoleStop(usize),
+    Plugin(PluginColour),
+}
+
+/// A plugin setting that holds a colour, or a colour field in a row of a list setting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::ui) struct PluginColour {
+    pub id: &'static str,
+    pub key: &'static str,
+    /// The row and its field.
+    pub row: Option<(usize, &'static str)>,
 }
 
 impl Target {
@@ -97,6 +108,8 @@ impl State {
             let mut editor = Editor::new(crate::ui::editor_style(), cx);
             editor.set_scrolling_single_line();
             editor.set_max_utf16(6);
+            // Enter leaves the code in the field: here it is the setting's own value.
+            editor.set_keeps_text(matches!(target, Target::Plugin(_)));
             editor.set_text(&format!("{initial:06x}"));
             editor
         });
@@ -210,7 +223,7 @@ impl Root {
             .map(IntoElement::into_any_element)
     }
 
-    pub(super) fn profile_editor_colour_popout_div(
+    pub(in crate::ui) fn profile_editor_colour_popout_div(
         &self,
         left: f32,
         top: f32,
@@ -462,7 +475,7 @@ impl Root {
                     tracing::warn!("eyedropper: {error}");
                     this.upload_error = Some(crate::ui::upload_error::UploadError::Plain {
                         title: dc_intl::t("0egKg3"),
-                        help: "This screen's colors can't be read here.".to_owned(),
+                        help: dc_intl::tr("This screen's colors can't be read here.").to_owned(),
                     });
                     cx.notify();
                 }
@@ -496,8 +509,12 @@ impl Root {
         self.profile_editor_colour_applied(rgb, true, cx);
     }
 
-    /// The popout being shown: the banner/theme picker, the name style's, or else the role editor's.
+    /// The popout being shown: a plugin setting's, the banner/theme picker, the name style's, or else the role
+    /// editor's.
     fn colour_state_ref(&self) -> Option<&State> {
+        if let Some(state) = self.plugin_colour() {
+            return Some(state);
+        }
         if let Some(open) = self.profile_editor.as_ref() {
             if let Some(state) = open.color_picker.as_ref() {
                 return Some(state);
@@ -519,6 +536,9 @@ impl Root {
     }
 
     fn profile_editor_colour_state(&mut self) -> Option<&mut State> {
+        if self.plugin_colour().is_some() {
+            return self.plugin_colour_mut();
+        }
         if let Some(open) = self.profile_editor.as_mut() {
             if open.color_picker.is_some() {
                 return open.color_picker.as_mut();
@@ -541,8 +561,18 @@ impl Root {
 
     /// The colour changed: banner and theme colours update the profile's pending (or try-it-out) state, a style
     /// colour edits the style being built, and a role colour edits the role's draft on release (when `eager` is
-    /// false) or immediately (when `commit` or `eager`).
+    /// false) or immediately (when `commit` or `eager`). A plugin setting's colour is stored at once.
     fn profile_editor_colour_applied(&mut self, rgb: u32, commit: bool, cx: &mut Context<Self>) {
+        if let Some(state) = self.plugin_colour() {
+            let (hex, target) = (state.hex.clone(), state.target);
+            if u32::from_str_radix(hex.read(cx).text(), 16).ok() != Some(rgb) {
+                hex.update(cx, |editor, _| editor.set_text(&format!("{rgb:06x}")));
+            }
+            if let Target::Plugin(colour) = target {
+                self.plugin_colour_picked(colour, rgb, cx);
+            }
+            return;
+        }
         let profile_picking = self.profile_editor.as_ref().is_some_and(|open| {
             open.color_picker.is_some()
                 || open

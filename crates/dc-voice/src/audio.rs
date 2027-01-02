@@ -279,6 +279,16 @@ pub fn default_output_device() -> Option<String> {
     })
 }
 
+pub(crate) fn id_of(device: &cpal::Device) -> Option<String> {
+    device.id().ok().map(|id| id.id().to_owned())
+}
+pub(crate) fn default_input_id() -> Option<String> {
+    with_listing_host(|host| host.default_input_device().as_ref().and_then(id_of))
+}
+pub(crate) fn default_output_id() -> Option<String> {
+    with_listing_host(|host| host.default_output_device().as_ref().and_then(id_of))
+}
+
 /// The chosen device, or the default when none is chosen or it is gone.
 pub(crate) fn pick(
     devices: Option<impl Iterator<Item = cpal::Device>>,
@@ -331,6 +341,150 @@ const RING: usize = 8;
 const RECOVERY_DELAY: Duration = Duration::from_millis(250);
 const RETRY_DELAY: Duration = Duration::from_secs(1);
 const INPUT_RETRY_DELAY: Duration = Duration::from_secs(2);
+/// A picked speaker that is there but does not open is tried again after this, then after twice as long each time.
+const CHOSEN_RETRY_DELAY: Duration = Duration::from_secs(5);
+const CHOSEN_RETRY_MAX: Duration = Duration::from_secs(300);
+/// An open stream that asks for and brings no sound for this long is dead: some devices go away without an error.
+const STALL: Duration = Duration::from_secs(3);
+const STALL_MAX: Duration = Duration::from_secs(60);
+
+/// The device a stream was opened on, to tell when it belongs on another one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct OpenedOn {
+    /// It is the one picked in settings, not the default in its place.
+    chosen: bool,
+    /// The default's id when it was opened. `None` for a picked device, and for a stream that follows the default by
+    /// itself.
+    default_id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Move {
+    Stay,
+    /// The default is another device now, or the picked one is gone.
+    Reopen,
+    /// The picked device is there, and the stream is on the default.
+    TryChosen,
+}
+
+impl OpenedOn {
+    fn default_device(device: &cpal::Device) -> Self {
+        Self {
+            chosen: false,
+            default_id: id_of(device),
+        }
+    }
+
+    /// Where the stream belongs among the system's devices (`names`, and the default's id) with `wanted` picked.
+    fn belongs(&self, wanted: Option<&str>, names: &[String], default_id: Option<&str>) -> Move {
+        let there = wanted.is_some_and(|wanted| names.iter().any(|name| name == wanted));
+        match (self.chosen, there) {
+            (true, true) => Move::Stay,
+            // No devices at all is a list that could not be read, or nothing to change over to.
+            (true, false) if names.is_empty() => Move::Stay,
+            (true, false) => Move::Reopen,
+            (false, true) => Move::TryChosen,
+            (false, false) => match (self.default_id.as_deref(), default_id) {
+                (Some(opened), Some(now)) if opened != now => Move::Reopen,
+                _ => Move::Stay,
+            },
+        }
+    }
+}
+
+/// When an open stream looks at the system's devices again: after each change of them, and while a picked device waits
+/// to open.
+pub(crate) struct Follow {
+    seen: u64,
+    try_at: Option<Instant>,
+    wait: Duration,
+}
+
+impl Follow {
+    pub(crate) fn new() -> Self {
+        Self {
+            seen: crate::devices::changes(),
+            try_at: None,
+            wait: CHOSEN_RETRY_DELAY,
+        }
+    }
+
+    fn due(&mut self, changes: u64, now: Instant) -> bool {
+        if changes != self.seen {
+            self.seen = changes;
+            self.settle();
+            return true;
+        }
+        self.try_at.is_some_and(|at| now >= at)
+    }
+
+    fn put_off(&mut self, now: Instant) {
+        self.try_at = Some(now + self.wait);
+        self.wait = (self.wait * 2).min(CHOSEN_RETRY_MAX);
+    }
+
+    fn settle(&mut self) {
+        self.try_at = None;
+        self.wait = CHOSEN_RETRY_DELAY;
+    }
+
+    /// Whether an open microphone belongs on another device now.
+    pub(crate) fn input_moved(&mut self, on: &OpenedOn, now: Instant) -> bool {
+        self.due(crate::devices::changes(), now)
+            && crate::devices::kept().is_some_and(|list| {
+                let wanted = prefs().input_device();
+                on.belongs(wanted.as_deref(), &list.inputs, list.default_input_id.as_deref())
+                    != Move::Stay
+            })
+    }
+}
+
+/// Tells a dead stream by its device callback, which counts its calls.
+pub(crate) struct Beat {
+    seen: u64,
+    since: Instant,
+    checked: Instant,
+    limit: Duration,
+}
+
+impl Beat {
+    pub(crate) fn new(now: Instant) -> Self {
+        Self {
+            seen: 0,
+            since: now,
+            checked: now,
+            limit: STALL,
+        }
+    }
+
+    /// The stream was opened just now.
+    fn opened(&mut self, now: Instant) {
+        self.since = now;
+        self.checked = now;
+    }
+
+    /// Whether the open stream has made no call for too long. Said once; each time in a row it takes twice as long.
+    pub(crate) fn stalled(&mut self, calls: u64, now: Instant) -> bool {
+        // This thread stood still too (the PC slept): that says nothing about the device.
+        let paused = now.saturating_duration_since(self.checked) > Duration::from_millis(500);
+        self.checked = now;
+        if calls != self.seen {
+            self.seen = calls;
+            self.since = now;
+            self.limit = STALL;
+            return false;
+        }
+        if paused {
+            self.since = now;
+        }
+        if now.saturating_duration_since(self.since) < self.limit {
+            return false;
+        }
+        self.since = now;
+        self.limit = (self.limit * 2).min(STALL_MAX);
+        true
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Gate {
@@ -341,6 +495,9 @@ pub(crate) struct Gate {
     stopped: AtomicBool,
     output_failed: AtomicBool,
     input_failed: AtomicBool,
+    /// The calls each device made for sound.
+    output_beats: AtomicU64,
+    input_beats: AtomicU64,
     /// Bumped when the microphone gate changes; capture drops partial PCM.
     capture_generation: AtomicU64,
     /// Bumped when the speaker gate changes; playback drops queued audio.
@@ -494,6 +651,11 @@ fn run(
     let mut open_at = Instant::now();
     let mut input_retry_at = Instant::now();
     let mut devices = prefs().generation.load(Ordering::Acquire);
+    let (mut follow_output, mut follow_input) = (Follow::new(), Follow::new());
+    let (mut output_beat, mut input_beat) = (Beat::new(open_at), Beat::new(open_at));
+    // Every second try in a row that fails leaves the picked speaker out: one that is there but does not open (a
+    // Bluetooth headset still connecting) must not keep the call silent.
+    let mut failures = 0u32;
     // Echo cancellation and noise suppression run here, between the device rings and the voice loop.
     // The worker hands frames to the voice loop every 5 ms: on a high-resolution timer, since `park_timeout` waits
     // out the 15.6 ms Windows tick, and out of power throttling while a game is in front (as the media clock is).
@@ -521,6 +683,44 @@ fn run(
             devices = chosen;
             streams = None;
             open_at = now;
+            failures = 0;
+            follow_output.settle();
+        }
+        if let Some(active) = &streams
+            && follow_output.due(crate::devices::changes(), now)
+            && let Some(list) = crate::devices::kept()
+        {
+            let wanted = prefs().output_device();
+            let default_id = list.default_output_id.as_deref();
+            let reopen = match active
+                .output_on
+                .belongs(wanted.as_deref(), &list.outputs, default_id)
+            {
+                Move::Stay => {
+                    follow_output.settle();
+                    false
+                }
+                Move::Reopen => true,
+                Move::TryChosen => {
+                    let opens = pick(active.host.output_devices().ok(), wanted)
+                        .is_some_and(|device| output_config(&device).is_ok());
+                    if !opens {
+                        follow_output.put_off(now);
+                    }
+                    opens
+                }
+            };
+            if reopen {
+                debug!("voice speaker changed; reopening devices");
+                streams = None;
+                open_at = now;
+                failures = 0;
+            }
+        }
+        if streams.is_some() && output_beat.stalled(gate.output_beats.load(Ordering::Relaxed), now) {
+            debug!("voice speaker stopped asking for sound; reopening devices");
+            streams = None;
+            open_at = now;
         }
         if gate.output_failed.swap(false, Ordering::AcqRel) && streams.is_some() {
             debug!("voice speaker stream failed; reopening devices");
@@ -536,7 +736,7 @@ fn run(
                     ..
                 } => {
                     let (reader, tap) = playout.open_reader();
-                    match Streams::open_call(gate, reader) {
+                    match Streams::open_call(gate, reader, failures.is_multiple_of(2)) {
                         Ok(s) => {
                             *render_tap = Some(tap);
                             *loopback_send = Some(playout.open_loopback());
@@ -545,11 +745,23 @@ fn run(
                         Err(e) => Err(e),
                     }
                 }
-                PlaybackDriver::Preview { .. } => Streams::open_loopback(gate),
+                PlaybackDriver::Preview { .. } => Streams::open_loopback(gate, failures.is_multiple_of(2)),
             };
             match opened {
-                Ok(opened) => streams = Some(opened),
+                Ok(opened) => {
+                    if opened.output_on.chosen {
+                        follow_output.settle();
+                    } else if failures > 0 {
+                        follow_output.put_off(now);
+                    }
+                    failures = 0;
+                    let opened_at = Instant::now();
+                    output_beat.opened(opened_at);
+                    input_beat.opened(opened_at);
+                    streams = Some(opened);
+                }
                 Err(error) => {
+                    failures = failures.wrapping_add(1);
                     warn!("voice audio devices unavailable: {error}");
                     open_at = now + RETRY_DELAY;
                 }
@@ -602,12 +814,22 @@ fn run(
             active.input_stream = None;
             input_retry_at = now + INPUT_RETRY_DELAY;
         }
+        if active.input_stream.is_some() {
+            let moved = follow_input.input_moved(&active.input_on, now);
+            if moved || input_beat.stalled(gate.input_beats.load(Ordering::Relaxed), now) {
+                debug!(moved, "voice microphone changed or stopped; reopening it");
+                active.input_stream = None;
+                input_retry_at = now;
+            }
+        }
         if active.input_stream.is_none() && now >= input_retry_at {
             input_retry_at = now + INPUT_RETRY_DELAY;
             match open_input(&active.host, gate) {
-                Ok((stream, ring)) => {
+                Ok((stream, ring, on)) => {
                     active.input_stream = Some(stream);
                     active.input = ring;
+                    active.input_on = on;
+                    input_beat.opened(Instant::now());
                 }
                 Err(error) => debug!("voice microphone unavailable: {error}"),
             }
@@ -897,17 +1119,40 @@ enum InputStream {
 
 struct Streams {
     host: cpal::Host,
+    output_on: OpenedOn,
+    input_on: OpenedOn,
     input_stream: Option<InputStream>,
     _output_stream: cpal::Stream,
     input: rtrb::Consumer<Frame>,
     output: Option<rtrb::Producer<Stereo>>,
 }
 impl Streams {
-    fn open_call(gate: &Arc<Gate>, reader: PlayoutReader) -> Result<Self, &'static str> {
-        let host = cpal::default_host();
-        let device = pick(host.output_devices().ok(), prefs().output_device())
-            .or_else(|| host.default_output_device())
+    /// The picked speaker, unless `chosen` leaves it out, or the default one.
+    fn speaker(host: &cpal::Host, chosen: bool) -> Result<(cpal::Device, OpenedOn), &'static str> {
+        let picked = chosen
+            .then(|| pick(host.output_devices().ok(), prefs().output_device()))
+            .flatten();
+        if let Some(device) = picked {
+            let on = OpenedOn {
+                chosen: true,
+                default_id: None,
+            };
+            return Ok((device, on));
+        }
+        let device = host
+            .default_output_device()
             .ok_or("No default speaker is available")?;
+        let on = OpenedOn::default_device(&device);
+        Ok((device, on))
+    }
+
+    fn open_call(
+        gate: &Arc<Gate>,
+        reader: PlayoutReader,
+        chosen: bool,
+    ) -> Result<Self, &'static str> {
+        let host = cpal::default_host();
+        let (device, on) = Self::speaker(&host, chosen)?;
         let config = output_config(&device)?;
         report_opened(
             "voice speaker opened",
@@ -917,14 +1162,12 @@ impl Streams {
             config.channels().into(),
         );
         let render = Playback::new_call(config.sample_rate(), reader);
-        Self::open_with(host, device, config, gate, render, None)
+        Self::open_with(host, (device, on), config, gate, render, None)
     }
 
-    fn open_loopback(gate: &Arc<Gate>) -> Result<Self, &'static str> {
+    fn open_loopback(gate: &Arc<Gate>, chosen: bool) -> Result<Self, &'static str> {
         let host = cpal::default_host();
-        let device = pick(host.output_devices().ok(), prefs().output_device())
-            .or_else(|| host.default_output_device())
-            .ok_or("No default speaker is available")?;
+        let (device, on) = Self::speaker(&host, chosen)?;
         let config = output_config(&device)?;
         report_opened(
             "voice speaker opened",
@@ -935,12 +1178,12 @@ impl Streams {
         );
         let (output, output_read) = rtrb::RingBuffer::new(RING);
         let render = Playback::new(config.sample_rate(), output_read);
-        Self::open_with(host, device, config, gate, render, Some(output))
+        Self::open_with(host, (device, on), config, gate, render, Some(output))
     }
 
     fn open_with(
         host: cpal::Host,
-        device: cpal::Device,
+        (device, output_on): (cpal::Device, OpenedOn),
         config: cpal::SupportedStreamConfig,
         gate: &Arc<Gate>,
         render: Playback,
@@ -958,15 +1201,17 @@ impl Streams {
             .play()
             .map_err(|_| "Could not start speaker playback")?;
         // A missing microphone leaves the call listen-only; the worker keeps retrying.
-        let (input_stream, input) = match open_input(&host, gate) {
-            Ok((stream, ring)) => (Some(stream), ring),
+        let (input_stream, input, input_on) = match open_input(&host, gate) {
+            Ok((stream, ring, on)) => (Some(stream), ring, on),
             Err(error) => {
                 debug!("voice microphone unavailable: {error}");
-                (None, rtrb::RingBuffer::new(RING).1)
+                (None, rtrb::RingBuffer::new(RING).1, OpenedOn::default())
             }
         };
         Ok(Self {
             host,
+            output_on,
+            input_on,
             input_stream,
             _output_stream: stream,
             input,
@@ -978,9 +1223,8 @@ impl Streams {
 fn open_input(
     host: &cpal::Host,
     gate: &Arc<Gate>,
-) -> Result<(InputStream, rtrb::Consumer<Frame>), &'static str> {
+) -> Result<(InputStream, rtrb::Consumer<Frame>, OpenedOn), &'static str> {
     let chosen = pick(host.input_devices().ok(), prefs().input_device());
-    #[cfg(windows)]
     let follow_default = chosen.is_none();
     let device = chosen
         .or_else(|| host.default_input_device())
@@ -988,11 +1232,26 @@ fn open_input(
     #[cfg(windows)]
     if prefs().bypass_processing() {
         match open_raw_input(&device, follow_default, gate) {
-            Ok(opened) => return Ok(opened),
+            Ok((stream, ring)) => {
+                // On the default it changes over by itself.
+                let on = OpenedOn {
+                    chosen: !follow_default,
+                    default_id: None,
+                };
+                return Ok((stream, ring, on));
+            }
             // As Discord does, a device that refuses is opened with its processing on.
             Err(error) => debug!("microphone keeps the system's processing: {error}"),
         }
     }
+    let on = if follow_default {
+        OpenedOn::default_device(&device)
+    } else {
+        OpenedOn {
+            chosen: true,
+            default_id: None,
+        }
+    };
     let config = input_config(&device)?;
     report_opened(
         "voice microphone opened",
@@ -1014,7 +1273,7 @@ fn open_input(
     stream
         .play()
         .map_err(|_| "Could not start microphone; check system microphone permission")?;
-    Ok((InputStream::Cpal(stream), read))
+    Ok((InputStream::Cpal(stream), read, on))
 }
 
 /// `device`, or with `follow_default` the default microphone and whichever replaces it, without the system's processing.
@@ -1040,6 +1299,7 @@ fn open_raw_input(
                     dc_media::throttle::AudioPriority::acquire();
             }
             INPUT_PRIO.with(|_| {});
+            callback_gate.input_beats.fetch_add(1, Ordering::Relaxed);
             capture.process(data, channels, &callback_gate);
         },
         move || failure.input_failed.store(true, Ordering::Release),
@@ -1109,13 +1369,16 @@ pub(crate) fn output_config(
     }
     let config = device
         .default_output_config()
-        .map_err(|_| "Default speaker format is unavailable")?;
+        .map_err(|error| {
+            tracing::debug!("the speaker gives no format: {error}");
+            "Default speaker format is unavailable"
+        })?;
     usable(&config)
         .then_some(config)
         .ok_or("Speaker format is unsupported")
 }
 
-fn is_fatal(error: &cpal::Error) -> bool {
+pub(crate) fn is_fatal(error: &cpal::Error) -> bool {
     !matches!(
         error.kind(),
         cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied | cpal::ErrorKind::DeviceChanged
@@ -1143,6 +1406,7 @@ where
                         dc_media::throttle::AudioPriority::acquire();
                 }
                 INPUT_PRIO.with(|_| {});
+                callback_gate.input_beats.fetch_add(1, Ordering::Relaxed);
                 capture.process(data, channels, &callback_gate);
             },
             move |error| {
@@ -1175,6 +1439,7 @@ where
                         dc_media::throttle::AudioPriority::acquire();
                 }
                 OUTPUT_PRIO.with(|_| {});
+                callback_gate.output_beats.fetch_add(1, Ordering::Relaxed);
                 render.render(data, channels, &callback_gate);
             },
             move |error| {
@@ -1901,6 +2166,74 @@ mod tests {
         prefs.set_bypass_processing(false);
         assert!(!prefs.bypass_processing());
         assert_eq!(opened(), u64::from(cfg!(windows)));
+    }
+
+    #[test]
+    fn a_call_goes_where_its_speaker_belongs() {
+        let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+        let both = names(&["Speakers", "Headset"]);
+        let speakers = names(&["Speakers"]);
+        let on_default = |id: &str| OpenedOn {
+            chosen: false,
+            default_id: Some(id.to_owned()),
+        };
+        let on_chosen = OpenedOn {
+            chosen: true,
+            default_id: None,
+        };
+        // Nothing picked: with the system's default.
+        assert_eq!(on_default("1").belongs(None, &both, Some("1")), Move::Stay);
+        assert_eq!(on_default("1").belongs(None, &both, Some("2")), Move::Reopen);
+        // No default for a moment, or a stream that follows it by itself.
+        assert_eq!(on_default("1").belongs(None, &both, None), Move::Stay);
+        assert_eq!(OpenedOn::default().belongs(None, &both, Some("2")), Move::Stay);
+        // A picked headset that comes, stays and goes; the default does not matter while it is there.
+        let headset = Some("Headset");
+        assert_eq!(on_default("1").belongs(headset, &speakers, Some("1")), Move::Stay);
+        assert_eq!(on_default("1").belongs(headset, &both, Some("1")), Move::TryChosen);
+        assert_eq!(on_chosen.belongs(headset, &both, Some("2")), Move::Stay);
+        assert_eq!(on_chosen.belongs(headset, &speakers, Some("1")), Move::Reopen);
+        assert_eq!(on_chosen.belongs(headset, &[], None), Move::Stay);
+    }
+
+    #[test]
+    fn a_picked_speaker_that_does_not_open_is_tried_less_and_less() {
+        let start = Instant::now();
+        let mut follow = Follow {
+            seen: 7,
+            try_at: None,
+            wait: CHOSEN_RETRY_DELAY,
+        };
+        assert!(!follow.due(7, start));
+        assert!(follow.due(8, start), "the devices changed");
+        assert!(!follow.due(8, start), "seen");
+        follow.put_off(start);
+        assert!(!follow.due(8, start + Duration::from_secs(4)));
+        assert!(follow.due(8, start + Duration::from_secs(5)));
+        follow.put_off(start);
+        assert!(!follow.due(8, start + Duration::from_secs(9)));
+        assert!(follow.due(8, start + Duration::from_secs(10)));
+        // Another change starts over.
+        assert!(follow.due(9, start));
+        follow.put_off(start);
+        assert!(follow.due(9, start + Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn a_stream_without_callbacks_is_dead_after_a_while() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut beat = Beat::new(start);
+        // It runs, then stops at 1000 ms.
+        let stalled: Vec<u64> = (0..12_000u64)
+            .step_by(100)
+            .filter(|ms| beat.stalled((*ms).min(1_000) / 100, at(*ms)))
+            .collect();
+        assert_eq!(stalled, [4_000, 10_000], "three seconds, then six");
+        // It runs again: the wait is short again.
+        assert!(!beat.stalled(500, at(12_000)));
+        // The PC slept for an hour: the thread stood still too.
+        assert!(!beat.stalled(500, at(3_612_000)));
     }
 
     #[test]

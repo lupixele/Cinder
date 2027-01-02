@@ -615,6 +615,9 @@ fn calendar(ms: i64, now: chrono::DateTime<chrono::Local>) -> String {
         return String::new();
     };
     let days = (local.date_naive() - now.date_naive()).num_days();
+    if dc_intl::locale() != dc_intl::DEFAULT_LOCALE {
+        return super::timestamps::calendar_time(local, now, false);
+    }
     let time = local.format("%-I:%M %p");
     match days {
         0 => format!("Today at {time}"),
@@ -889,7 +892,7 @@ fn automod_trigger_metadata_text(value: &Value) -> Option<String> {
     if let Some(allow) = map.get("allow_list").and_then(Value::as_array)
         && !allow.is_empty()
     {
-        parts.push(format!("allowed: {}", automod_quoted_list(allow)));
+        parts.push(dc_intl::msg!("server.audit-allowed", list = automod_quoted_list(allow)));
     }
     if let Some(presets) = map.get("presets").and_then(Value::as_array)
         && !presets.is_empty()
@@ -898,28 +901,25 @@ fn automod_trigger_metadata_text(value: &Value) -> Option<String> {
             .iter()
             .filter_map(Value::as_u64)
             .map(|preset| match preset {
-                1 => "Profanity",
-                2 => "Sexual Content",
-                3 => "Slurs",
+                1 => dc_intl::tr("Profanity"),
+                2 => dc_intl::t("URSMet"),
+                3 => dc_intl::tr("Slurs"),
                 _ => dc_intl::t("SP9BBx"),
             })
             .collect::<Vec<_>>()
             .join(", ");
         if !names.is_empty() {
-            parts.push(format!("presets: {names}"));
+            parts.push(dc_intl::msg!("server.audit-presets", list = names));
         }
     }
     if let Some(limit) = map.get("mention_total_limit").and_then(Value::as_u64) {
-        parts.push(format!("mention limit: {limit}"));
+        parts.push(dc_intl::msg!("server.audit-mentions", limit = limit));
     }
     if let Some(raid) = map
         .get("mention_raid_protection_enabled")
         .and_then(Value::as_bool)
     {
-        parts.push(format!(
-            "raid protection: {}",
-            if raid { "enabled" } else { "disabled" }
-        ));
+        parts.push(dc_intl::msg!("server.audit-raid", state = dc_intl::t(if raid { "server.audit-on" } else { "server.audit-off" })));
     }
     Some(if parts.is_empty() {
         value.to_string()
@@ -1465,7 +1465,7 @@ impl Root {
                 LOCALES
                     .iter()
                     .find(|(locale, _)| *locale == wanted)
-                    .map(|(_, name)| (*name).to_owned())
+                    .map(|(_, name)| dc_intl::tr(name).to_owned())
             }),
             "video_quality_mode" => map_both(&|value| {
                 Some(if value.as_u64()? == 2 {
@@ -1641,11 +1641,12 @@ impl Root {
             }),
             "scheduled_start_time" | "scheduled_end_time" => map_both(&|value| {
                 let time = chrono::DateTime::parse_from_rfc3339(value.as_str()?).ok()?;
-                Some(
-                    time.to_local()
-                        .format("%A, %B %-d, %Y %-I:%M %p")
-                        .to_string(),
-                )
+                let time = time.to_local();
+                Some(format!(
+                    "{} {}",
+                    super::timestamps::date_words(time.date_naive(), "yMMMMEEEEd"),
+                    super::timestamps::time_words(time.time())
+                ))
             }),
             _ => {
                 let mut kept = change.clone();

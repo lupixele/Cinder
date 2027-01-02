@@ -765,7 +765,7 @@ impl Root {
                             .font_weight(FontWeight(700.))
                             .text_color(color("--white"))
                             .cursor_pointer()
-                            .child("Copy 3y3")
+                            .child(dc_intl::tr("Copy 3y3"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.fake_profile_themes_copy_from_editor(theme_colors, cx);
@@ -856,7 +856,7 @@ impl Root {
                     locked,
                 ));
         } else {
-            groups = groups.child(group("Banner Color").child(banner_tile));
+            groups = groups.child(group(dc_intl::tr("Banner Color")).child(banner_tile));
         }
         groups = groups
             .child(section(
@@ -931,7 +931,7 @@ impl Root {
                     .text_size(px(16.))
                     .line_height(px(20.))
                     .text_color(color("--text-default"))
-                    .child("Level up your look, only with ")
+                    .child(crate::ui::message_text::split_message("TmfgI2", &[], "$link").0)
                     .child(
                         div()
                             .id("profile-editor-nitro-link")
@@ -939,7 +939,8 @@ impl Root {
                             .text_color(color("--text-link"))
                             .child(dc_intl::tr("Nitro"))
                             .on_click(cx.listener(|this, _, _, cx| this.open_nitro(cx))),
-                    ),
+                    )
+                    .child(crate::ui::message_text::split_message("TmfgI2", &[], "$link").2),
             )
             .child(
                 div()
@@ -1110,10 +1111,10 @@ impl Root {
                     )
                     .child(surprise),
             )
-            .child(group("Display Name Style").child(name_preview))
-            .child(group("Profile Theme").child(theme_tile))
-            .child(group("Profile Banner").child(banner_tile))
-            .child(group("Animated Avatar").child(animated));
+            .child(group(dc_intl::tr("Display Name Style")).child(name_preview))
+            .child(group(dc_intl::tr("Profile Theme")).child(theme_tile))
+            .child(group(dc_intl::tr("Profile Banner")).child(banner_tile))
+            .child(group(dc_intl::tr("Animated Avatar")).child(animated));
         div()
             .flex_1()
             .min_h(px(0.))

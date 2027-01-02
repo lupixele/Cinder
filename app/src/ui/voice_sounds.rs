@@ -3,6 +3,8 @@
 //! them from the call and plays the result through [`crate::sounds::play_event`], which checks the sound's switch.
 
 use dc_state::experiments::Assignments;
+use dc_voice::streams::{Role, StreamStatus, StreamUpdate};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// `Si` (module 955283), `2026-09-voice-connect-feedback`: variations 1 and 2 set `rtcConnectionJoinSounds`.
 pub(super) const CONNECT_FEEDBACK: &str = "2026-09-voice-connect-feedback";
@@ -28,6 +30,23 @@ pub(super) fn toggle_sound(before: (bool, bool), after: (bool, bool)) -> Option<
 /// `So`: push to talk went down or up, in push to talk mode, while not muted.
 pub(super) fn ptt_sound(held: bool, push_to_talk: bool, muted: bool) -> Option<&'static str> {
     (push_to_talk && !muted).then_some(if held { "ptt_start" } else { "ptt_stop" })
+}
+
+/// Whether push to talk sounds now: in a call, in push to talk mode, while not muted.
+static PTT_SOUNDS: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn set_ptt_sounds(on: bool) {
+    PTT_SOUNDS.store(on, Ordering::Release);
+}
+
+/// Push to talk went down or up. Plays the sound on the thread that saw the key: behind a game the window's thread
+/// can be late, and it sees a short press only when it is over.
+pub(super) fn ptt_moved(held: bool) {
+    if PTT_SOUNDS.load(Ordering::Acquire)
+        && let Some(sound) = ptt_sound(held, true, false)
+    {
+        crate::sounds::play_event(sound);
+    }
 }
 
 /// `Nd`: a Push to Mute key went down or up, in Voice Activity, while not muted.
@@ -145,15 +164,28 @@ pub(super) fn stream_sound(
         .then_some("stream_ended")
 }
 
-/// `SE`, the viewer half: the single stream's viewers (not counting us) went up or down while at most 25 watched.
-pub(super) fn viewer_sound(before: usize, after: usize) -> Option<&'static str> {
-    if before > 25 {
+/// `SE`, the viewer half: someone else came to the stream or left it while at most 25 watched. Who came to a stream of our
+/// own is heard whatever it is doing: viewers often come before its first picture is out, or while it is paused. One we
+/// watch tells its viewers as we come to it, so there only changes of a running one count.
+pub(super) fn viewer_sound(me: u64, was: &StreamUpdate, now: &StreamUpdate) -> Option<&'static str> {
+    let runs = |update: &StreamUpdate| {
+        matches!(update.status, StreamStatus::Live | StreamStatus::Paused)
+    };
+    if now.role == Role::Watch && !(runs(was) && runs(now)) {
         return None;
     }
-    match after.cmp(&before) {
-        std::cmp::Ordering::Greater => Some("stream_user_joined"),
-        std::cmp::Ordering::Less => Some("stream_user_left"),
-        std::cmp::Ordering::Equal => None,
+    let came = difference(&now.viewer_ids, &was.viewer_ids);
+    let left = difference(&was.viewer_ids, &now.viewer_ids);
+    let crowd = was.viewer_ids.iter().filter(|id| **id != me).count() > 25;
+    let other = |ids: &[u64]| ids.iter().any(|id| *id != me);
+    if crowd {
+        None
+    } else if other(&came) {
+        Some("stream_user_joined")
+    } else if other(&left) {
+        Some("stream_user_left")
+    } else {
+        None
     }
 }
 
@@ -213,6 +245,14 @@ mod tests {
         assert_eq!(ptt_sound(false, true, false), Some("ptt_stop"));
         assert_eq!(ptt_sound(true, false, false), None, "voice activity mode");
         assert_eq!(ptt_sound(true, true, true), None, "muted");
+        // A press and its release, however short, are two sounds.
+        let count = |sound: &str| crate::sounds::played().iter().filter(|name| *name == sound).count();
+        let before = (count("ptt_start"), count("ptt_stop"));
+        set_ptt_sounds(true);
+        ptt_moved(true);
+        ptt_moved(false);
+        set_ptt_sounds(false);
+        assert!(count("ptt_start") > before.0 && count("ptt_stop") > before.1);
     }
 
     #[test]
@@ -254,10 +294,46 @@ mod tests {
             ..ROOM
         };
         assert_eq!(stream_sound(afk, 1, &[], &[2], &[]), None);
-        assert_eq!(viewer_sound(0, 1), Some("stream_user_joined"));
-        assert_eq!(viewer_sound(2, 1), Some("stream_user_left"));
-        assert_eq!(viewer_sound(1, 1), None);
-        assert_eq!(viewer_sound(26, 27), None, "a crowd is silent");
+    }
+
+    #[test]
+    fn a_viewer_is_heard_whatever_our_stream_is_doing() {
+        use StreamStatus::{Connecting, Live, Paused, Starting};
+        let key = dc_voice::streams::StreamKey::parse("guild:1:2:3").unwrap();
+        let of = |role, status, viewers: &[u64]| StreamUpdate {
+            key,
+            role,
+            status,
+            viewers: viewers.len(),
+            viewer_ids: viewers.to_vec(),
+        };
+        let ours = |was: (StreamStatus, &[u64]), now: (StreamStatus, &[u64])| {
+            viewer_sound(3, &of(Role::Send, was.0, was.1), &of(Role::Send, now.0, now.1))
+        };
+        let (came, left) = (Some("stream_user_joined"), Some("stream_user_left"));
+        assert_eq!(ours((Live, &[]), (Live, &[7])), came);
+        assert_eq!(ours((Live, &[7, 8]), (Live, &[7])), left);
+        assert_eq!(ours((Live, &[7]), (Live, &[7])), None);
+        // Before the first picture, while paused, and in the same step as a change of the status.
+        assert_eq!(ours((Connecting, &[]), (Connecting, &[7])), came);
+        assert_eq!(ours((Starting, &[]), (Connecting, &[7])), came);
+        assert_eq!(ours((Connecting, &[7]), (Live, &[7])), None, "once");
+        assert_eq!(ours((Paused, &[]), (Paused, &[7])), came);
+        assert_eq!(ours((Live, &[7]), (Paused, &[7, 8])), came);
+        // One left and another came at once.
+        assert_eq!(ours((Live, &[7]), (Live, &[8])), came);
+        let crowd: Vec<u64> = (10..36).collect();
+        let more: Vec<u64> = (10..37).collect();
+        assert_eq!(ours((Live, &crowd), (Live, &more)), None, "a crowd is silent");
+
+        let watched = |was: (StreamStatus, &[u64]), now: (StreamStatus, &[u64])| {
+            viewer_sound(5, &of(Role::Watch, was.0, was.1), &of(Role::Watch, now.0, now.1))
+        };
+        assert_eq!(watched((Connecting, &[]), (Connecting, &[5, 7])), None);
+        assert_eq!(watched((Connecting, &[5, 7]), (Live, &[5, 7, 8])), None);
+        assert_eq!(watched((Live, &[7]), (Live, &[5, 7])), None, "us");
+        assert_eq!(watched((Live, &[5]), (Live, &[5, 7])), came);
+        assert_eq!(watched((Live, &[5, 7]), (Live, &[5])), left);
     }
 
     #[test]

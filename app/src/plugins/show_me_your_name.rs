@@ -365,22 +365,23 @@ pub fn resolve_color(setting: &str, role_rgb: Option<u32>, default_rgb: u32) -> 
         }
         return base;
     }
-    if let Some(hex) = trimmed.strip_prefix('#') {
-        if hex.len() == 6
-            && let Ok(v) = u32::from_str_radix(hex, 16)
-        {
-            return v;
-        }
-        if hex.len() == 3
-            && let Ok(v) = u32::from_str_radix(hex, 16)
-        {
+    fixed_color(trimmed).unwrap_or(default_rgb)
+}
+
+/// The colour of a setting that names one (`#RGB` or `#RRGGBB`) and not a role's.
+pub fn fixed_color(setting: &str) -> Option<u32> {
+    let hex = setting.trim().strip_prefix('#')?;
+    let v = u32::from_str_radix(hex, 16).ok()?;
+    match hex.len() {
+        6 => Some(v),
+        3 => {
             let r = (v >> 8) & 0xF;
             let g = (v >> 4) & 0xF;
             let b = v & 0xF;
-            return ((r * 17) << 16) | ((g * 17) << 8) | (b * 17);
+            Some(((r * 17) << 16) | ((g * 17) << 8) | (b * 17))
         }
+        _ => None,
     }
-    default_rgb
 }
 
 #[cfg(test)]

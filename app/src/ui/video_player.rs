@@ -322,7 +322,7 @@ impl VideoHub {
                 Some((width, height)) if width > 0 && height > 0 => {
                     (width, height, format!("{width}x{height}"))
                 }
-                _ => (0, 0, "Unknown".to_owned()),
+                _ => (0, 0, dc_intl::t("yWkgeO").to_owned()),
             },
         };
         let duration = entry.effective_duration();
@@ -1081,7 +1081,7 @@ fn error_overlay_detail(reason: &str) -> String {
         && let Some(codec) = rest.split(')').next()
         && !codec.is_empty()
     {
-        return format!("Unsupported video codec ({codec}).");
+        return dc_intl::msg!("video.unsupported-codec", codec = codec);
     }
     if reason.starts_with("unsupported")
         || reason.starts_with("container")
@@ -1090,11 +1090,11 @@ fn error_overlay_detail(reason: &str) -> String {
         || reason.starts_with("MKV")
         || reason.starts_with("timing")
     {
-        "This video format is not supported or the file is corrupt.".to_owned()
+        dc_intl::tr("This video format is not supported or the file is corrupt.").to_owned()
     } else if reason.starts_with("decoder") {
-        "Unable to decode this video stream.".to_owned()
+        dc_intl::tr("Unable to decode this video stream.").to_owned()
     } else {
-        "Could not load the video file.".to_owned()
+        dc_intl::tr("Could not load the video file.").to_owned()
     }
 }
 
@@ -1570,6 +1570,7 @@ impl Root {
                     .child(player),
             )
             .with_priority(3)
+            .stacked()
             .into_any_element(),
         )
     }
@@ -1666,6 +1667,11 @@ impl Root {
                 fs_active,
             )
         };
+
+        // Not in the pinned client: the first click goes to mpv (`plugin_hooks/open_in_mpv.rs`).
+        let mpv_src =
+            (!has_clicked_play && !spec.auto_play && super::plugin_hooks::open_in_mpv::on_click())
+                .then(|| spec.src.clone());
 
         let stats_overlay = {
             let hub_ref = hub.borrow();
@@ -1771,6 +1777,7 @@ impl Root {
         } else if !has_clicked_play {
             let play_hub = hub.clone();
             let play_key = key.clone();
+            let mpv_src = mpv_src.clone();
             Some(
                 div()
                     .absolute()
@@ -1817,10 +1824,15 @@ impl Root {
                                     .mr(px(-1.0))
                                     .text_color(gpui::white()),
                             )
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                play_hub
-                                    .borrow_mut()
-                                    .play_or_toggle(&play_key, Instant::now());
+                            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                                let taken = mpv_src
+                                    .as_deref()
+                                    .is_some_and(|src| this.open_in_mpv_clicked(src, event, cx));
+                                if !taken {
+                                    play_hub
+                                        .borrow_mut()
+                                        .play_or_toggle(&play_key, Instant::now());
+                                }
                                 cx.stop_propagation();
                                 cx.notify();
                             })),
@@ -2005,6 +2017,13 @@ impl Root {
                     )
                     .into_any_element(),
                 );
+            }
+            // Not in the pinned client: OpenInMpv, before the others (`plugin_hooks/open_in_mpv.rs`).
+            if items.len() < max_buttons
+                && let Some(button) =
+                    self.open_in_mpv_button(actions.attachment.id, &actions.attachment.url, cx)
+            {
+                items.insert(0, button);
             }
             (!items.is_empty()).then(|| {
                 div()
@@ -2666,10 +2685,15 @@ impl Root {
                     .overflow_hidden()
                     .bg(gpui::black())
                     .cursor_pointer()
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        click_hub
-                            .borrow_mut()
-                            .play_or_toggle(&click_key, Instant::now());
+                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                        let taken = mpv_src
+                            .as_deref()
+                            .is_some_and(|src| this.open_in_mpv_clicked(src, event, cx));
+                        if !taken {
+                            click_hub
+                                .borrow_mut()
+                                .play_or_toggle(&click_key, Instant::now());
+                        }
                         cx.stop_propagation();
                         cx.notify();
                     }))

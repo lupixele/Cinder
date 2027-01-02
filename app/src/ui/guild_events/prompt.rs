@@ -18,7 +18,7 @@ use dc_state::local_time::ToLocal as _;
 use super::super::{Root, color, icon};
 use super::list::can_manage;
 use super::menu::Confirm;
-use chrono::{DateTime, Datelike, Local, Utc};
+use chrono::{DateTime, Local, Utc};
 use dc_state::{Id, scheduled_events::ScheduledEvent};
 use gpui::{AnyElement, Context, FontWeight, IntoElement, SharedString, div, prelude::*, px};
 use serde_json::{Value, json};
@@ -59,30 +59,7 @@ pub(super) fn wants_prompt(event: &ScheduledEvent, now: DateTime<Utc>) -> bool {
 
 /// `startDateTimeString` of `CC` (module 974930): today or tomorrow by the calendar, else the weekday and date.
 pub(super) fn start_line(start: DateTime<Local>, now: DateTime<Local>) -> String {
-    let days = (start.date_naive() - now.date_naive()).num_days();
-    let time = start.format("%-I:%M %p");
-    if !(0..=1).contains(&days) {
-        let day = start.day();
-        let suffix = match (day % 10, day % 100) {
-            (1, n) if n != 11 => "st",
-            (2, n) if n != 12 => "nd",
-            (3, n) if n != 13 => "rd",
-            _ => "th",
-        };
-        if start.year() == now.year() {
-            format!("{} {day}{suffix} \u{b7} {time}", start.format("%a %b"))
-        } else {
-            format!(
-                "{} {day}{suffix}, {} \u{b7} {time}",
-                start.format("%a %b"),
-                start.year()
-            )
-        }
-    } else if days < 1 {
-        format!("Today at {time}")
-    } else {
-        format!("Tomorrow at {time}")
-    }
+    super::schedule::relative_label(start.naive_local(), now.naive_local())
 }
 
 impl Root {

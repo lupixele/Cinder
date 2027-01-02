@@ -51,6 +51,36 @@ fn parse_trigger(text: &str) -> Option<([bool; 4], String)> {
     Some((modifiers, key))
 }
 
+/// Whether the environment is a Wayland session's. An app started for its X server may lack `WAYLAND_DISPLAY`.
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) fn wayland_session(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+    var("WAYLAND_DISPLAY").is_some_and(|value| !value.is_empty())
+        || var("XDG_SESSION_TYPE").is_some_and(|value| value == "wayland")
+}
+
+/// The desktop entry of a copy no package installed, for the portal alone: no menu shows it. `None` for a path an entry
+/// cannot hold.
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) fn portable_entry(program: &str) -> Option<String> {
+    if program.chars().any(char::is_control) {
+        return None;
+    }
+    let mut quoted = String::with_capacity(program.len());
+    for c in program.chars() {
+        match c {
+            // Escaped once for the quotes of `Exec`, and that backslash once more for the entry's own text.
+            '"' | '`' | '$' => quoted.extend(["\\\\", c.encode_utf8(&mut [0; 4])]),
+            '\\' => quoted.push_str("\\\\\\\\"),
+            '%' => quoted.push_str("%%"),
+            _ => quoted.push(c),
+        }
+    }
+    Some(format!(
+        "[Desktop Entry]\nType=Application\nName=gravecord\nExec=\"{quoted}\"\nIcon=gravecord\nTerminal=false\n\
+         NoDisplay=true\n"
+    ))
+}
+
 /// Whether the trigger the desktop gives is the one it was asked for, `None` when that cannot be told: a key both write
 /// the same way is the same, and only letters, digits and function keys are surely written in one way.
 #[cfg(any(test, target_os = "linux"))]
@@ -71,14 +101,50 @@ pub(crate) fn same_trigger(asked: &str, given: &str) -> Option<bool> {
     (plain(&asked_key) && plain(&given_key)).then_some(false)
 }
 
+/// The keybinds a press of `id` is for. The desktop may keep the keys on a keybind of an earlier run, deleted and made
+/// again since under another name; it then gives the new one none, and reports the old. Such a press is for the
+/// keybind that has the same keys and no trigger of its own. `of` is a keybind's id and whether it has no trigger.
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) fn pressed<'a, T>(
+    id: &str,
+    keybinds: &'a [T],
+    of: impl Fn(&T) -> (String, bool),
+) -> Vec<&'a T> {
+    let own: Vec<&T> = keybinds.iter().filter(|bind| of(bind).0 == id).collect();
+    if !own.is_empty() {
+        return own;
+    }
+    let keys = |id: &str| id.split_once('.').map(|(_, keys)| keys.to_owned());
+    let Some(wanted) = keys(id).filter(|keys| keys != "any") else {
+        return Vec::new();
+    };
+    keybinds
+        .iter()
+        .filter(|bind| {
+            let (id, without_trigger) = of(bind);
+            without_trigger && keys(&id).as_deref() == Some(&*wanted)
+        })
+        .collect()
+}
+
 #[cfg(target_os = "linux")]
-pub use crate::linux::{active, on_change, open_settings, settings_available};
+pub use crate::linux::{active, ask_again, missing, on_change, open_settings, settings_available};
 
 /// Whether keybinds go through the desktop portal.
 #[cfg(not(target_os = "linux"))]
 pub fn active() -> bool {
     false
 }
+
+/// Whether the desktop has no portal to bind keybinds with.
+#[cfg(not(target_os = "linux"))]
+pub fn missing() -> bool {
+    false
+}
+
+/// Asks for the portal again.
+#[cfg(not(target_os = "linux"))]
+pub fn ask_again() {}
 
 /// Whether [`open_settings`] can open the desktop's own settings of the keybinds.
 #[cfg(not(target_os = "linux"))]
@@ -119,6 +185,26 @@ mod tests {
     }
 
     #[test]
+    fn a_press_under_an_older_name_reaches_the_keybind_with_its_keys() {
+        let keybinds = [
+            ("keybind-4.ALT+Insert".to_owned(), true),
+            ("keybind-5.ALT+Home".to_owned(), false),
+            ("keybind-6.any".to_owned(), true),
+        ];
+        let pressed = |id: &str| -> Vec<&str> {
+            let found = pressed(id, &keybinds, Clone::clone);
+            found.into_iter().map(|(id, _)| id.as_str()).collect()
+        };
+        assert_eq!(pressed("keybind-5.ALT+Home"), ["keybind-5.ALT+Home"]);
+        assert_eq!(pressed("keybind-4.ALT+Insert"), ["keybind-4.ALT+Insert"]);
+        assert_eq!(pressed("keybind-0.ALT+Insert"), ["keybind-4.ALT+Insert"]);
+        assert!(pressed("keybind-0.ALT+Home").is_empty(), "it has its own");
+        assert!(pressed("keybind-0.any").is_empty());
+        assert!(pressed("keybind-0.CTRL+grave").is_empty());
+        assert!(pressed("something").is_empty());
+    }
+
+    #[test]
     fn triggers_are_compared_as_desktops_write_them() {
         let asked = "CTRL+ALT+m";
         assert_eq!(same_trigger(asked, "Ctrl+Alt+M"), Some(true));
@@ -136,5 +222,31 @@ mod tests {
         assert_eq!(same_trigger(asked, "Ctrl+Alt+M, Ctrl+N"), None);
         assert_eq!(same_trigger(asked, "Ctrl++"), None);
         assert_eq!(same_trigger(asked, ""), None);
+    }
+
+    #[test]
+    fn a_wayland_session_is_one_for_an_app_on_its_x_server_too() {
+        let session = |set: &'static [(&str, &str)]| {
+            wayland_session(|name| {
+                let found = set.iter().find(|(known, _)| *known == name)?;
+                Some(found.1.into())
+            })
+        };
+        assert!(session(&[("WAYLAND_DISPLAY", "wayland-0")]));
+        assert!(session(&[("DISPLAY", ":0"), ("XDG_SESSION_TYPE", "wayland")]));
+        assert!(session(&[("WAYLAND_DISPLAY", ""), ("XDG_SESSION_TYPE", "wayland")]));
+        assert!(!session(&[("DISPLAY", ":0"), ("XDG_SESSION_TYPE", "x11")]));
+        assert!(!session(&[("DISPLAY", ":0")]));
+    }
+
+    #[test]
+    fn a_portable_copy_gets_an_entry_no_menu_shows() {
+        let entry = portable_entry("/home/a b/gravecord.AppImage").unwrap();
+        assert!(entry.starts_with("[Desktop Entry]\n"));
+        assert!(entry.contains("\nExec=\"/home/a b/gravecord.AppImage\"\n"));
+        assert!(entry.contains("\nNoDisplay=true\n"));
+        let odd = portable_entry(r#"/a$b"c\d%e"#).unwrap();
+        assert!(odd.contains(r#"Exec="/a\\$b\\"c\\\\d%%e""#), "{odd}");
+        assert_eq!(portable_entry("/a\nb"), None);
     }
 }

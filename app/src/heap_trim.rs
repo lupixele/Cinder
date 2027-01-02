@@ -37,6 +37,29 @@ pub(crate) fn beside(from: Instant, to: Instant) -> Duration {
     })
 }
 
+/// The heaps of the process: bytes committed and bytes handed out, all heaps together (`HeapSummary`).
+#[cfg(windows)]
+pub fn heap_summary() -> (u64, u64) {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Memory::{GetProcessHeaps, HEAP_SUMMARY, HeapSummary};
+    let mut heaps = vec![HANDLE::default(); 64];
+    // SAFETY: the call fills at most the whole slice.
+    let count = unsafe { GetProcessHeaps(&mut heaps) } as usize;
+    let (mut committed, mut allocated) = (0u64, 0u64);
+    for heap in heaps.iter().take(count.min(heaps.len())) {
+        let mut summary = HEAP_SUMMARY {
+            cb: std::mem::size_of::<HEAP_SUMMARY>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: a heap of this process, and a structure that says its own size.
+        if unsafe { HeapSummary(*heap, 0, &mut summary) }.as_bool() {
+            committed += summary.cbCommitted as u64;
+            allocated += summary.cbAllocated as u64;
+        }
+    }
+    (committed, allocated)
+}
+
 /// Starts the thread, once.
 pub(crate) fn start() {
     #[cfg(all(windows, feature = "capture"))]
@@ -194,6 +217,12 @@ mod tests {
         let ended = latest.1.unwrap();
         assert_eq!(beside(began, ended + ms(50)), ended - began);
         assert_eq!(beside(ended + ms(10), ended + ms(50)), Duration::ZERO);
+    }
+
+    #[test]
+    fn the_heaps_of_the_process_are_read() {
+        let (committed, used) = heap_summary();
+        assert!(committed > 0 && used > 0, "{used} of {committed}");
     }
 
     #[test]

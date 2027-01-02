@@ -493,8 +493,8 @@ impl Root {
                             cx.listener(|this, _, _, cx| {
                                 this.close_full_profile(cx);
                                 this.open_settings_category(
-                                    dc_intl::tr("Connected Apps"),
-                                    dc_intl::tr("Connections"),
+                                    "Connected Apps",
+                                    "Connections",
                                     cx,
                                 );
                             }),
@@ -506,8 +506,8 @@ impl Root {
                                 this.close_full_profile(cx);
                                 // `CONNECTED_GAMES_CATEGORY`: "Messaging in Connected Games".
                                 this.open_settings_category(
-                                    dc_intl::tr("Messaging Permissions"),
-                                    dc_intl::tr("Messaging in Connected Games"),
+                                    "Messaging Permissions",
+                                    "Messaging in Connected Games",
                                     cx,
                                 );
                             }),
@@ -781,8 +781,8 @@ impl Root {
                                     this.open_settings_page("activity_privacy", cx);
                                 } else {
                                     this.open_settings_category(
-                                        dc_intl::tr("Connected Apps"),
-                                        dc_intl::tr("Connections"),
+                                        "Connected Apps",
+                                        "Connections",
                                         cx,
                                     );
                                 }
@@ -942,6 +942,7 @@ impl Root {
                     .child(card),
             )
             .with_priority(96)
+            .stacked()
             .into_any_element(),
         )
     }

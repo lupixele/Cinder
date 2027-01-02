@@ -445,9 +445,9 @@ impl Root {
         if loaded {
             return false;
         }
-        let Some(tail) = self.page_tails.usable(channel) else {
+        if self.page_tails.usable(channel).is_none() {
             return false;
-        };
+        }
         let account = self.stores.current_user.as_ref().map(|me| me.id);
         let Some(page) = load(account, channel) else {
             return false;
@@ -462,7 +462,19 @@ impl Root {
         if expiring {
             return false;
         }
-        super::page_tail::draw(&mut self.stores, channel, &page, tail)
+        self.draw_kept_page(channel, &page)
+    }
+
+    /// Puts `page` in the stores as the messages of `channel`, with those MessageLogger keeps. Returns whether it did.
+    pub(super) fn draw_kept_page(&mut self, channel: Id, page: &Value) -> bool {
+        let Some(tail) = self.page_tails.usable(channel) else {
+            return false;
+        };
+        let drawn = super::page_tail::draw(&mut self.stores, channel, page, tail);
+        if drawn {
+            self.message_logger_put_back(channel);
+        }
+        drawn
     }
 }
 

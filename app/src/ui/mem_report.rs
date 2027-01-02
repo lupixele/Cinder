@@ -63,6 +63,31 @@ fn shallow<T>(count: usize) -> Size {
 }
 
 impl Root {
+    /// What the report file of Report a Bug says of the main view.
+    pub(crate) fn held_memory(&self, cx: &App) -> crate::bug_report::memory::Held {
+        let began = std::time::Instant::now();
+        let rows = self.mem_report_rows(cx);
+        let themes = crate::themes::in_use();
+        let (plugins, held_off) = crate::plugins::with(|state| (state.on_ids().len(), !state.master));
+        let [(logged_messages, _), _] =
+            super::plugin_hooks::message_logger_enhanced::message_logger_enhanced_size();
+        crate::bug_report::memory::Held {
+            rows,
+            unfocused: super::voice_video::client_unfocused(cx),
+            counts: crate::bug_report::memory::Counts {
+                plugins,
+                plugins_held_off: held_off,
+                themes: themes.themes,
+                quick_css: themes.quick_css,
+                wallpaper: themes.wallpaper,
+                logged_messages,
+                servers: self.stores.guilds.len(),
+                channels: self.stores.messages.len(),
+            },
+            took: began.elapsed(),
+        }
+    }
+
     /// One row per cache and store. Caches count the pixels or bytes they hold; stores count their elements at their
     /// own size, which leaves out the strings and lists those point to.
     pub(crate) fn mem_report_rows(&self, cx: &App) -> Vec<Row> {
@@ -106,10 +131,7 @@ impl Root {
         for (key, image) in self.images.iter() {
             let part = if image.bytes().is_empty() {
                 &mut thin
-            } else if key.starts_with("sprite:")
-                || key.starts_with("dsprite:")
-                || key.starts_with("button-sprite:")
-            {
+            } else if super::picker::is_emoji_cell_key(key) || key.starts_with("button-sprite:") {
                 &mut cells
             } else if tracked.contains(&image.id) {
                 &mut drawn
@@ -126,6 +148,19 @@ impl Root {
             Accuracy::Exact,
         ));
         rows.push(row("images.without_bytes", thin, Accuracy::Count));
+        let (items, bytes) = super::emoji_sets::size();
+        let wallpaper = crate::themes::in_use().wallpaper;
+        rows.push(row(
+            "images.wallpaper",
+            Size {
+                items: usize::from(wallpaper.is_some()),
+                bytes: wallpaper.unwrap_or(0),
+            },
+            Accuracy::Exact,
+        ));
+        rows.push(row("emoji_sets", Size { items, bytes }, Accuracy::Exact));
+        let (items, bytes) = super::emoji_names::size_held();
+        rows.push(row("emoji_names", Size { items, bytes }, Accuracy::Exact));
         let mut generated = Size::default();
         for image in self.generated_images.borrow().values() {
             generated.add(1, image.bytes.len());
@@ -141,6 +176,17 @@ impl Root {
             embedded.add(1, clip.meta.thumbnail.capacity());
         }
         rows.push(row("clips.embedded_thumbnails", embedded, Accuracy::Exact));
+        let mut sounds = crate::sounds::held();
+        let soundboard = self.soundboard.decoded.lock();
+        for size in [
+            soundboard
+                .map(|held| crate::sounds::decoded_size(held.values()))
+                .unwrap_or_default(),
+            super::soundmoji::decoded_held(),
+        ] {
+            sounds.add(size.items, size.bytes);
+        }
+        rows.push(row("sounds.decoded", sounds, Accuracy::Exact));
         let (bytes, application, voice) = dc_clips::recorder().held();
         rows.push(row(
             "clips.video_in_memory",
@@ -150,14 +196,33 @@ impl Root {
             },
             Accuracy::Exact,
         ));
+        // Not memory: how much of the buffer's video is in its file, and why not when it should be.
+        let disk = dc_clips::recorder().disk_use();
+        rows.push(detail_row("clips.disk_on", Size { items: usize::from(disk.on), bytes: 0 }, Accuracy::Count));
+        let video = Size { items: usize::from(disk.bytes != 0), bytes: disk.bytes };
+        rows.push(detail_row("clips.video_on_disk", video, Accuracy::Exact));
+        if let Some(trouble) = disk.trouble {
+            let name = match trouble {
+                dc_clips::Trouble::Full => "clips.in_memory.drive_full",
+                dc_clips::Trouble::NoFile => "clips.in_memory.no_file",
+                dc_clips::Trouble::Write => "clips.in_memory.write_failed",
+                dc_clips::Trouble::Read => "clips.in_memory.read_failed",
+            };
+            rows.push(detail_row(name, Size { items: 1, bytes: 0 }, Accuracy::Count));
+        }
         rows.push(row(
             "clips.audio_packets",
             Size {
                 items: application + voice,
-                bytes: 0,
+                bytes: dc_clips::recorder().held_audio_bytes(),
             },
-            Accuracy::Count,
+            Accuracy::Exact,
         ));
+        // On the graphics card, for clips and for streams.
+        let (items, bytes) = dc_media::held::textures();
+        rows.push(detail_row("capture.textures", Size { items, bytes }, Accuracy::Exact));
+        let encoders = Size { items: dc_media::held::encoders(), bytes: 0 };
+        rows.push(detail_row("capture.encoders", encoders, Accuracy::Count));
         rows.push(row(
             "animated.gif_tiles",
             Size {
@@ -213,9 +278,31 @@ impl Root {
         ));
         let mut fetched = Size::default();
         for body in self.fetched.values() {
-            fetched.add(1, body.to_string().len());
+            fetched.add(1, crate::mem_size::json_len(body));
         }
         rows.push(row("http.fetched_json", fetched, Accuracy::Estimate));
+        // Not in the pinned client: the deleted and edited messages MessageLogger keeps, MessageLoggerEnhanced's log and
+        // the messages it has seen (`plugin_hooks/message_logger.rs`, `plugin_hooks/message_logger_enhanced.rs`), and the
+        // ids UnreadCountBadge counts, which it gathers while it is off too.
+        let kept = super::plugin_hooks::message_logger_size();
+        let [log, seen] = super::plugin_hooks::message_logger_enhanced::message_logger_enhanced_size();
+        for (name, (items, bytes)) in [
+            ("plugins.messages_kept", kept),
+            ("plugins.message_log", log),
+            ("plugins.messages_seen", seen),
+            ("plugins.unread_ids", super::plugin_hooks::unread_count_badge::unread_ids_size()),
+        ] {
+            rows.push(row(name, Size { items, bytes }, Accuracy::Estimate));
+        }
+        // Not in the pinned client: the people IRememberYou saved, and MusicControls' lyrics.
+        let people = super::plugin_hooks::i_remember_you::i_remember_you_counts();
+        let people = Size {
+            items: people.users,
+            bytes: people.bytes,
+        };
+        rows.push(row("plugins.remembered_people", people, Accuracy::Estimate));
+        let (items, bytes) = crate::plugins::music_controls::lyrics_size();
+        rows.push(row("plugins.lyrics", Size { items, bytes }, Accuracy::Estimate));
 
         let stores = &self.stores;
         rows.push(row(

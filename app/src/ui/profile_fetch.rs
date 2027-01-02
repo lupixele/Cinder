@@ -139,7 +139,7 @@ impl Root {
     /// (`GUILD_MEMBER_ADD`, `GUILD_MEMBER_REMOVE` and `GUILD_DELETE` of module 851767).
     pub(super) fn profile_reads_event(&mut self, name: &str, data: &serde_json::Value) {
         match name {
-            "GUILD_MEMBER_ADD" | "GUILD_MEMBER_REMOVE" => {
+            "GUILD_MEMBER_ADD" | "GUILD_MEMBER_REMOVE" | "GUILD_BAN_ADD" => {
                 if let Some(user) = data["user"]["id"].as_str().and_then(|id| id.parse().ok()) {
                     self.profile_fetches.forget(Some(user));
                 }

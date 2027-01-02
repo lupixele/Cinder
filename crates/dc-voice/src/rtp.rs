@@ -840,9 +840,9 @@ pub(crate) fn keepalive(sequence: u32) -> [u8; 8] {
     packet
 }
 
-/// The server's echo of a [`keepalive`]: it hands the eight bytes back unchanged.
+/// The server's answer to a [`keepalive`]: a mark of its own, then the sequence as it was sent.
 pub(crate) fn is_keepalive(packet: &[u8]) -> bool {
-    packet.len() == 8 && packet[..4] == [0x13, 0x37, 0xca, 0xfe]
+    packet.len() == 8 && packet[..4] == [0x13, 0x37, 0xf0, 0x0d]
 }
 
 /// Sequence counter carried in an echoed [`keepalive`], if `packet` matches its framing.
@@ -854,6 +854,7 @@ pub(crate) fn keepalive_sequence(packet: &[u8]) -> Option<u32> {
 /// reflects steady UDP path latency rather than isolated TCP/WebSocket, RTCP-pacing, or OS-scheduling spikes.
 #[derive(Default)]
 pub(crate) struct PingTracker {
+    #[cfg(test)]
     probes: std::collections::VecDeque<(u32, tokio::time::Instant)>,
     recent_ms: std::collections::VecDeque<f64>,
     smoothed_ms: Option<f64>,
@@ -861,6 +862,7 @@ pub(crate) struct PingTracker {
 }
 
 impl PingTracker {
+    #[cfg(test)]
     pub(crate) fn record_probe(&mut self, seq: u32, now: tokio::time::Instant) {
         self.probes.push_back((seq, now));
         while self.probes.len() > 8 {
@@ -868,6 +870,7 @@ impl PingTracker {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn acknowledge_probe(&mut self, seq: u32, now: tokio::time::Instant) -> Option<f64> {
         let pos = self.probes.iter().position(|(s, _)| *s == seq)?;
         let (_, sent_at) = self.probes.remove(pos)?;
@@ -880,6 +883,7 @@ impl PingTracker {
         self.smooth(ms)
     }
 
+    #[cfg(test)]
     pub(crate) fn has_fresh_udp(
         &self,
         now: tokio::time::Instant,
@@ -890,6 +894,7 @@ impl PingTracker {
     }
 
     /// True once at least one UDP keepalive or RTCP SR/RR sample has been recorded.
+    #[cfg(test)]
     pub(crate) fn has_udp_baseline(&self) -> bool {
         self.last_udp_rtt_at.is_some()
     }
@@ -1014,10 +1019,16 @@ mod tests {
     #[test]
     fn keepalive_counter_is_little_endian() {
         assert_eq!(keepalive(0x0102_0304), [0x13, 0x37, 0xca, 0xfe, 4, 3, 2, 1]);
-        assert!(is_keepalive(&keepalive(7)));
-        assert_eq!(keepalive_sequence(&keepalive(0x0102_0304)), Some(0x0102_0304));
-        assert_eq!(keepalive_sequence(&keepalive(7)[..7]), None);
-        assert!(!is_keepalive(&keepalive(7)[..7]));
+        // Only server echoes (0xf00d) count as keepalive answers, not outgoing probes (0xcafe).
+        assert!(!is_keepalive(&keepalive(7)));
+        assert_eq!(keepalive_sequence(&keepalive(0x0102_0304)), None);
+        // As a voice server answered the sequence 7.
+        let answer = [0x13, 0x37, 0xf0, 0x0d, 7, 0, 0, 0];
+        assert!(is_keepalive(&answer));
+        assert_eq!(keepalive_sequence(&answer), Some(7));
+        assert_eq!(keepalive_sequence(&answer[..7]), None);
+        assert_eq!(answer[4..], keepalive(7)[4..]);
+        assert!(!is_keepalive(&answer[..7]));
         assert!(!is_keepalive(&[0x80, 0xc8, 0, 1, 0, 0, 0, 0]));
     }
 

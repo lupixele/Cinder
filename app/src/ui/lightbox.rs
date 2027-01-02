@@ -90,10 +90,10 @@ fn display_name(title: Option<&str>, filename: &str) -> String {
 fn size_label(bytes: u64) -> String {
     let megabytes = ((bytes as f64 / 1000.) / 1000.).ceil();
     if megabytes < 1000. {
-        format!("{megabytes} MB")
+        dc_intl::msg!("cS889N", size = megabytes)
     } else {
         let gigabytes = (megabytes / 1000. * 10.).round() / 10.;
-        format!("{gigabytes} GB")
+        dc_intl::msg!("yhEXX7", size = gigabytes)
     }
 }
 
@@ -1114,7 +1114,7 @@ impl Root {
                 let remix_url = item.url.clone();
                 self.with_tip(
                     "lightbox-remix-tip",
-                    super::tooltip::Tip::text("Remix Image", super::tooltip::Side::Bottom),
+                    super::tooltip::Tip::text(dc_intl::tr("Remix Image"), super::tooltip::Side::Bottom),
                     self.lightbox_button(
                         "lightbox-remix",
                         "clips_pencil",
@@ -1494,7 +1494,7 @@ impl Root {
                     )
             })
             .children(picture_for_zoom.and_then(|picture| self.image_zoom_overlay(picture, cx)));
-        Some(deferred(layer).with_priority(2).into_any_element())
+        Some(deferred(layer).with_priority(2).stacked_as("lightbox").into_any_element())
     }
 
     /// The menu under More: Copy Image and Copy Media Link, as module 2323's `image-menu` lists them.
@@ -1586,7 +1586,7 @@ impl Root {
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
-                        this.show_success_toast("Copied to clipboard.".to_owned(), cx);
+                        this.show_success_toast(dc_intl::tr("Copied to clipboard.").to_owned(), cx);
                         if let Some(open) = this.lightbox.as_mut() {
                             open.more = false;
                             open.details_open = false;
@@ -1615,18 +1615,18 @@ impl Root {
                 .flex_col()
                 .child(detail_row(
                     "lightbox-details-name",
-                    "Filename",
+                    dc_intl::tr("Filename"),
                     details.name.clone(),
                     cx,
                 ))
                 .child(detail_row(
                     "lightbox-details-size",
-                    "Size",
+                    dc_intl::tr("Size"),
                     details.size.clone(),
                     cx,
                 ))
                 .children(details.alt.clone().map(|alt| {
-                    detail_row("lightbox-details-alt", "Description (Alt Text)", alt, cx)
+                    detail_row("lightbox-details-alt", dc_intl::tr("Description (Alt Text)"), alt, cx)
                 }))
                 .on_click(|_, _, cx| cx.stop_propagation())
         });
@@ -1648,7 +1648,7 @@ impl Root {
                 .line_height(px(18.))
                 .font_weight(FontWeight(500.))
                 .text_color(midnight("--text-default"))
-                .child("View Details")
+                .child(dc_intl::t("sqBLa9"))
                 .child(
                     gpui::svg()
                         .path("icons/menu_caret.svg")
@@ -1680,7 +1680,7 @@ impl Root {
                 .font_weight(FontWeight(500.))
                 .text_color(midnight("--text-strong"))
                 .child(icon("menu_id", 20., "--interactive-text-default"))
-                .child("Copy Attachment ID")
+                .child(dc_intl::tr("Copy Attachment ID"))
                 .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                     if *hovered && let Some(open) = this.lightbox.as_mut() {
                         open.details_open = false;
@@ -1729,8 +1729,8 @@ impl Root {
                     cx.notify();
                 }
             }))
-            .children(can_copy.then(|| row("lightbox-copy-image", "Copy Image", cx)))
-            .child(row("lightbox-copy-link", "Copy Media Link", cx))
+            .children(can_copy.then(|| row("lightbox-copy-image", dc_intl::tr("Copy Image"), cx)))
+            .child(row("lightbox-copy-link", dc_intl::tr("Copy Media Link"), cx))
             .when(view_details.is_some() || copy_id.is_some(), |this| {
                 this.child(separator())
             })
@@ -1778,11 +1778,11 @@ impl Root {
                 Some((key, picture)) => {
                     self.copy_picture_with_source(Some(key), Some(item.url), picture, cx);
                 }
-                None => self.put_app_toast("Unable to copy image".to_owned(), false, cx),
+                None => self.put_app_toast(dc_intl::tr("Unable to copy image").to_owned(), false, cx),
             }
         } else {
             cx.write_to_clipboard(ClipboardItem::new_string(item.url));
-            self.show_success_toast("Link Copied!".to_owned(), cx);
+            self.show_success_toast(dc_intl::t("L/PwZf").to_owned(), cx);
         }
         cx.notify();
     }

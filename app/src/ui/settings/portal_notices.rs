@@ -58,6 +58,9 @@ pub(super) fn under_recorder(
     shortcut: &[Part],
     hook: Option<&dc_hotkey::Hook>,
 ) -> Option<AnyElement> {
+    if portal::missing() {
+        return Some(without_portal());
+    }
     if !portal::active() {
         return None;
     }
@@ -67,32 +70,57 @@ pub(super) fn under_recorder(
 
 /// Over the list (`lJ`): the desktop registers the keybinds, with a way to its settings where it has one.
 pub(super) fn over_list() -> Option<AnyElement> {
+    if portal::missing() {
+        return Some(without_portal());
+    }
     portal::active().then(|| {
         let button = portal::settings_available().then(|| {
-            div()
-                .id("keybind-desktop-settings")
-                .flex_none()
-                .h(px(32.))
-                .px(px(11.))
-                .rounded(px(crate::ui::theme_radii().sm_or(8.)))
-                .border_1()
-                .border_color(color("--control-secondary-border-default"))
-                .bg(color("--control-secondary-background-default"))
-                .hover(|style| style.bg(color("--control-secondary-background-hover")))
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .text_size(px(14.))
-                .line_height(px(18.))
-                .font_weight(FontWeight(500.))
-                .text_color(color("--control-secondary-text-default"))
-                .whitespace_nowrap()
-                .on_click(|_, _, _| portal::open_settings())
-                .child(dc_intl::t("ZPHaPE"))
-                .into_any_element()
+            button(
+                "keybind-desktop-settings",
+                dc_intl::t("ZPHaPE"),
+                portal::open_settings,
+            )
         });
         inline(false, dc_intl::t("AcH7R7").into_any_element(), button)
     })
+}
+
+/// Not in the pinned client, which says nothing: a desktop that binds no keybinds, or whose portal did not answer.
+fn without_portal() -> AnyElement {
+    let retry = button(
+        "keybind-portal-retry",
+        dc_intl::tr("Try Again"),
+        portal::ask_again,
+    );
+    inline(
+        true,
+        dc_intl::t("keybinds.no-portal").into_any_element(),
+        Some(retry),
+    )
+}
+
+fn button(id: &'static str, label: &'static str, press: fn()) -> AnyElement {
+    div()
+        .id(id)
+        .flex_none()
+        .h(px(32.))
+        .px(px(11.))
+        .rounded(px(crate::ui::theme_radii().sm_or(8.)))
+        .border_1()
+        .border_color(color("--control-secondary-border-default"))
+        .bg(color("--control-secondary-background-default"))
+        .hover(|style| style.bg(color("--control-secondary-background-hover")))
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .text_size(px(14.))
+        .line_height(px(18.))
+        .font_weight(FontWeight(500.))
+        .text_color(color("--control-secondary-text-default"))
+        .whitespace_nowrap()
+        .on_click(move |_, _, _| press())
+        .child(label)
+        .into_any_element()
 }
 
 fn draw(notice: &Notice) -> AnyElement {

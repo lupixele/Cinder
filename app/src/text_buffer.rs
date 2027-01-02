@@ -201,6 +201,8 @@ impl TextBuffer {
 
     fn splice(&mut self, range: Range<usize>, new_text: &str) {
         self.text.replace_range(range.clone(), new_text);
+        // A key that edits during a composition ends it: the marked range belongs to the text before the edit.
+        self.marked = None;
         let caret = range.start + new_text.len();
         self.selection = caret..caret;
         self.reversed = false;
@@ -496,7 +498,12 @@ impl TextBuffer {
     }
 
     pub fn offset_to_utf16(&self, offset: usize) -> usize {
-        self.text[..offset].chars().map(char::len_utf16).sum()
+        // The offset can come from the last drawn layout, which may hold a longer text than this one.
+        self.text
+            .char_indices()
+            .take_while(|(index, _)| *index < offset)
+            .map(|(_, character)| character.len_utf16())
+            .sum()
     }
 
     pub fn range_from_utf16(&self, range: &Range<usize>) -> Range<usize> {
@@ -756,6 +763,27 @@ mod tests {
         buffer.insert("日本");
         buffer.undo();
         assert_eq!(buffer.text(), "a ");
+    }
+
+    #[test]
+    fn a_key_that_edits_ends_the_composition() {
+        let mut buffer = typed("x");
+        buffer.compose(None, "ab", None);
+        buffer.backspace();
+        assert_eq!(buffer.text(), "xa");
+        assert_eq!(buffer.marked(), None);
+        buffer.compose(None, "bc", None);
+        buffer.set_caret(0);
+        buffer.delete();
+        assert_eq!(buffer.text(), "abc");
+        assert_eq!(buffer.marked(), None);
+    }
+
+    #[test]
+    fn a_position_of_a_longer_text_is_the_end() {
+        let buffer = typed("a😀");
+        assert_eq!(buffer.offset_to_utf16(99), 3);
+        assert_eq!(buffer.range_to_utf16(&(1..99)), 1..3);
     }
 
     #[test]

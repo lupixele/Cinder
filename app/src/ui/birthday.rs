@@ -1128,6 +1128,7 @@ impl Root {
                     .child(div().absolute().left(bounds.left()).top(top).child(list)),
             )
             .with_priority(2)
+            .stacked()
             .into_any_element(),
         )
     }

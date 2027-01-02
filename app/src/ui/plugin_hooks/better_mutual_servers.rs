@@ -34,18 +34,19 @@ pub(in crate::ui) fn format_joined_date(raw: &str) -> Option<String> {
     let dt = chrono::DateTime::parse_from_rfc3339(raw)
         .ok()
         .map(|parsed| parsed.to_local())?;
-    Some(format!("Joined {}", dt.format("%b %-d, %Y")))
+    let date = crate::ui::timestamps::date_words(dt.date_naive(), "yMMMd");
+    Some(dc_intl::msg!("plugin.better-mutual-servers.joined", date = date))
 }
 
 pub(in crate::ui) fn human_friendly_join(items: &[String]) -> String {
     match items.len() {
         0 => String::new(),
         1 => items[0].clone(),
-        2 => format!("{} and {}", items[0], items[1]),
+        2 => dc_intl::msg!("t1DyC1", user1 = items[0], user2 = items[1]),
         _ => {
             let last = &items[items.len() - 1];
             let head = items[..items.len() - 1].join(", ");
-            format!("{head}, and {last}")
+            dc_intl::msg!("PIMweg", items = head, last = last)
         }
     }
 }
@@ -179,7 +180,7 @@ impl Root {
                             .line_height(px(14.))
                             .font_weight(FontWeight(500.))
                             .text_color(default)
-                            .child(name),
+                            .child(crate::emoji_font::name(name)),
                     ),
             );
         }

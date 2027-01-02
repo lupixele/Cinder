@@ -14,14 +14,33 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use tracing::{debug, warn};
 
-/// Delay before retrying after the microphone cannot be opened or disconnects.
+/// Delay before retrying after the microphone cannot be opened.
 pub const CLIP_MIC_RETRY_DELAY: Duration = Duration::from_secs(10);
 
-/// Tracks microphone open failures so the worker logs and reports once per outage and waits
-/// [`CLIP_MIC_RETRY_DELAY`] before retrying.
+/// The first try after a working microphone went away: a loose USB plug is often back at once.
+const LOST_FIRST_RETRY: Duration = Duration::from_millis(500);
+/// The tries after that, until it is back.
+const LOST_RETRY_DELAY: Duration = Duration::from_secs(2);
+/// A microphone that is back before this long gets no message.
+const LOST_GRACE: Duration = Duration::from_secs(3);
+
+/// What the clip microphone has to tell, taken with [`ClipMic::take_notice`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClipMicNotice {
+    /// It could not be opened in the first place.
+    Unavailable(&'static str),
+    /// It worked and went away; it is looked for until it is back.
+    Lost,
+    /// It works again after one of the other two was told.
+    Back,
+}
+
+/// Tracks microphone open failures so the worker logs and reports once per outage, looks often for
+/// a microphone that went away, and waits [`CLIP_MIC_RETRY_DELAY`] for one that never opened.
 #[derive(Debug)]
 pub(crate) struct RetryState {
     retry_at: Instant,
+    lost_at: Option<Instant>,
     reported: bool,
 }
 
@@ -29,6 +48,7 @@ impl RetryState {
     pub(crate) fn new(now: Instant) -> Self {
         Self {
             retry_at: now,
+            lost_at: None,
             reported: false,
         }
     }
@@ -37,20 +57,42 @@ impl RetryState {
         now >= self.retry_at
     }
 
-    pub(crate) fn on_success(&mut self) {
-        self.reported = false;
+    /// The microphone is open. Returns [`ClipMicNotice::Back`] when the outage before was told.
+    pub(crate) fn on_success(&mut self) -> Option<ClipMicNotice> {
+        self.lost_at = None;
+        std::mem::replace(&mut self.reported, false).then_some(ClipMicNotice::Back)
     }
 
     pub(crate) fn on_device_changed(&mut self, now: Instant) {
         self.retry_at = now;
+        self.lost_at = None;
         self.reported = false;
     }
 
-    /// Records a failure and schedules the next retry. Returns `true` only on the first failure
-    /// since startup, the last open, or the last input-device change.
-    pub(crate) fn on_failure(&mut self, now: Instant) -> bool {
-        self.retry_at = now + CLIP_MIC_RETRY_DELAY;
-        !std::mem::replace(&mut self.reported, true)
+    /// The open microphone went away.
+    pub(crate) fn on_lost(&mut self, now: Instant) {
+        self.retry_at = now + LOST_FIRST_RETRY;
+        self.lost_at = Some(now);
+    }
+
+    /// Records a failed try to open it and schedules the next one. Returns what to tell, once per outage: since
+    /// startup, the last open, or the last input-device change.
+    pub(crate) fn on_failure(
+        &mut self,
+        now: Instant,
+        error: &'static str,
+    ) -> Option<ClipMicNotice> {
+        let notice = if let Some(lost) = self.lost_at {
+            self.retry_at = now + LOST_RETRY_DELAY;
+            if now.saturating_duration_since(lost) < LOST_GRACE {
+                return None;
+            }
+            ClipMicNotice::Lost
+        } else {
+            self.retry_at = now + CLIP_MIC_RETRY_DELAY;
+            ClipMicNotice::Unavailable(error)
+        };
+        (!std::mem::replace(&mut self.reported, true)).then_some(notice)
     }
 }
 
@@ -204,7 +246,7 @@ pub struct ClipMic {
     recorder: &'static dc_clips::Recorder,
     gate: Arc<Gate>,
     speaking: Arc<AtomicBool>,
-    failure: Arc<Mutex<Option<&'static str>>>,
+    notice: Arc<Mutex<Option<ClipMicNotice>>>,
     thread: std::thread::Thread,
 }
 
@@ -219,10 +261,10 @@ impl ClipMic {
         gate.ready.store(true, Ordering::Release);
         gate.muted.store(muted, Ordering::Release);
         let speaking = Arc::new(AtomicBool::new(false));
-        let failure = Arc::new(Mutex::new(None));
+        let notice = Arc::new(Mutex::new(None));
         let worker_gate = Arc::clone(&gate);
         let worker_speaking = Arc::clone(&speaking);
-        let worker_failure = Arc::clone(&failure);
+        let worker_notice = Arc::clone(&notice);
         let handle = std::thread::Builder::new()
             .name("dc-voice-clip-mic".into())
             .spawn(move || {
@@ -231,7 +273,7 @@ impl ClipMic {
                     recorder,
                     &worker_gate,
                     worker_speaking,
-                    &worker_failure,
+                    &worker_notice,
                 );
             })
             .map_err(|_| "Could not start clip microphone worker")?;
@@ -240,7 +282,7 @@ impl ClipMic {
             recorder,
             gate,
             speaking,
-            failure,
+            notice,
             thread: handle.thread().clone(),
         })
     }
@@ -261,9 +303,9 @@ impl ClipMic {
         }
     }
 
-    /// Returns a newly reported microphone open/disconnect error once, if any.
-    pub fn take_failure(&self) -> Option<&'static str> {
-        self.failure.lock().ok().and_then(|mut slot| slot.take())
+    /// What changed about the microphone since the last call, if it is worth telling.
+    pub fn take_notice(&self) -> Option<ClipMicNotice> {
+        self.notice.lock().ok().and_then(|mut slot| slot.take())
     }
 }
 
@@ -278,9 +320,9 @@ impl Drop for ClipMic {
     }
 }
 
-fn store_failure(slot: &Mutex<Option<&'static str>>, message: &'static str) {
-    if let Ok(mut guard) = slot.lock() {
-        *guard = Some(message);
+fn store_notice(slot: &Mutex<Option<ClipMicNotice>>, notice: Option<ClipMicNotice>) {
+    if let (Some(notice), Ok(mut guard)) = (notice, slot.lock()) {
+        *guard = Some(notice);
     }
 }
 
@@ -289,13 +331,15 @@ fn run_clip_mic(
     recorder: &'static dc_clips::Recorder,
     gate: &Arc<Gate>,
     speaking: Arc<AtomicBool>,
-    failure: &Mutex<Option<&'static str>>,
+    notice: &Mutex<Option<ClipMicNotice>>,
 ) {
     let host = cpal::default_host();
     let waiter = dc_media::throttle::Waiter::new();
     let _audio_prio = dc_media::throttle::AudioPriority::acquire();
     let mut input_stream: Option<InputStream> = None;
     let mut input_ring: rtrb::Consumer<Frame> = rtrb::RingBuffer::new(RING).1;
+    let mut input_on = crate::audio::OpenedOn::default();
+    let mut follow = crate::audio::Follow::new();
     let mut devices = prefs().input_generation.load(Ordering::Acquire);
     let mut retry = RetryState::new(Instant::now());
     let mut pipeline = ClipMicPipeline::with_speaking(user_id, recorder, speaking);
@@ -303,7 +347,8 @@ fn run_clip_mic(
     while !gate.stopped.load(Ordering::Acquire) {
         let now = Instant::now();
         let chosen = prefs().input_generation.load(Ordering::Acquire);
-        if chosen != devices {
+        let moved = input_stream.is_some() && follow.input_moved(&input_on, now);
+        if chosen != devices || moved {
             devices = chosen;
             input_stream = None;
             pipeline.reset();
@@ -313,28 +358,25 @@ fn run_clip_mic(
         if gate.input_failed.swap(false, Ordering::AcqRel) && input_stream.is_some() {
             input_stream = None;
             pipeline.reset();
-            if retry.on_failure(now) {
-                warn!("clip microphone stream failed; retrying later");
-                store_failure(
-                    failure,
-                    "Microphone disconnected; clips will continue without your voice",
-                );
-            }
+            retry.on_lost(now);
+            warn!("clip microphone stream failed; looking for it again");
         }
 
         if input_stream.is_none() && retry.can_attempt(now) {
             match open_input(&host, gate) {
-                Ok((stream, ring)) => {
+                Ok((stream, ring, on)) => {
                     input_stream = Some(stream);
                     input_ring = ring;
-                    retry.on_success();
+                    input_on = on;
+                    store_notice(notice, retry.on_success());
                     debug!("clip microphone opened");
                 }
                 Err(error) => {
-                    if retry.on_failure(now) {
+                    let told = retry.on_failure(now, error);
+                    if told.is_some() {
                         warn!("clip microphone unavailable: {error}");
-                        store_failure(failure, error);
                     }
+                    store_notice(notice, told);
                 }
             }
         }
@@ -399,25 +441,57 @@ mod tests {
         assert!(retry.can_attempt(t0));
 
         // First failure logs/reports once and defers retries by CLIP_MIC_RETRY_DELAY.
-        assert!(retry.on_failure(t0));
+        let told = Some(ClipMicNotice::Unavailable("no"));
+        assert_eq!(retry.on_failure(t0, "no"), told);
         assert!(!retry.can_attempt(t0 + Duration::from_secs(1)));
         assert!(!retry.can_attempt(t0 + CLIP_MIC_RETRY_DELAY - Duration::from_millis(1)));
         assert!(retry.can_attempt(t0 + CLIP_MIC_RETRY_DELAY));
 
         // A second consecutive failure does not log/report again.
         let t1 = t0 + CLIP_MIC_RETRY_DELAY;
-        assert!(!retry.on_failure(t1));
+        assert_eq!(retry.on_failure(t1, "no"), None);
         assert!(!retry.can_attempt(t1 + Duration::from_secs(5)));
 
         // Switching input device retries immediately and re-arms one-time reporting.
         let t2 = t1 + Duration::from_secs(2);
         retry.on_device_changed(t2);
         assert!(retry.can_attempt(t2));
-        assert!(retry.on_failure(t2));
+        assert_eq!(retry.on_failure(t2, "no"), told);
 
-        // Recovering re-arms reporting for any future outage.
-        retry.on_success();
-        assert!(retry.on_failure(t2 + CLIP_MIC_RETRY_DELAY));
+        // Recovering is told and re-arms reporting for any future outage.
+        assert_eq!(retry.on_success(), Some(ClipMicNotice::Back));
+        assert_eq!(retry.on_success(), None);
+        assert_eq!(retry.on_failure(t2 + CLIP_MIC_RETRY_DELAY, "no"), told);
+    }
+
+    #[test]
+    fn a_lost_microphone_is_looked_for_often_and_told_only_when_it_stays_away() {
+        let t0 = Instant::now();
+        let mut retry = RetryState::new(t0);
+        assert_eq!(retry.on_success(), None);
+
+        // Back within a moment: nothing is told.
+        retry.on_lost(t0);
+        assert!(!retry.can_attempt(t0));
+        let first = t0 + LOST_FIRST_RETRY;
+        assert!(retry.can_attempt(first));
+        assert_eq!(retry.on_failure(first, "no"), None);
+        assert!(retry.can_attempt(first + LOST_RETRY_DELAY));
+        assert_eq!(retry.on_success(), None);
+
+        // Away for longer: told once, looked for every two seconds for as long as it takes, and told when back.
+        let mut now = t0 + Duration::from_secs(60);
+        retry.on_lost(now);
+        let mut told = Vec::new();
+        for _ in 0..200 {
+            while !retry.can_attempt(now) {
+                now += Duration::from_millis(100);
+            }
+            told.extend(retry.on_failure(now, "no"));
+            assert!(retry.can_attempt(now + LOST_RETRY_DELAY));
+        }
+        assert_eq!(told, [ClipMicNotice::Lost]);
+        assert_eq!(retry.on_success(), Some(ClipMicNotice::Back));
     }
 
     #[test]
@@ -741,5 +815,70 @@ mod tests {
             .take_due_autoclip_at(90_000)
             .expect("shouting through clip mic pipeline should trigger auto clip");
         assert_eq!(trigger.kind, dc_clips::SignalKind::Shouting);
+    }
+
+    /// What the clip microphone's sound processing and the voice command hold, part by part, on invented sound: no
+    /// device is opened. The process asks the system for its own private memory through a shell.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "starts a shell for each number and prints the memory of each part"]
+    fn clip_microphone_memory_by_part() {
+        let private = || -> f64 {
+            let ask = format!("(Get-Process -Id {}).PrivateMemorySize64", std::process::id());
+            let said = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &ask]).output();
+            String::from_utf8_lossy(&said.expect("powershell").stdout).trim().parse::<f64>().expect("a number")
+                / 1_048_576.0
+        };
+        let mut last = private();
+        let mut note = |what: &str| {
+            let now = private();
+            println!("{what:<44} {now:7.1} MiB {:+6.1}", now - last);
+            last = now;
+        };
+        note("start");
+        let recorder = dc_clips::standalone();
+        recorder.configure(true, 120_000);
+        let tap = recorder.attach();
+        keyframe_at(&tap, 10_000, 0);
+        note("recorder with one picture");
+        let prefs = ProcessingPrefs::new();
+        prefs.set_automatic_gain_control(false);
+        prefs.set_auto_threshold(false);
+        prefs.set_threshold_db(-60.0);
+        prefs.set_echo_cancellation(false);
+        prefs.set_suppression(Suppression::None);
+        let mut pipeline = ClipMicPipeline::new(42_007, recorder);
+        let (mut phase, mut at) = (0.0f32, 10_000u64);
+        let mut run = |pipeline: &mut ClipMicPipeline, prefs: &ProcessingPrefs, seconds: u64| {
+            for _ in 0..seconds * 50 {
+                at += 20;
+                pipeline.push_raw_frame_at(voiced_frame(&mut phase, 0.4), 1.0, false, prefs, at);
+            }
+            // The network is read on a thread of its own.
+            std::thread::sleep(Duration::from_millis(500));
+        };
+        run(&mut pipeline, &prefs, 1);
+        note("microphone without processing");
+        prefs.set_echo_cancellation(true);
+        run(&mut pipeline, &prefs, 1);
+        note("echo cancellation");
+        prefs.set_automatic_gain_control(true);
+        run(&mut pipeline, &prefs, 1);
+        note("gain control");
+        prefs.set_suppression(Suppression::Dpdfnet);
+        run(&mut pipeline, &prefs, 2);
+        run(&mut pipeline, &prefs, 2);
+        note("noise suppression");
+        let mut spotter = dc_keyword::Spotter::new(48_000);
+        for _ in 0..200 {
+            spotter.hear(&voiced_frame(&mut 0.0, 0.4));
+        }
+        note("voice command");
+        run(&mut pipeline, &prefs, 130);
+        note("two minutes of voice packets");
+        drop((spotter, pipeline));
+        note("both dropped");
+        recorder.configure(false, 120_000);
+        note("recorder emptied");
     }
 }

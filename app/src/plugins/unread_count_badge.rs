@@ -9,7 +9,17 @@ pub(crate) struct UnreadTracker {
     unread_ids: HashMap<Id, BTreeSet<Id>>,
 }
 
+/// The most messages counted of a channel: "9K+" is the largest number shown.
+const MOST: usize = 10_000;
+
 impl UnreadTracker {
+    /// The ids held, for the memory report: their number and about how many bytes (a set filled in order leaves about
+    /// half of its room free).
+    pub(crate) fn size(&self) -> (usize, usize) {
+        let ids = self.unread_ids.values().map(BTreeSet::len).sum::<usize>();
+        (ids, 2 * ids * size_of::<Id>())
+    }
+
     pub(crate) fn on_message_create(
         &mut self,
         channel: Id,
@@ -18,7 +28,11 @@ impl UnreadTracker {
         from_self: bool,
     ) {
         if !from_self && message > acked {
-            self.unread_ids.entry(channel).or_default().insert(message);
+            let unread = self.unread_ids.entry(channel).or_default();
+            unread.insert(message);
+            if unread.len() > MOST {
+                unread.pop_first();
+            }
         }
     }
 
@@ -116,6 +130,18 @@ mod tests {
         tracker.on_message_delete(10, 105);
         tracker.on_ack(10, 105);
         assert_eq!(tracker.count(10, 105, true, std::iter::empty()), 1);
+    }
+
+    #[test]
+    fn a_channel_nobody_reads_counts_no_further_than_the_badge_shows() {
+        let mut tracker = UnreadTracker::default();
+        for message in 1..=MOST as Id + 500 {
+            tracker.on_message_create(10, message, 0, false);
+        }
+        assert_eq!(tracker.unread_ids[&10].len(), MOST);
+        assert_eq!(tracker.size(), (MOST, 16 * MOST));
+        let count = tracker.count(10, 0, true, std::iter::empty());
+        assert_eq!(format_unread_badge(count, false).as_deref(), Some("9K+"));
     }
 
     #[test]

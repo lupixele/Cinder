@@ -11,20 +11,16 @@ pub(crate) struct CompiledPattern {
     pub color: Hsla,
 }
 
-pub(crate) fn parse_hex_color(raw: &str) -> Hsla {
+/// `RRGGBB` with or without its "#".
+pub(crate) fn read_hex_color(raw: &str) -> Option<u32> {
     let trimmed = raw.trim().strip_prefix('#').unwrap_or(raw.trim());
-    let parsed = u32::from_str_radix(trimmed, 16).ok();
-    let (r, g, b) = if trimmed.len() == 6
-        && let Some(val) = parsed
-    {
-        (
-            ((val >> 16) & 0xff) as u8,
-            ((val >> 8) & 0xff) as u8,
-            (val & 0xff) as u8,
-        )
-    } else {
-        (0xeb, 0x73, 0x96)
-    };
+    (trimmed.len() == 6)
+        .then(|| u32::from_str_radix(trimmed, 16).ok())
+        .flatten()
+}
+
+pub(crate) fn parse_hex_color(raw: &str) -> Hsla {
+    let [_, r, g, b] = read_hex_color(raw).unwrap_or(0xeb_7396).to_be_bytes();
     Rgba {
         r: f32::from(r) / 255.0,
         g: f32::from(g) / 255.0,

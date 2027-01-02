@@ -2220,8 +2220,10 @@ name = "dc-gateway"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "dc-http",
  "dc-proto",
+ "dc-state",
  "flate2",
  "futures-util",
  "rand 0.9.5",
@@ -4187,7 +4189,7 @@ dependencies = [
 
 [[package]]
 name = "gravecord"
-version = "0.7.2-beta.7"
+version = "0.8.0-beta.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -12386,6 +12388,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "crc32fast",
+ "dc-intl",
  "dc-proto",
  "dc-release",
  "dc-setup",

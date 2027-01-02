@@ -8,6 +8,7 @@ use crate::draw::{self, ButtonView, Face, Fonts, Palette, Scale};
 use crate::install;
 use crate::paths::{self, Options};
 use crate::payload;
+use crate::words::{Failure, fill, tr};
 use crate::{winsys, wording};
 use image::{AnimationDecoder, codecs::webp::WebPDecoder};
 use std::ffi::c_void;
@@ -153,7 +154,7 @@ struct Shared {
     version: Mutex<Option<String>>,
     /// The version installed before.
     previous: Mutex<Option<String>>,
-    failed: Mutex<Option<String>>,
+    failed: Mutex<Option<Failure>>,
     busy: AtomicBool,
     close_hint: AtomicBool,
     exit_code: AtomicU32,
@@ -252,14 +253,33 @@ impl SplashApp {
         }
         let mut out = vec![(Button::Retry, self.rect(24, 248, 276, 282))];
         if self.can_launch_existing() {
-            out.push((Button::LaunchOld, self.rect(24, 290, 146, 322)));
-            out.push((Button::Copy, self.rect(154, 290, 218, 322)));
-            out.push((Button::Close, self.rect(224, 290, 276, 322)));
+            let [open, copy, close] = self.small_buttons();
+            out.push((Button::LaunchOld, open));
+            out.push((Button::Copy, copy));
+            out.push((Button::Close, close));
         } else {
             out.push((Button::Copy, self.rect(24, 290, 146, 322)));
             out.push((Button::Close, self.rect(154, 290, 276, 322)));
         }
         out
+    }
+
+    /// Open, Copy and Close beside each other: at their places when the words fit, else as wide as their words ask.
+    fn small_buttons(&self) -> [RECT; 3] {
+        let places = [(24, 146), (154, 218), (224, 276)].map(|(left, right)| self.rect(left, 290, right, 322));
+        let words = [&["Open Cinder"][..], &["Copy", "Copied", "Failed"], &["Close"]].map(|texts| {
+            unsafe {
+                let screen = GetDC(None);
+                let widest = texts
+                    .iter()
+                    .map(|text| draw::text_width(screen, self.fonts.strong, tr(text)))
+                    .max()
+                    .unwrap_or_default();
+                ReleaseDC(None, screen);
+                widest
+            }
+        });
+        share_row(places, words, self.px(8))
     }
 
     fn hit(&self, x: i32, y: i32) -> Option<Button> {
@@ -314,10 +334,10 @@ impl SplashApp {
                     post(hwnd, WM_FINISHED);
                 }
                 Err(error) => {
-                    let message = format!("{error:#}");
-                    crate::log_failure(&message);
+                    let failure = Failure::of(&error);
+                    crate::log_failure(&failure.english);
                     if let Ok(mut slot) = shared.failed.lock() {
-                        *slot = Some(message);
+                        *slot = Some(failure);
                     }
                     shared.busy.store(false, Ordering::Release);
                     shared.exit_code.store(1, Ordering::Relaxed);
@@ -365,7 +385,8 @@ impl SplashApp {
                     .lock()
                     .ok()
                     .and_then(|f| f.clone())
-                    .unwrap_or_default();
+                    .unwrap_or_default()
+                    .english;
                 let ver = self
                     .shared
                     .version
@@ -413,7 +434,7 @@ impl SplashApp {
             let _ = DeleteObject(pen.into());
 
             if let Some(error) = self.shared.failed.lock().ok().and_then(|f| f.clone()) {
-                self.paint_failed(hdc, &colors, &error);
+                self.paint_failed(hdc, &colors, &error.shown);
             } else {
                 self.paint_progress(hdc, &colors);
             }
@@ -429,12 +450,12 @@ impl SplashApp {
             .map(|s| s.clone())
             .unwrap_or_default();
         let detail = if self.shared.close_hint.load(Ordering::Relaxed) {
-            "Finishing update \u{2014} please wait\u{2026}".to_owned()
+            tr("Finishing update \u{2014} please wait\u{2026}").to_owned()
         } else {
             self.shared
                 .detail
                 .lock()
-                .map(|d| d.clone())
+                .map(|d| tr(&d).to_owned())
                 .unwrap_or_default()
         };
         let version = self.shared.version.lock().ok().and_then(|v| v.clone());
@@ -456,8 +477,8 @@ impl SplashApp {
                 hdc,
                 self.fonts.strong,
                 colors.white,
-                self.rect(20, 220, WIDTH - 20, 246),
-                &status,
+                self.rect(20, 224, WIDTH - 20, 248),
+                tr(&status),
                 DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS,
             );
 
@@ -498,7 +519,7 @@ impl SplashApp {
             }
 
             let sub = if permille != INDETERMINATE {
-                format!("{detail} \u{2022} {}%", permille.min(1000) / 10)
+                format!("{detail} \u{2022} {}", fill("{}%", &[&(permille.min(1000) / 10).to_string()]))
             } else {
                 detail
             };
@@ -541,7 +562,7 @@ impl SplashApp {
                 self.fonts.strong,
                 colors.white,
                 self.rect(20, 94, WIDTH - 20, 120),
-                "Update could not finish",
+                tr("Update could not finish"),
                 DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
             );
             let box_rect = self.rect(24, 130, WIDTH - 24, 232);
@@ -560,16 +581,16 @@ impl SplashApp {
                 error,
             );
             let copy_label = match self.copied {
-                Some(true) => "Copied",
-                Some(false) => "Failed",
-                None => "Copy",
+                Some(true) => tr("Copied"),
+                Some(false) => tr("Failed"),
+                None => tr("Copy"),
             };
             for (button, rect) in self.buttons() {
                 let (label, primary) = match button {
-                    Button::Retry => ("Retry update", true),
+                    Button::Retry => (tr("Retry update"), true),
                     Button::LaunchOld => ("Open Cinder", false),
                     Button::Copy => (copy_label, false),
-                    Button::Close => ("Close", false),
+                    Button::Close => (tr("Close"), false),
                 };
                 draw::button(
                     hdc,
@@ -586,6 +607,26 @@ impl SplashApp {
             }
         }
     }
+}
+
+/// `places` when each of the `words` fits its place with 4 pixels left and right (half of `gap` each), else the same
+/// row cut anew: every button gets its words and an even share of what is left.
+fn share_row(places: [RECT; 3], words: [i32; 3], gap: i32) -> [RECT; 3] {
+    let fits = places.iter().zip(words).all(|(place, width)| width + gap <= place.right - place.left);
+    if fits {
+        return places;
+    }
+    let (left, right) = (places[0].left, places[2].right);
+    let room = (right - left - 2 * gap - words.iter().sum::<i32>()).max(0);
+    let mut at = left;
+    let mut index = 0;
+    places.map(|place| {
+        let end = if index == 2 { right } else { at + words[index] + room / 3 };
+        let rect = RECT { left: at, right: end, ..place };
+        at = end + gap;
+        index += 1;
+        rect
+    })
 }
 
 fn env_is(name: &str, value: &str) -> bool {
@@ -643,15 +684,9 @@ fn run_install_steps(
     let plan = install::Plan::silent(dir.to_path_buf(), old.as_ref(), desktop.as_deref(), options);
     let app_exe = plan.dir.join("cinder.exe");
 
-    let close = |permille: u32| {
-        shared.set_stage(
-            hwnd,
-            permille,
-            "Installing update\u{2026}",
-            "Closing Cinder\u{2026}",
-        );
+    let close = || {
         anyhow::ensure!(
-            winsys::ask_to_close(&app_exe, Duration::from_secs(10)),
+            winsys::close_or_end(&app_exe, Duration::from_secs(10)),
             "Cinder is still running. Close it and click Retry update."
         );
         Ok(())
@@ -660,7 +695,7 @@ fn run_install_steps(
     // launch there is only its splash, which goes at once.
     let app_in_use = env_is("GRAVECORD_SETUP_APP_IN_USE", "1");
     if !app_in_use {
-        close(INDETERMINATE)?;
+        close()?;
     }
 
     let mut last_pct = u32::MAX;
@@ -680,7 +715,13 @@ fn run_install_steps(
     };
     let prepared = install::prepare(&archive, &stub, &plan, &mut progress)?;
     if app_in_use {
-        close(890)?;
+        shared.set_stage(
+            hwnd,
+            890,
+            "Installing update\u{2026}",
+            "Closing Cinder\u{2026}",
+        );
+        close()?;
     }
     prepared.finish(&mut progress)?;
 
@@ -933,10 +974,11 @@ pub fn run_update(options: Options, exe: &Path, default_dir: PathBuf) -> anyhow:
         let _ = RegisterClassW(&class_info);
         let style = WS_POPUP;
         let app_ptr = Box::into_raw(app);
+        let title: Vec<u16> = "Cinder Updater".encode_utf16().chain([0]).collect();
         let hwnd = match CreateWindowExW(
             WS_EX_APPWINDOW,
             class,
-            w!("Cinder Updater"),
+            PCWSTR(title.as_ptr()),
             style,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -1030,7 +1072,7 @@ pub fn screenshot(
     }
     if let Some(err) = error {
         if let Ok(mut slot) = shared.failed.lock() {
-            *slot = Some(err);
+            *slot = Some(Failure::new(&err));
         }
         shared.busy.store(false, Ordering::Relaxed);
     } else if let Some(permille) = progress {

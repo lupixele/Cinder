@@ -559,7 +559,7 @@ impl Root {
                     .absolute()
                     .inset_0()
                     .size_full()
-                    .rounded(px(16. - border))
+                    .rounded(px(crate::ui::theme_radius(16. - border)))
                     .object_fit(ObjectFit::Cover)
             }));
         // `gradient_YuplL1` over the picture: `linear-gradient(${gradientAngle}deg, ${gradientColors})`, which CSS
@@ -1448,9 +1448,9 @@ impl Root {
             _ => dc_intl::tr("Popular"),
         };
         let mut options = vec![
-            ("Popular", Sort::Popular),
-            ("Recently Added", Sort::Recent),
-            ("Price: Low to High", Sort::PriceLow),
+            (dc_intl::t("Y68e5p"), Sort::Popular),
+            (dc_intl::tr("Recently Added"), Sort::Recent),
+            (dc_intl::tr("Price: Low to High"), Sort::PriceLow),
         ];
         if has_recommended {
             options.insert(0, ("For You", Sort::Recommended));
@@ -1852,7 +1852,7 @@ pub(super) fn pill(label: &str) -> AnyElement {
         .child(
             text(12., 16., 600., "--black")
                 .text_color(gpui::rgba(0x111214ff))
-                .child(label.to_uppercase()),
+                .child(dc_intl::uppercase(label)),
         )
         .into_any_element()
 }

@@ -677,6 +677,14 @@ impl Root {
         let key = format!("{RESULTS_KEY}:{}", search.request_generation);
         let mut params = search.query.params(place != suggest::Place::Dms);
         params.extend(sort_query_params(search.sort, search.offset));
+        // `L5` of module 822382: a server's age-restricted channels are left out of the results unless they are asked
+        // for. They open here without a question for an account that may see them, so they are searched as well.
+        if matches!(place, suggest::Place::Guild(_))
+            && self.stores.account.nsfw_allowed
+            && !search.query.has("include_nsfw")
+        {
+            params.push("include_nsfw=true".to_owned());
+        }
         let route = match place {
             suggest::Place::Guild(guild) => format!("/guilds/{guild}/messages/search"),
             suggest::Place::Dm(channel) => format!("/channels/{channel}/messages/search"),
@@ -891,7 +899,7 @@ impl Root {
                         div()
                             .font_weight(FontWeight(600.))
                             .text_color(color("--text-default"))
-                            .child(name.to_owned()),
+                            .child(crate::emoji_font::name(name.to_owned())),
                     )
                     .child(
                         div()
@@ -1230,7 +1238,7 @@ impl Root {
                             .font_weight(FontWeight(500.))
                             .text_color(color("--text-default"))
                             .when(opens, |name| name.hover(|style| style.underline()))
-                            .child(parent.name),
+                            .child(crate::emoji_font::name(parent.name)),
                     )
                     .when(opens, |parent| {
                         parent.on_click(cx.listener(move |this, _, _, cx| {
@@ -2258,6 +2266,21 @@ mod focus_tests {
         let third = searched(&mut queue);
         assert_eq!(third.len(), 1, "{third:?}");
         assert!(third[0].contains("content=hello%20world&"), "{third:?}");
+    }
+
+    #[gpui::test]
+    fn a_server_search_covers_age_restricted_channels_for_who_may_see_them(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (root, mut queue, cx) = root(cx);
+        for allowed in [false, true] {
+            root.update(cx, |root, _| root.stores.account.nsfw_allowed = allowed);
+            type_and_enter(&root, "hello", cx);
+            let sent = searched(&mut queue);
+            assert_eq!(sent.len(), 1, "{sent:?}");
+            assert_eq!(sent[0].contains("&include_nsfw=true"), allowed, "{sent:?}");
+            answered(&root, cx);
+        }
     }
 
     #[gpui::test]

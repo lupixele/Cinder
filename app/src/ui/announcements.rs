@@ -488,7 +488,7 @@ impl Root {
                                 .text_size(px(16.))
                                 .line_height(px(20.))
                                 .text_color(color("--text-default"))
-                                .child(name),
+                                .child(crate::emoji_font::name(name)),
                         )
                         .child(
                             div()
@@ -728,7 +728,7 @@ impl Root {
                             .line_height(px(18.))
                             .font_weight(FontWeight(600.))
                             .text_color(color("--text-default"))
-                            .child(name),
+                            .child(crate::emoji_font::name(name)),
                     );
                 self.profile_trigger(
                     format!("access-overflow-user-{open_channel}-{uid}-{index}"),
@@ -751,6 +751,7 @@ impl Root {
                     .child(div().absolute().left(px(left)).top(px(top)).child(list)),
             )
             .with_priority(2)
+            .stacked()
             .into_any_element(),
         )
     }
@@ -933,7 +934,7 @@ impl Root {
                         .font_weight(FontWeight(500.))
                         .text_color(color("--control-secondary-text-default"))
                         .on_click(cx.listener(move |this, _, _, cx| this.open_follow(target, cx)))
-                        .child("Follow"),
+                        .child(dc_intl::tr("Follow")),
                 )
                 .into_any_element(),
         )
@@ -978,7 +979,7 @@ impl Root {
                                     .font_weight(FontWeight(600.))
                                     .text_color(color("--text-strong"))
                                     .child(
-                                        "Follow to get this channel's updates in your own server.",
+                                        dc_intl::tr("Follow to get this channel's updates in your own server."),
                                     ),
                             )
                             // `C5bgrC`, from a thousand people seen on, rounded down to the thousand.
@@ -987,10 +988,7 @@ impl Root {
                                     .text_size(px(12.))
                                     .line_height(px(16.))
                                     .text_color(color("--text-muted"))
-                                    .child(format!(
-                                        "Over {} other people are also following.",
-                                        super::role_popout::group_digits(seen / 1000 * 1000)
-                                    ))
+                                    .child(dc_intl::msg!("C5bgrC", count = super::role_popout::group_digits(seen / 1000 * 1000)))
                             })),
                     )
                     .child(
@@ -1015,7 +1013,7 @@ impl Root {
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.open_follow(channel, cx)),
                             )
-                            .child("Follow"),
+                            .child(dc_intl::tr("Follow")),
                     ),
             )
             .into_any_element()
@@ -1100,9 +1098,9 @@ impl Root {
         } else {
             open.error = Some(
                 if body["body"]["code"].as_u64() == Some(TOO_MANY_WEBHOOKS) {
-                    "The selected channel has too many webhooks. Please remove a webhook or select another channel."
+                    dc_intl::tr("The selected channel has too many webhooks. Please remove a webhook or select another channel.")
                 } else {
-                    "Failed to follow the channel, please try again."
+                    dc_intl::tr("Failed to follow the channel, please try again.")
                 }
                 .to_owned(),
             );
@@ -1208,6 +1206,7 @@ impl Root {
                     .child(panel),
             )
             .with_priority(1)
+            .stacked()
             .into_any_element(),
         )
     }
@@ -1389,7 +1388,7 @@ impl Root {
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .child(value.unwrap_or_else(|| "Select...".to_owned())),
+                                .child(value.unwrap_or_else(|| dc_intl::tr("Select...").to_owned())),
                         )
                         .child(icon(
                             if open.open == Some(shown) {
@@ -1492,9 +1491,9 @@ impl Root {
             .collect();
         let note = open.error.clone().unwrap_or_else(|| {
             if none {
-                "Uh oh, you don't have webhook permissions in any server you're in. Ask your server admin to give you the permission or ask them to come follow themselves!".to_owned()
+                dc_intl::tr("Uh oh, you don't have webhook permissions in any server you're in. Ask your server admin to give you the permission or ask them to come follow themselves!").to_owned()
             } else {
-                "Only servers and channels you have webhook permissions in are shown.".to_owned()
+                dc_intl::tr("Only servers and channels you have webhook permissions in are shown.").to_owned()
             }
         });
         let body = div()
@@ -1513,7 +1512,7 @@ impl Root {
                     .font_weight(FontWeight(600.))
                     .text_color(color("--text-strong"))
                     .text_center()
-                    .child("Add this channel's updates to your server!"),
+                    .child(dc_intl::tr("Add this channel's updates to your server!")),
             )
             .child(
                 div()
@@ -1522,7 +1521,7 @@ impl Root {
                     .line_height(px(18.))
                     .text_color(color("--text-muted"))
                     .text_center()
-                    .child("Select where you want these updates to go. You can remove this at any time in Server Settings > Integrations > Channels Followed."),
+                    .child(dc_intl::tr("Select where you want these updates to go. You can remove this at any time in Server Settings > Integrations > Channels Followed.")),
             )
             .children(nsfw.then(|| {
                 div()
@@ -1530,7 +1529,7 @@ impl Root {
                     .text_size(px(14.))
                     .line_height(px(18.))
                     .text_color(color("--text-feedback-critical"))
-                    .child("Note: This is an age-restricted channel.")
+                    .child(dc_intl::tr("Note: This is an age-restricted channel."))
             }))
             .child(
                 div()
@@ -1543,7 +1542,7 @@ impl Root {
                     .text_left()
                     .child(select(
                         "follow-guild",
-                        "Send to",
+                        dc_intl::tr("Send to"),
                         guild_value,
                         Select::Guild,
                         none,
@@ -1551,7 +1550,7 @@ impl Root {
                     ))
                     .child(select(
                         "follow-channel",
-                        "Select channel",
+                        dc_intl::tr("Select channel"),
                         channel_value,
                         Select::Channel,
                         channel_options.is_empty(),
@@ -1591,7 +1590,7 @@ impl Root {
             .child(div().w(px(100.)).flex().child(modal::footer_button(
                 modal::button(
                     "follow-submit",
-                    "Follow",
+                    dc_intl::tr("Follow"),
                     if !ready {
                         modal::Tone::PrimaryDisabled
                     } else if open.busy {
@@ -1606,7 +1605,7 @@ impl Root {
             .child(div().w(px(100.)).flex().child(modal::footer_button(
                 modal::button(
                     "follow-cancel",
-                    "Cancel",
+                    dc_intl::t("ETE/oC"),
                     modal::Tone::Secondary,
                     |this, _, _| {
                         this.follow = None;
@@ -1651,6 +1650,7 @@ impl Root {
                     .child(panel),
             )
             .with_priority(1)
+            .stacked()
             .into_any_element(),
         )
     }
@@ -1716,7 +1716,7 @@ impl Root {
         let (channel, id) = (message.channel_id, message.id);
         let element = self.with_tip(
             "toolbar-publish",
-            Tip::text(if published { "Published" } else { "Publish" }, Side::Top),
+            Tip::text(if published { dc_intl::tr("Published") } else { dc_intl::tr("Publish") }, Side::Top),
             button("announcement_channel").when(published, |this| this.opacity(0.5)),
             cx,
         );
@@ -1790,27 +1790,26 @@ impl Root {
             .when(!loading, |this| match following {
                 Some(count) => this
                     .child(
-                        div().mb(px(16.)).child(format!(
-                            "This message will be sent to {count} {} following this channel. You can edit or delete this message later, and it will update correspondingly in each following server.",
-                            if count == 1 { "server" } else { "servers" }
-                        )),
+                        div()
+                            .mb(px(16.))
+                            .child(dc_intl::msg!("GCGrNP", numGuildsFollowing = count)),
                     )
-                    .child("Announcement stats can be found in Server Insights."),
+                    .child(dc_intl::t("IMhGZz")),
                 None => this.child(
-                    "This message will be sent to all servers following this channel. You can edit or delete this message later, and it will update correspondingly in each following server.",
+                    dc_intl::tr("This message will be sent to all servers following this channel. You can edit or delete this message later, and it will update correspondingly in each following server."),
                 ),
             })
             .into_any_element();
         Some(modal::render(
             modal::Spec {
                 id: "publish-modal",
-                title: "Are you sure?".into(),
+                title: dc_intl::t("aIz1oV").into(),
                 subtitle: None,
                 body: Some(body),
                 buttons: vec![
                     modal::button(
                         "publish-cancel",
-                        "Cancel",
+                        dc_intl::t("ETE/oC"),
                         modal::Tone::Secondary,
                         |this, _, _| {
                             this.publish_confirm = None;
@@ -1818,7 +1817,7 @@ impl Root {
                     ),
                     modal::button(
                         "publish-confirm",
-                        "Confirm",
+                        dc_intl::tr("Confirm"),
                         modal::Tone::Primary,
                         move |this, _, cx| {
                             this.publish_confirm = None;

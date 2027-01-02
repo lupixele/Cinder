@@ -353,12 +353,11 @@ fn bank_name(table: &[(&str, &'static str)], bank: &str) -> String {
     )
 }
 
-/// `eS` of module 739508 in en-US: `toLocaleString(locale, {month: "short"})`.
-fn short_month(month: u32) -> &'static str {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    MONTHS[(month.clamp(1, 12) - 1) as usize]
+/// `eS` of module 739508: `toLocaleString(locale, {month: "short"})`, "Nov" in en-US.
+fn short_month(month: u32) -> String {
+    chrono::NaiveDate::from_ymd_opt(2000, month.clamp(1, 12), 1)
+        .map(|date| crate::ui::timestamps::date_words(date, "MMM"))
+        .unwrap_or_default()
 }
 
 /// The sources of a `GET /users/@me/billing/payment-sources` answer, those the client knows.
@@ -383,7 +382,7 @@ fn indicator(text: &str, background: &'static str) -> AnyElement {
         .text_size(px(12.))
         .line_height(px(14.))
         .font_weight(FontWeight(600.))
-        .child(div().min_w_0().truncate().child(text.to_uppercase()))
+        .child(div().min_w_0().truncate().child(dc_intl::uppercase(text)))
         .into_any_element()
 }
 
@@ -602,7 +601,7 @@ impl Root {
                                         "/billing/payment-sources/create",
                                     );
                                     this.put_app_toast(
-                                        "Complete payment method setup in your browser, then refresh.".to_owned(),
+                                        dc_intl::tr("Complete payment method setup in your browser, then refresh.").to_owned(),
                                         true,
                                         cx,
                                     );
@@ -873,6 +872,7 @@ impl Root {
                     .child(dialog),
             )
             .with_priority(3)
+            .stacked()
             .into_any_element(),
         )
     }
@@ -1393,6 +1393,7 @@ impl crate::ui::Root {
                     .child(dialog),
             )
             .with_priority(4)
+            .stacked()
             .into_any_element(),
         )
     }
@@ -1857,7 +1858,7 @@ impl crate::ui::Root {
                                         );
                                         this.add_payment_method_modal = None;
                                         this.put_app_toast(
-                                            "Complete payment method setup in your browser, then refresh.".to_owned(),
+                                            dc_intl::tr("Complete payment method setup in your browser, then refresh.").to_owned(),
                                             true,
                                             cx,
                                         );
@@ -1889,6 +1890,7 @@ impl crate::ui::Root {
                     .child(dialog),
             )
             .with_priority(4)
+            .stacked()
             .into_any_element(),
         )
     }

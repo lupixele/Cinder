@@ -4,6 +4,8 @@ patches/gpui.patch text eol=lf
 packaging/arch/PKGBUILD text eol=lf
 # sh runs these in the AppImage container, which reads a carriage return as part of each command.
 packaging/appimage/*.sh text eol=lf
+packaging/arch/*.sh text eol=lf
+packaging/linux/*.sh text eol=lf
 app/assets/models/*.tflite binary
 app/assets/lottie/burst/*.z binary
 app/assets/models/LICENSE text eol=lf

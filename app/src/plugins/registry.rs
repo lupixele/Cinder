@@ -407,7 +407,7 @@ const RPC_ACTIVITY_TYPES: &[(&str, Lit)] = &[
     ("Playing", Lit::Int(0)),
     ("Streaming", Lit::Int(1)),
     ("Listening", Lit::Int(2)),
-    ("Watching", Lit::Int(3)),
+    ("word.watching", Lit::Int(3)),
     ("Competing", Lit::Int(5)),
 ];
 
@@ -484,7 +484,7 @@ const RPC_EDITOR_FIELDS: &[ListField] = &[
     },
     ListField {
         key: "newState",
-        label: "State",
+        label: "word.state",
         description: "Replacement state (:state:, or null to clear)",
         kind: ListFieldKind::Text {
             default: "",
@@ -559,8 +559,8 @@ const RPC_EDITOR_FIELDS: &[ListField] = &[
 const GHOSTED_INACTIVE_TIMES: &[(&str, Lit)] = &[
     ("Never expire", Lit::Int(0)),
     ("1 Day", Lit::Int(86_400_000)),
-    ("3 Days", Lit::Int(259_200_000)),
-    ("1 Week", Lit::Int(604_800_000)),
+    ("word.3-days", Lit::Int(259_200_000)),
+    ("word.1-week", Lit::Int(604_800_000)),
     ("1 Month", Lit::Int(2_592_000_000)),
 ];
 
@@ -728,7 +728,7 @@ const DOUBLE_CLICK_OWN_ACTIONS: &[(&str, Lit)] = &[
     ("Delete", Lit::Str("DELETE")),
     ("Reply", Lit::Str("REPLY")),
     ("Edit", Lit::Str("EDIT")),
-    ("Quote", Lit::Str("QUOTE")),
+    ("word.quote", Lit::Str("QUOTE")),
     ("Copy Content", Lit::Str("COPY_CONTENT")),
     ("Copy Link", Lit::Str("COPY_LINK")),
     ("Copy ID", Lit::Str("COPY_ID")),
@@ -742,7 +742,7 @@ const DOUBLE_CLICK_OTHERS_ACTIONS: &[(&str, Lit)] = &[
     ("None", Lit::Str("NONE")),
     ("Delete", Lit::Str("DELETE")),
     ("Reply", Lit::Str("REPLY")),
-    ("Quote", Lit::Str("QUOTE")),
+    ("word.quote", Lit::Str("QUOTE")),
     ("Copy Content", Lit::Str("COPY_CONTENT")),
     ("Copy Link", Lit::Str("COPY_LINK")),
     ("Copy ID", Lit::Str("COPY_ID")),
@@ -769,8 +769,8 @@ const MODIFIERS: &[(&str, Lit)] = &[
 
 /// `singleClickModifiers`: Backspace and Delete first.
 const SINGLE_CLICK_MODIFIERS: &[(&str, Lit)] = &[
-    ("Backspace", Lit::Str("BACKSPACE")),
-    ("Delete", Lit::Str("DELETE")),
+    ("word.backspace-key", Lit::Str("BACKSPACE")),
+    ("word.delete-key", Lit::Str("DELETE")),
     ("None", Lit::Str("NONE")),
     ("Shift", Lit::Str("SHIFT")),
     ("Ctrl", Lit::Str("CTRL")),
@@ -938,6 +938,11 @@ pub(crate) const IDLE_SETTINGS: &[(&str, &str, &str)] = &[
     ),
     (
         "ChannelTabs",
+        "renderAllTabs",
+        "a tab always opens at the place it was left at",
+    ),
+    (
+        "ChannelTabs",
         "animationQuestsActive",
         "no animated gradient is drawn on Quests tabs in this client",
     ),
@@ -980,6 +985,67 @@ pub(crate) const SHOWN_WHEN: &[(&str, &str, &str)] = &[
     ("CustomRPC", "buttonTwoURL", ""),
     ("CustomRPC", "partySize", ""),
     ("CustomRPC", "partyMaxSize", ""),
+    // The rows of the card's own section show and change every badge's settings.
+    ("ChannelBadges", "showTextBadge", ""),
+    ("ChannelBadges", "textBadgeLabel", ""),
+    ("ChannelBadges", "textBadgeColor", ""),
+    ("ChannelBadges", "textBadgeTextColor", ""),
+    ("ChannelBadges", "showVoiceBadge", ""),
+    ("ChannelBadges", "voiceBadgeLabel", ""),
+    ("ChannelBadges", "voiceBadgeColor", ""),
+    ("ChannelBadges", "voiceBadgeTextColor", ""),
+    ("ChannelBadges", "showCategoryBadge", ""),
+    ("ChannelBadges", "categoryBadgeLabel", ""),
+    ("ChannelBadges", "categoryBadgeColor", ""),
+    ("ChannelBadges", "categoryBadgeTextColor", ""),
+    ("ChannelBadges", "showAnnouncementBadge", ""),
+    ("ChannelBadges", "announcementBadgeLabel", ""),
+    ("ChannelBadges", "announcementBadgeColor", ""),
+    ("ChannelBadges", "announcementBadgeTextColor", ""),
+    ("ChannelBadges", "showAnnouncementThreadBadge", ""),
+    ("ChannelBadges", "announcementThreadBadgeLabel", ""),
+    ("ChannelBadges", "announcementThreadBadgeColor", ""),
+    ("ChannelBadges", "announcementThreadBadgeTextColor", ""),
+    ("ChannelBadges", "showPublicThreadBadge", ""),
+    ("ChannelBadges", "publicThreadBadgeLabel", ""),
+    ("ChannelBadges", "publicThreadBadgeColor", ""),
+    ("ChannelBadges", "publicThreadBadgeTextColor", ""),
+    ("ChannelBadges", "showPrivateThreadBadge", ""),
+    ("ChannelBadges", "privateThreadBadgeLabel", ""),
+    ("ChannelBadges", "privateThreadBadgeColor", ""),
+    ("ChannelBadges", "privateThreadBadgeTextColor", ""),
+    ("ChannelBadges", "showStageBadge", ""),
+    ("ChannelBadges", "stageBadgeLabel", ""),
+    ("ChannelBadges", "stageBadgeColor", ""),
+    ("ChannelBadges", "stageBadgeTextColor", ""),
+    ("ChannelBadges", "showDirectoryBadge", ""),
+    ("ChannelBadges", "directoryBadgeLabel", ""),
+    ("ChannelBadges", "directoryBadgeColor", ""),
+    ("ChannelBadges", "directoryBadgeTextColor", ""),
+    ("ChannelBadges", "showForumBadge", ""),
+    ("ChannelBadges", "forumBadgeLabel", ""),
+    ("ChannelBadges", "forumBadgeColor", ""),
+    ("ChannelBadges", "forumBadgeTextColor", ""),
+    ("ChannelBadges", "showMediaBadge", ""),
+    ("ChannelBadges", "mediaBadgeLabel", ""),
+    ("ChannelBadges", "mediaBadgeColor", ""),
+    ("ChannelBadges", "mediaBadgeTextColor", ""),
+    ("ChannelBadges", "showNSFWBadge", ""),
+    ("ChannelBadges", "nsfwBadgeLabel", ""),
+    ("ChannelBadges", "nsfwBadgeColor", ""),
+    ("ChannelBadges", "nsfwBadgeTextColor", ""),
+    ("ChannelBadges", "showLockedBadge", ""),
+    ("ChannelBadges", "lockedBadgeLabel", ""),
+    ("ChannelBadges", "lockedBadgeColor", ""),
+    ("ChannelBadges", "lockedBadgeTextColor", ""),
+    ("ChannelBadges", "showRulesBadge", ""),
+    ("ChannelBadges", "rulesBadgeLabel", ""),
+    ("ChannelBadges", "rulesBadgeColor", ""),
+    ("ChannelBadges", "rulesBadgeTextColor", ""),
+    ("ChannelBadges", "showUnknownBadge", ""),
+    ("ChannelBadges", "unknownBadgeLabel", ""),
+    ("ChannelBadges", "unknownBadgeColor", ""),
+    ("ChannelBadges", "unknownBadgeTextColor", ""),
     // `hidden: () => !settings.store.resendOnFail`.
     ("BetterForwards", "forwardPreface", "resendOnFail"),
     (
@@ -1186,7 +1252,7 @@ const URL_PATTERN_FIELDS: &[ListField] = &[
     },
     ListField {
         key: "color",
-        label: "Color",
+        label: "word.color",
         description: "Hex highlight color (#RRGGBB).",
         kind: ListFieldKind::Text {
             default: "#eb7396",
@@ -1318,14 +1384,14 @@ const QUESTIFY_BUTTON_ACTION_OPTIONS: &[(&str, Lit)] = &[
     ("Open Quests", Lit::Str("open-quests")),
     ("Context Menu", Lit::Str("context-menu")),
     ("Plugin Settings", Lit::Str("plugin-settings")),
-    ("Nothing", Lit::Str("nothing")),
+    ("word.nothing", Lit::Str("nothing")),
 ];
 
 const QUESTIFY_FETCH_INTERVAL_OPTIONS: &[(&str, Lit)] = &[
-    ("Disabled", Lit::Int(0)),
+    ("word.disabled", Lit::Int(0)),
     ("30 Minutes", Lit::Int(1800)),
     ("45 Minutes", Lit::Int(2700)),
-    ("1 Hour", Lit::Int(3600)),
+    ("word.1-hour", Lit::Int(3600)),
     ("3 Hours", Lit::Int(10800)),
     ("6 Hours", Lit::Int(21600)),
     ("12 Hours", Lit::Int(43200)),
@@ -1389,7 +1455,7 @@ const QUESTIFY_INCLUDED_TYPE_FIELDS: &[ListField] = &[
     },
     ListField {
         key: "enabled",
-        label: "Included",
+        label: "word.included",
         description: "Count and notify for Quests of this type.",
         kind: ListFieldKind::Switch { default: true },
     },
@@ -1897,7 +1963,7 @@ pub(crate) const DEFS: &[Def] = &[
                 kind: Kind::Select {
                     options: &[
                         ("Carousel", Lit::Str("carousel")),
-                        ("List", Lit::Str("list")),
+                        ("word.list", Lit::Str("list")),
                     ],
                     default: 0,
                 },
@@ -2555,7 +2621,7 @@ pub(crate) const DEFS: &[Def] = &[
         settings: &[
             Setting {
                 key: "guilds",
-                label: "Guilds",
+                label: "word.guilds",
                 description: "Guilds to let bypass (notified when pinged anywhere in guild)",
                 kind: Kind::Text {
                     default: "",
@@ -2625,7 +2691,7 @@ pub(crate) const DEFS: &[Def] = &[
         settings: &[
             Setting {
                 key: "format",
-                label: "Format",
+                label: "word.format",
                 description: "Compact or human readable format.",
                 kind: Kind::Select {
                     options: &[
@@ -3064,12 +3130,147 @@ pub(crate) const DEFS: &[Def] = &[
                     max_len: 32,
                 },
             },
+            Setting {
+                key: "textBadgeTextColor",
+                label: "Text Badge Text Color",
+                description: "Without a text color, the text is white or dark to suit the badge.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 32,
+                },
+            },
+            Setting {
+                key: "voiceBadgeTextColor",
+                label: "Voice Badge Text Color",
+                description: "Without a text color, the text is white or dark to suit the badge.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 32,
+                },
+            },
+            Setting {
+                key: "categoryBadgeTextColor",
+                label: "Category Badge Text Color",
+                description: "Without a text color, the text is white or dark to suit the badge.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 32,
+                },
+            },
+            Setting {
+                key: "announcementBadgeTextColor",
+                label: "Announcement Badge Text Color",
+                description: "Without a text color, the text is white or dark to suit the badge.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 32,
+                },
+            },
+            Setting {
+                key: "announcementThreadBadgeTextColor",
+                label: "Announcement Thread Badge Text Color",
+                description: "Without a text color, the text is white or dark to suit the badge.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 32,
+                },
+            },
+            Setting {
+                key: "publicThreadBadgeTextColor",
+                label: "Public Thread Badge Text Color",
+                description: "Without a text color, the text is white or dark to suit the badge.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 32,
+                },
+            },
+            Setting {
+                key: "privateThreadBadgeTextColor",
+                label: "Private Thread Badge Text Color",
+                description: "Without a text color, the text is white or dark to suit the badge.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 32,
+                },
+            },
+            Setting {
+                key: "stageBadgeTextColor",
+                label: "Stage Badge Text Color",
+                description: "Without a text color, the text is white or dark to suit the badge.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 32,
+                },
+            },
+            Setting {
+                key: "directoryBadgeTextColor",
+                label: "Directory Badge Text Color",
+                description: "Without a text color, the text is white or dark to suit the badge.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 32,
+                },
+            },
+            Setting {
+                key: "forumBadgeTextColor",
+                label: "Forum Badge Text Color",
+                description: "Without a text color, the text is white or dark to suit the badge.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 32,
+                },
+            },
+            Setting {
+                key: "mediaBadgeTextColor",
+                label: "Media Badge Text Color",
+                description: "Without a text color, the text is white or dark to suit the badge.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 32,
+                },
+            },
+            Setting {
+                key: "nsfwBadgeTextColor",
+                label: "NSFW Badge Text Color",
+                description: "Without a text color, the text is white or dark to suit the badge.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 32,
+                },
+            },
+            Setting {
+                key: "lockedBadgeTextColor",
+                label: "Locked Badge Text Color",
+                description: "Without a text color, the text is white or dark to suit the badge.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 32,
+                },
+            },
+            Setting {
+                key: "rulesBadgeTextColor",
+                label: "Rules Badge Text Color",
+                description: "Without a text color, the text is white or dark to suit the badge.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 32,
+                },
+            },
+            Setting {
+                key: "unknownBadgeTextColor",
+                label: "Unknown Badge Text Color",
+                description: "Without a text color, the text is white or dark to suit the badge.",
+                kind: Kind::Text {
+                    default: "",
+                    max_len: 32,
+                },
+            },
         ],
     },
     Def {
         id: "ChannelTabs",
         name: "ChannelTabs",
-        description: "Allows you to open channels in new tabs and bookmarks, similar to web browsers.",
+        description: "Replaces the built-in tabs with a bar that also has bookmarks, more than nine tabs and more options.",
         origin: Origin::Equicord,
         source: "src/equicordplugins/channelTabs/index.tsx",
         authors: &[
@@ -4019,7 +4220,7 @@ pub(crate) const DEFS: &[Def] = &[
             },
             Setting {
                 key: "state",
-                label: "State",
+                label: "word.state",
                 description: "",
                 kind: Kind::Text {
                     default: "",
@@ -4394,6 +4595,12 @@ pub(crate) const DEFS: &[Def] = &[
                 kind: Kind::Switch { default: true },
             },
             Setting {
+                key: "usernameWithStatus",
+                label: "Username Beside Status",
+                description: "Show your username and your status together in the account panel, without hovering. Goes before Always Show Username.",
+                kind: Kind::Switch { default: false },
+            },
+            Setting {
                 key: "removeShopAboveDms",
                 label: "Remove Shop Above DMs",
                 description: "Remove shops above DMs list.",
@@ -4592,6 +4799,40 @@ pub(crate) const DEFS: &[Def] = &[
         }],
     },
     Def {
+        id: "DontControlMe",
+        name: "DontControlMe",
+        description: "Takes it back when someone server mutes or server deafens you, if you have the permission for that yourself. It leaves a mute alone that you gave yourself, had before you joined or got in a Stage, and stops for the call when it keeps coming back.",
+        origin: Origin::Gravecord,
+        source: "",
+        authors: &["gravecord"],
+        default_on: false,
+        settings: &[
+            Setting {
+                key: "undoMute",
+                label: "Undo Server Mutes",
+                description: "Needs the Mute Members permission in the channel.",
+                kind: Kind::Switch { default: true },
+            },
+            Setting {
+                key: "undoDeafen",
+                label: "Undo Server Deafens",
+                description: "Needs the Deafen Members permission in the channel.",
+                kind: Kind::Switch { default: true },
+            },
+            Setting {
+                key: "timesPerMinute",
+                label: "Times Per Minute",
+                description: "How often it undoes this in one server within a minute. After that it stops for the call.",
+                kind: Kind::Number {
+                    default: 3.0,
+                    min: 1.0,
+                    max: 10.0,
+                    step: 1.0,
+                },
+            },
+        ],
+    },
+    Def {
         id: "DontRoundMyTimestamps",
         name: "DontRoundMyTimestamps",
         description: "Always rounds relative timestamps down, so 7.6y becomes 7y instead of 8y",
@@ -4730,6 +4971,16 @@ pub(crate) const DEFS: &[Def] = &[
         origin: Origin::Equicord,
         source: "src/equicordplugins/duplicateCategory/index.tsx",
         authors: &["lethied"],
+        default_on: false,
+        settings: &[],
+    },
+    Def {
+        id: "EditUsers",
+        name: "EditUsers",
+        description: "Customize how users appear in your Discord client.",
+        origin: Origin::Vencord,
+        source: "src/plugins/editUsers/index.tsx",
+        authors: &["V"],
         default_on: false,
         settings: &[],
     },
@@ -5074,7 +5325,7 @@ pub(crate) const DEFS: &[Def] = &[
             },
             Setting {
                 key: "recents",
-                label: "Recents",
+                label: "word.recents",
                 description: "Add \"Remove from Recents\" option to the context menu of frequently used expressions",
                 kind: Kind::Switch { default: true },
             },
@@ -5346,7 +5597,7 @@ pub(crate) const DEFS: &[Def] = &[
                         ("Query", Lit::Str("query")),
                         ("Param", Lit::Str("param")),
                         ("Fake Link", Lit::Str("fakelink")),
-                        ("Embed", Lit::Str("embed")),
+                        ("word.embed", Lit::Str("embed")),
                     ],
                     default: 0,
                 },
@@ -5739,6 +5990,26 @@ pub(crate) const DEFS: &[Def] = &[
         ],
     },
     Def {
+        id: "FlattenCopyServerInfo",
+        name: "FlattenCopyServerInfo",
+        description: "Moves the Copy Server Info submenu items back into the server context menu.",
+        origin: Origin::Equicord,
+        source: "src/equicordplugins/flattenCopyServerInfo/index.ts",
+        authors: &["thororen"],
+        default_on: false,
+        settings: &[],
+    },
+    Def {
+        id: "FolderNotificationSettings",
+        name: "FolderNotificationSettings",
+        description: "Adds notification settings to folders for bulk changes",
+        origin: Origin::Equicord,
+        source: "src/equicordplugins/folderNotificationSettings/index.tsx",
+        authors: &["rusk"],
+        default_on: false,
+        settings: &[],
+    },
+    Def {
         id: "FollowVoiceUser",
         name: "FollowVoiceUser",
         description: "Follow a friend in voice chat.",
@@ -5890,7 +6161,7 @@ pub(crate) const DEFS: &[Def] = &[
             },
             Setting {
                 key: "location",
-                label: "Location",
+                label: "word.location",
                 description: "Where to show the game activity toggle button",
                 kind: Kind::Select {
                     options: &[
@@ -6305,7 +6576,7 @@ pub(crate) const DEFS: &[Def] = &[
             },
             Setting {
                 key: "embed",
-                label: "Embed",
+                label: "word.embed",
                 description: "Allow link embeds instead of wrapping the URL in angle brackets.",
                 kind: Kind::Switch { default: true },
             },
@@ -6893,7 +7164,7 @@ pub(crate) const DEFS: &[Def] = &[
                         ("12 hours", Lit::Int(43200)),
                         ("1 day", Lit::Int(86400)),
                         ("7 days", Lit::Int(604800)),
-                        ("Forever", Lit::Int(0)),
+                        ("word.forever", Lit::Int(0)),
                     ],
                     default: 6,
                 },
@@ -7163,7 +7434,7 @@ pub(crate) const DEFS: &[Def] = &[
                 description: "The word before the time",
                 kind: Kind::Select {
                     options: &[
-                        ("Active", Lit::Str("Active")),
+                        ("word.active", Lit::Str("Active")),
                         ("Last seen", Lit::Str("Last seen")),
                         ("Online", Lit::Str("Online")),
                     ],
@@ -7172,7 +7443,7 @@ pub(crate) const DEFS: &[Def] = &[
             },
             Setting {
                 key: "timeFormat",
-                label: "Time",
+                label: "word.time",
                 description: "How long ago it was, or the time of day in the app's time format",
                 kind: Kind::Select {
                     options: &[
@@ -7222,6 +7493,29 @@ pub(crate) const DEFS: &[Def] = &[
                 kind: Kind::Switch { default: false },
             },
         ],
+    },
+    Def {
+        id: "LimitMiddleClickPaste",
+        name: "MiddleClickTweaks",
+        description: "Various middle click tweaks, such as with pasting and link opening.",
+        origin: Origin::Equicord,
+        source: "src/equicordplugins/middleClickTweaks/index.ts",
+        authors: &["Etorix", "korzi"],
+        default_on: false,
+        settings: &[Setting {
+            key: "openScope",
+            label: "Open Scope",
+            description: "Prevent middle clicking on these content types from opening them.",
+            kind: Kind::Select {
+                options: &[
+                    ("Links", Lit::Str("links")),
+                    ("Media", Lit::Str("media")),
+                    ("Links & Media", Lit::Str("both")),
+                    ("None", Lit::Str("none")),
+                ],
+                default: 3,
+            },
+        }],
     },
     Def {
         id: "LoadingQuotes",
@@ -7364,6 +7658,12 @@ pub(crate) const DEFS: &[Def] = &[
                 key: "voiceActivity",
                 label: "Voice activity",
                 description: "Show voice activity with member count in the member list.",
+                kind: Kind::Switch { default: true },
+            },
+            Setting {
+                key: "serverDetails",
+                label: "Server details in the tooltip",
+                description: "Show when the server was created and joined, its channels, roles, Boosts and language on the server tooltip.",
                 kind: Kind::Switch { default: true },
             },
         ],
@@ -9281,7 +9581,7 @@ pub(crate) const DEFS: &[Def] = &[
             },
             Setting {
                 key: "epic",
-                label: "Epic",
+                label: "word.epic",
                 description: "Open Epic Games links in the Epic Games Launcher",
                 kind: Kind::Switch { default: true },
             },
@@ -9310,6 +9610,21 @@ pub(crate) const DEFS: &[Def] = &[
                 kind: Kind::Switch { default: true },
             },
         ],
+    },
+    Def {
+        id: "OpenInMpv",
+        name: "OpenInMpv",
+        description: "Opens video attachments and embeds in mpv.",
+        origin: Origin::Equicord,
+        source: "src/equicordplugins/openInMpv/index.tsx",
+        authors: &["greyxp1"],
+        default_on: false,
+        settings: &[Setting {
+            key: "openOnClick",
+            label: "Open On Click",
+            description: "Open videos in mpv when clicked. Hold Alt, Shift, Ctrl or Meta to play them inline.",
+            kind: Kind::Switch { default: false },
+        }],
     },
     Def {
         id: "OrbolayBridge",
@@ -10172,7 +10487,7 @@ pub(crate) const DEFS: &[Def] = &[
                     options: &[
                         ("Follow NoReplyMention plugin (if enabled)", Lit::Int(2)),
                         ("Enabled", Lit::Int(1)),
-                        ("Disabled", Lit::Int(0)),
+                        ("word.disabled", Lit::Int(0)),
                     ],
                     default: 0,
                 },
@@ -10214,7 +10529,7 @@ pub(crate) const DEFS: &[Def] = &[
                     options: &[
                         ("A-Z", Lit::Str("alphabetical")),
                         ("Z-A", Lit::Str("reverse")),
-                        ("Recent", Lit::Str("recent")),
+                        ("word.recent", Lit::Str("recent")),
                     ],
                     default: 0,
                 },
@@ -11088,7 +11403,7 @@ pub(crate) const DEFS: &[Def] = &[
                         ("Automatic", Lit::Str("off")),
                         ("Playing", Lit::Str("playing")),
                         ("Listening", Lit::Str("listening")),
-                        ("Watching", Lit::Str("watching")),
+                        ("word.watching", Lit::Str("watching")),
                     ],
                     default: 0,
                 },
@@ -11256,7 +11571,7 @@ pub(crate) const DEFS: &[Def] = &[
                     options: &[
                         ("Playing", Lit::Int(0)),
                         ("Listening", Lit::Int(2)),
-                        ("Watching", Lit::Int(3)),
+                        ("word.watching", Lit::Int(3)),
                         ("Competing", Lit::Int(5)),
                     ],
                     default: 1,
@@ -11553,7 +11868,7 @@ pub(crate) const DEFS: &[Def] = &[
         default_on: false,
         settings: &[Setting {
             key: "sorting",
-            label: "Sorting",
+            label: "word.sorting",
             description: "Username or if applicable Display Name",
             kind: Kind::Select {
                 options: &[
@@ -11671,7 +11986,7 @@ pub(crate) const DEFS: &[Def] = &[
                 description: "Show a language icon badge in the code block header.",
                 kind: Kind::Select {
                     options: &[
-                        ("Disabled", Lit::Str("DISABLED")),
+                        ("word.disabled", Lit::Str("DISABLED")),
                         ("Monochrome", Lit::Str("GREYSCALE")),
                         ("Colored", Lit::Str("COLOR")),
                     ],
@@ -12785,7 +13100,7 @@ pub(crate) const DEFS: &[Def] = &[
                         ("Away", Lit::Str("away")),
                         ("Invisible", Lit::Str("invisible")),
                         ("Offline (Disconnect Steam Chat)", Lit::Str("offline")),
-                        ("Disabled", Lit::Str("none")),
+                        ("word.disabled", Lit::Str("none")),
                     ],
                     default: 0,
                 },
@@ -12800,7 +13115,7 @@ pub(crate) const DEFS: &[Def] = &[
                         ("Away", Lit::Str("away")),
                         ("Invisible", Lit::Str("invisible")),
                         ("Offline (Disconnect Steam Chat)", Lit::Str("offline")),
-                        ("Disabled", Lit::Str("none")),
+                        ("word.disabled", Lit::Str("none")),
                     ],
                     default: 1,
                 },
@@ -12815,7 +13130,7 @@ pub(crate) const DEFS: &[Def] = &[
                         ("Away", Lit::Str("away")),
                         ("Invisible", Lit::Str("invisible")),
                         ("Offline (Disconnect Steam Chat)", Lit::Str("offline")),
-                        ("Disabled", Lit::Str("none")),
+                        ("word.disabled", Lit::Str("none")),
                     ],
                     default: 4,
                 },
@@ -12830,7 +13145,7 @@ pub(crate) const DEFS: &[Def] = &[
                         ("Away", Lit::Str("away")),
                         ("Invisible", Lit::Str("invisible")),
                         ("Offline (Disconnect Steam Chat)", Lit::Str("offline")),
-                        ("Disabled", Lit::Str("none")),
+                        ("word.disabled", Lit::Str("none")),
                     ],
                     default: 2,
                 },
@@ -14082,7 +14397,7 @@ pub(crate) const DEFS: &[Def] = &[
             },
             Setting {
                 key: "camera",
-                label: "Camera",
+                label: "word.camera",
                 description: "Show a camera selector",
                 kind: Kind::Switch { default: false },
             },
@@ -14129,7 +14444,7 @@ pub(crate) const DEFS: &[Def] = &[
         settings: &[
             Setting {
                 key: "format",
-                label: "Format",
+                label: "word.format",
                 description: "Choose the image format to use for non-animated images. Animated images will always use .webp",
                 kind: Kind::Select {
                     options: &[
@@ -14256,7 +14571,7 @@ pub(crate) const DEFS: &[Def] = &[
                 description: "How buttons appear on your own voice row.",
                 kind: Kind::Select {
                     options: &[
-                        ("Display", Lit::Str("display")),
+                        ("word.display", Lit::Str("display")),
                         ("Hide", Lit::Str("hide")),
                         ("Disable", Lit::Str("disable")),
                     ],
@@ -14529,7 +14844,7 @@ pub(crate) const DEFS: &[Def] = &[
         settings: &[
             Setting {
                 key: "embed",
-                label: "Embed",
+                label: "word.embed",
                 description: "Display transcription directly in the voice message attachment instead of a modal.",
                 kind: Kind::Switch { default: false },
             },
@@ -14553,7 +14868,7 @@ pub(crate) const DEFS: &[Def] = &[
                             "Base (Recommended)",
                             Lit::Str("onnx-community/whisper-base"),
                         ),
-                        ("Small", Lit::Str("onnx-community/whisper-small")),
+                        ("word.small", Lit::Str("onnx-community/whisper-small")),
                         (
                             "Large v3 Turbo (Best accuracy, GPU recommended)",
                             Lit::Str("onnx-community/whisper-large-v3-turbo"),

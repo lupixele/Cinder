@@ -1265,7 +1265,7 @@ impl Root {
                     })
                     .unwrap_or_else(|| {
                         (
-                            "Quest Video".to_owned(),
+                            dc_intl::tr("Quest Video").to_owned(),
                             String::new(),
                             dc_intl::t("l7E81v").to_owned(),
                         )
@@ -1747,7 +1747,7 @@ pub(super) fn progress_badge_with_media(
                             700.,
                             "--text-strong",
                         )
-                        .child(format!("{pct_int}%"))
+                        .child(dc_intl::percent(pct_int as f64))
                         .into_any_element()
                     } else {
                         icon("home_quests", (size * 0.42).min(24.), "--text-brand")
@@ -2029,6 +2029,7 @@ impl Root {
                     .children(menu),
             )
             .with_priority(95)
+            .stacked()
             .into_any_element(),
         )
     }

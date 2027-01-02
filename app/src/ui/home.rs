@@ -231,6 +231,7 @@ impl Root {
         }
         self.gift_menu_open = false;
         self.better_backreading_save_current();
+        self.note_reading_place();
         // `CHANNEL_SELECT` of module 578818: opening the system DM clears the urgent message flag.
         self.urgent_message_channel_selected(channel);
         self.keep_current_channel_record_home(channel);
@@ -1456,7 +1457,7 @@ impl Root {
                                         discount_percent,
                                         ..
                                     }) => {
-                                        let label = if is_discount {
+                                        let label = dc_intl::uppercase(&if is_discount {
                                             match discount_percent {
                                                 Some(pct) => dc_intl::format(
                                                     "iiLbvu",
@@ -1466,8 +1467,7 @@ impl Root {
                                             }
                                         } else {
                                             dc_intl::t("IBYG5U").to_owned()
-                                        }
-                                        .to_uppercase();
+                                        });
                                         // `.premiumTrialBadge_gLFXov.premiumOfferUnackedBadge_gLFXov`
                                         Some(
                                             div()
@@ -1499,7 +1499,7 @@ impl Root {
                                         )
                                     }
                                     Some(dc_state::premium::UserOfferBadge::Acknowledged(cd)) => {
-                                        let label = if cd.is_discount {
+                                        let label = dc_intl::uppercase(&if cd.is_discount {
                                             match cd.discount_percent {
                                                 Some(pct) => dc_intl::format(
                                                     "iiLbvu",
@@ -1509,8 +1509,7 @@ impl Root {
                                             }
                                         } else {
                                             dc_intl::t("IBYG5U").to_owned()
-                                        }
-                                        .to_uppercase();
+                                        });
                                         let tip = if cd.days > 0 {
                                             dc_intl::format(
                                                 "qVGNkU",

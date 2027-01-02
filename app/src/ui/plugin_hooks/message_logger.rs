@@ -51,6 +51,14 @@ pub(in crate::ui) struct Edit {
     pub content: String,
 }
 
+/// An attachment an edit took away: of which message and channel, and its place among the message's attachments.
+struct GoneAttachment {
+    message: Id,
+    channel: Id,
+    place: usize,
+    attachment: dc_state::Attachment,
+}
+
 #[derive(Default)]
 struct Logged {
     /// The kept deleted messages and their channels.
@@ -60,8 +68,8 @@ struct Logged {
     history: HashMap<Id, Vec<Edit>>,
     /// `firstEditTimestamp`: the message's edit time (else its time) when it was first seen.
     first_edit: HashMap<Id, DateTime<Utc>>,
-    /// The attachments an edit took away, with their message and channel.
-    deleted_attachments: HashMap<Id, (Id, Id)>,
+    /// The attachments an edit took away. Like `kept`, a loaded page does not have them.
+    deleted_attachments: HashMap<Id, GoneAttachment>,
     /// The attachments of the deleted messages, by the message they belong to.
     attachment_owner: HashMap<Id, Id>,
     /// `disabledDiffMessages`.
@@ -70,8 +78,8 @@ struct Logged {
     highlight_off: HashSet<Id>,
     /// The ids the delete being dispatched keeps (decided before the store sees it).
     keep: HashSet<Id>,
-    /// Insertion order of logged message ids, bounded by [`MAX_LOGGED_MESSAGES`].
-    order: VecDeque<Id>,
+    /// The logged messages and their channels in the order they came, bounded by [`MAX_LOGGED_MESSAGES`].
+    order: VecDeque<(Id, Id)>,
     /// The attachments of the message an update is about, before it.
     before_update: Option<(Id, Vec<dc_state::Attachment>)>,
     /// The open history dialog: the message, its tab and Show Diff.
@@ -79,16 +87,16 @@ struct Logged {
 }
 
 impl Logged {
-    fn record_id(&mut self, id: Id) {
+    fn record_id(&mut self, id: Id, channel: Id) {
         if self.deleted.contains_key(&id)
             || self.history.contains_key(&id)
             || self.first_edit.contains_key(&id)
         {
             return;
         }
-        self.order.push_back(id);
+        self.order.push_back((id, channel));
         while self.order.len() > MAX_LOGGED_MESSAGES {
-            let Some(oldest) = self.order.pop_front() else {
+            let Some((oldest, _)) = self.order.pop_front() else {
                 break;
             };
             self.deleted.remove(&oldest);
@@ -99,12 +107,31 @@ impl Logged {
             self.highlight_off.remove(&oldest);
             if !self.deleted_attachments.is_empty() {
                 self.deleted_attachments
-                    .retain(|_, (owner, _)| *owner != oldest);
+                    .retain(|_, gone| gone.message != oldest);
             }
             if !self.attachment_owner.is_empty() {
                 self.attachment_owner.retain(|_, owner| *owner != oldest);
             }
         }
+    }
+
+    /// The messages of a channel with history, loaded or not.
+    fn of_channel(&self, channel: Id) -> HashSet<Id> {
+        self.order
+            .iter()
+            .filter(|(id, of)| {
+                *of == channel
+                    && (self.deleted.contains_key(id)
+                        || self.history.get(id).is_some_and(|edits| !edits.is_empty()))
+            })
+            .map(|(id, _)| *id)
+            .chain(
+                self.deleted_attachments
+                    .values()
+                    .filter(|gone| gone.channel == channel)
+                    .map(|gone| gone.message),
+            )
+            .collect()
     }
 }
 
@@ -112,23 +139,26 @@ thread_local! {
     static LOGGED: RefCell<Logged> = RefCell::new(Logged::default());
 }
 
-/// The messages whose kept state the server cannot give back (deleted, edited with a history, with an attachment
-/// an edit took away), so their channels' messages are never forgotten to be fetched again (`memory_trim.rs`).
-pub(in crate::ui) fn message_logger_logged() -> HashSet<Id> {
-    LOGGED.with(|logged| {
-        let logged = logged.borrow();
-        logged
-            .deleted
-            .keys()
-            .chain(logged.history.keys())
-            .copied()
-            .chain(
-                logged
-                    .deleted_attachments
-                    .values()
-                    .map(|(message, _)| *message),
-            )
-            .collect()
+pub(super) fn is_open() -> bool {
+    LOGGED.with_borrow(|logged| logged.dialog.is_some())
+}
+
+pub(super) fn close() {
+    LOGGED.with_borrow_mut(|logged| logged.dialog = None);
+}
+
+/// The kept deleted messages and logged edits, for the memory report: their number and about how many bytes.
+pub(in crate::ui) fn message_logger_size() -> (usize, usize) {
+    LOGGED.with_borrow(|logged| {
+        let kept = logged.kept.values().map(|message| {
+            size_of::<Message>()
+                + message.content.len()
+                + size_of_val(message.attachments.as_slice())
+        });
+        let edits = logged.history.values().flatten();
+        let edits = edits.map(|edit| size_of::<Edit>() + edit.content.len());
+        let gone = logged.deleted_attachments.len() * size_of::<GoneAttachment>();
+        (logged.order.len(), kept.chain(edits).sum::<usize>() + gone)
     })
 }
 
@@ -221,7 +251,7 @@ fn keep(message: &Message) -> bool {
         let mut logged = logged.borrow_mut();
         let kept = logged.keep.contains(&message.id);
         if kept {
-            logged.record_id(message.id);
+            logged.record_id(message.id, message.channel_id);
             logged.deleted.insert(message.id, message.channel_id);
             logged.kept.insert(message.id, message.clone());
             for attachment in &message.attachments {
@@ -371,7 +401,7 @@ pub(in crate::ui) fn message_logger_restore(
     LOGGED.with(|logged| {
         let mut logged = logged.borrow_mut();
         if deleted || !edits.is_empty() {
-            logged.record_id(message);
+            logged.record_id(message, channel);
         }
         if deleted {
             logged.deleted.insert(message, channel);
@@ -577,7 +607,7 @@ impl Root {
                     .map(|at| at.with_timezone(&Utc));
                 LOGGED.with(|logged| {
                     let mut logged = logged.borrow_mut();
-                    logged.record_id(id);
+                    logged.record_id(id, channel);
                     logged.first_edit.entry(id).or_insert(first_seen);
                     // `edited_timestamp && content !== m.content`.
                     if !skip
@@ -638,11 +668,22 @@ impl Root {
         LOGGED.with(|logged| {
             let mut logged = logged.borrow_mut();
             if !gone.is_empty() {
-                logged.record_id(id);
+                logged.record_id(id, channel);
             }
             logged.deleted_attachments.extend(
-                gone.into_iter()
-                    .map(|attachment| (attachment, (id, channel))),
+                merged
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, attachment)| gone.contains(&attachment.id))
+                    .map(|(place, attachment)| {
+                        let gone = GoneAttachment {
+                            message: id,
+                            channel,
+                            place,
+                            attachment,
+                        };
+                        (gone.attachment.id, gone)
+                    }),
             );
         });
     }
@@ -664,10 +705,10 @@ impl Root {
         for (message, channel) in logged.deleted {
             self.message_logger_remove(channel, message);
         }
-        for (attachment, (message, channel)) in logged.deleted_attachments {
-            if let Some(list) = self.stores.messages.get_mut(&channel) {
-                let window = self.stores.windows.entry(channel).or_default();
-                window.update(list, message, |known| {
+        for (attachment, gone) in logged.deleted_attachments {
+            if let Some(list) = self.stores.messages.get_mut(&gone.channel) {
+                let window = self.stores.windows.entry(gone.channel).or_default();
+                window.update(list, gone.message, |known| {
                     known.attachments.retain(|kept| kept.id != attachment);
                 });
             }
@@ -676,27 +717,48 @@ impl Root {
         self.restore_scroll_anchor(anchor);
     }
 
-    /// A kept deleted message leaves its channel's list and the window's caches (no second `MESSAGE_DELETE`: its
-    /// mentions were counted off when it was deleted).
-    /// After a page of `channel` was loaded: the deleted messages kept there stay in it.
+    /// After a page of `channel` was loaded: the deleted messages kept there stay in it, and so do the attachments the
+    /// edits took away.
     pub(in crate::ui) fn message_logger_put_back(&mut self, channel: Id) {
         if !message_logger_on() {
             return;
         }
-        let kept: Vec<Message> = LOGGED.with(|logged| {
-            logged
-                .borrow()
+        let (kept, mut gone) = LOGGED.with_borrow(|logged| {
+            let kept: Vec<Message> = logged
                 .kept
                 .values()
                 .filter(|message| message.channel_id == channel)
                 .cloned()
-                .collect()
+                .collect();
+            let gone: Vec<_> = logged
+                .deleted_attachments
+                .values()
+                .filter(|gone| gone.channel == channel)
+                .map(|gone| (gone.place, gone.message, gone.attachment.clone()))
+                .collect();
+            (kept, gone)
         });
         if !kept.is_empty() {
             self.stores.put_back_deleted(channel, kept);
         }
+        // In the order of their places, so that each finds the ones before it already there.
+        gone.sort_by_key(|(place, ..)| *place);
+        for (place, message, attachment) in gone {
+            let Some(list) = self.stores.messages.get_mut(&channel) else {
+                return;
+            };
+            let window = self.stores.windows.entry(channel).or_default();
+            window.update(list, message, |known| {
+                let known = &mut known.attachments;
+                if !known.iter().any(|known| known.id == attachment.id) {
+                    known.insert(place.min(known.len()), attachment.clone());
+                }
+            });
+        }
     }
 
+    /// A kept deleted message leaves its channel's list and the window's caches (no second `MESSAGE_DELETE`: its
+    /// mentions were counted off when it was deleted).
     fn message_logger_remove(&mut self, channel: Id, message: Id) {
         if let Some(list) = self.stores.messages.get_mut(&channel) {
             let window = self.stores.windows.entry(channel).or_default();
@@ -728,12 +790,12 @@ impl Root {
                 let gone = logged
                     .deleted_attachments
                     .iter()
-                    .filter(|(_, (owner, _))| *owner == message)
+                    .filter(|(_, gone)| gone.message == message)
                     .map(|(attachment, _)| *attachment)
                     .collect();
                 logged
                     .deleted_attachments
-                    .retain(|_, (owner, _)| *owner != message);
+                    .retain(|_, gone| gone.message != message);
                 gone
             });
             if let Some(list) = self.stores.messages.get_mut(&channel) {
@@ -770,16 +832,7 @@ impl Root {
             .map(|message| message.id)
             .collect();
         // Those outside the loaded stretch too: they would come back with their page.
-        LOGGED.with(|logged| {
-            with_history.extend(
-                logged
-                    .borrow()
-                    .kept
-                    .values()
-                    .filter(|message| message.channel_id == channel)
-                    .map(|message| message.id),
-            );
-        });
+        with_history.extend(LOGGED.with_borrow(|logged| logged.of_channel(channel)));
         if with_history.is_empty() {
             return;
         }
@@ -797,11 +850,12 @@ impl Root {
     /// Whether a channel's menu offers Clear Message Log (a message of it has history).
     pub(in crate::ui) fn message_logger_channel_has_history(&self, channel: Id) -> bool {
         message_logger_on()
-            && self
-                .stores
-                .messages
-                .get(&channel)
-                .is_some_and(|messages| messages.iter().any(message_logger_history))
+            && (!LOGGED.with_borrow(|logged| logged.of_channel(channel).is_empty())
+                || self
+                    .stores
+                    .messages
+                    .get(&channel)
+                    .is_some_and(|messages| messages.iter().any(message_logger_history)))
     }
 
     /// The channel a menu's Clear Message Log is about: the channel, thread or DM, or for a person's menu the
@@ -833,7 +887,7 @@ impl Root {
         if !self.message_logger_channel_has_history(channel) {
             return items;
         }
-        let mut row = Row::new(Act::PluginClearMessageLog, "Clear Message Log");
+        let mut row = Row::new(Act::PluginClearMessageLog, dc_intl::tr("Clear Message Log"));
         row.danger = true;
         let row = Entry::Row(row);
         match items
@@ -1021,6 +1075,15 @@ impl Root {
                 }
                 let root = root.clone();
                 let hovering = root.clone();
+                let middle = root.clone();
+                let marks = links
+                    .iter()
+                    .enumerate()
+                    .map(|(piece, link)| {
+                        link.is_some() && covered.get(piece).copied().flatten().is_none()
+                    })
+                    .collect();
+                let anchors = links.clone();
                 let name = format!(
                     "ml-edited-{}-{}",
                     message.id,
@@ -1041,6 +1104,12 @@ impl Root {
                                 cx,
                             );
                         });
+                    })
+                    .on_link_aux_click(marks, move |piece, _, cx| {
+                        if let Some(Some((url, label))) = anchors.get(piece).cloned() {
+                            let _ = middle
+                                .update(cx, |this, cx| this.middle_follow_link(&url, &label, cx));
+                        }
                     })
                     .on_piece_click(move |piece, _, cx| {
                         if let Some(spoiler) = covered.get(piece).copied().flatten() {
@@ -1222,7 +1291,7 @@ impl Root {
                 self.with_tip(
                     "ml-tab-unlogged-tip",
                     super::super::tooltip::Tip::text(
-                        "This edit state was not logged so it can't be displayed.",
+                        dc_intl::tr("This edit state was not logged so it can't be displayed."),
                         super::super::tooltip::Side::Top,
                     ),
                     item,
@@ -1263,7 +1332,7 @@ impl Root {
                     .line_height(px(20.))
                     .font_weight(gpui::FontWeight(500.))
                     .text_color(color("--text-strong"))
-                    .child("Show Diff"),
+                    .child(dc_intl::tr("Show Diff")),
             )
             .child(super::super::create_channel::switch(show))
             .on_click(cx.listener(|_, _, _, cx| {
@@ -1291,7 +1360,7 @@ impl Root {
             .into_any_element();
         let spec = modal::Spec {
             id: "ml-history-dialog",
-            title: "Message Edit History".into(),
+            title: dc_intl::tr("Message Edit History").into(),
             subtitle: None,
             body: Some(body),
             buttons: Vec::new(),
@@ -1426,7 +1495,7 @@ mod tests {
     fn logged_records_are_capped_and_evict_oldest_entries() {
         let mut logged = Logged::default();
         for id in 1..=(MAX_LOGGED_MESSAGES as Id + 5) {
-            logged.record_id(id);
+            logged.record_id(id, 99);
             logged.deleted.insert(id, 99);
             logged.kept.insert(id, message(5, false, 99));
             logged.attachment_owner.insert(id + 10_000, id);
@@ -1439,5 +1508,116 @@ mod tests {
             assert!(!logged.attachment_owner.contains_key(&(dropped + 10_000)));
         }
         assert!(logged.deleted.contains_key(&(MAX_LOGGED_MESSAGES as Id + 5)));
+    }
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod root_tests {
+    use super::super::test_root;
+    use super::*;
+    use dc_state::StoreBudget;
+    use serde_json::json;
+
+    /// The DM with ivy.
+    const CHANNEL: Id = 30;
+
+    fn message(id: Id, content: &str, attachments: &[Id]) -> Value {
+        let attachments: Vec<Value> = attachments
+            .iter()
+            .map(|id| {
+                json!({
+                    "id": id.to_string(), "filename": "a.png", "size": 1,
+                    "url": "https://cdn.discordapp.com/a.png",
+                    "proxy_url": "https://media.discordapp.net/a.png"
+                })
+            })
+            .collect();
+        json!({
+            "id": id.to_string(), "channel_id": CHANNEL.to_string(), "type": 0, "content": content,
+            "timestamp": "2026-11-19T00:00:00+00:00", "attachments": attachments,
+            "author": {"id": "20", "username": "ivy", "discriminator": "0"},
+        })
+    }
+
+    fn dispatch(root: &mut Root, name: &str, data: &Value) {
+        root.message_logger_before(name, data);
+        root.stores.dispatch(name, data);
+        root.message_logger_after(name, data);
+    }
+
+    fn load(root: &mut Root, page: Value) {
+        root.stores.load_messages_since(CHANNEL, &page, 0);
+        root.message_logger_put_back(CHANNEL);
+    }
+
+    #[test]
+    fn a_closed_channel_with_logged_messages_is_forgotten_and_shows_them_when_it_loads_again() {
+        test_root::run(ID, |root, _| {
+            load(
+                root,
+                json!([message(103, "last", &[]), message(102, "gone", &[]), message(101, "first", &[1, 2, 3])]),
+            );
+            let mut edit = message(101, "second", &[2]);
+            edit["edited_timestamp"] = json!("2026-11-19T01:00:00+00:00");
+            dispatch(root, "MESSAGE_UPDATE", &edit);
+            dispatch(
+                root,
+                "MESSAGE_DELETE",
+                &json!({"id": "102", "channel_id": CHANNEL.to_string()}),
+            );
+            let seen = |root: &Root| -> Vec<(Id, Vec<Id>)> {
+                root.stores.messages[&CHANNEL]
+                    .iter()
+                    .map(|message| (message.id, message.attachments.iter().map(|a| a.id).collect()))
+                    .collect()
+            };
+            let before = seen(root);
+            assert_eq!(before, [(101, vec![1, 2, 3]), (102, vec![]), (103, vec![])]);
+
+            let budget = StoreBudget {
+                max_message_channels: 0,
+                ..StoreBudget::NORMAL
+            };
+            let pins = root.build_store_pins();
+            root.stores.enforce_budget(&budget, &pins);
+            assert!(!root.stores.messages.contains_key(&CHANNEL));
+            assert!(root.message_logger_channel_has_history(CHANNEL));
+            assert!(!root.message_logger_channel_has_history(31));
+
+            // The page kept on disk is drawn before the server answers, and all there is while offline.
+            let page = json!([message(103, "last", &[]), edit]);
+            let dms = root.stores.private_channels.iter_mut();
+            dms.filter(|dm| dm.id == CHANNEL).for_each(|dm| dm.last_message_id = 103);
+            root.page_tails.ready([CHANNEL]);
+            assert!(root.draw_kept_page(CHANNEL, &page));
+            assert_eq!(seen(root), before);
+
+            load(root, page);
+            assert_eq!(seen(root), before);
+            assert!(message_logger_deleted(102));
+            assert!(message_logger_attachment_gray(1) && !message_logger_attachment_gray(2));
+            let edits = message_logger_edits(101);
+            assert_eq!(edits.iter().map(|edit| &*edit.content).collect::<Vec<_>>(), ["first"]);
+        });
+    }
+
+    #[test]
+    fn clearing_a_channels_log_reaches_what_is_not_loaded() {
+        test_root::run(ID, |root, _| {
+            load(root, json!([message(102, "gone", &[]), message(101, "first", &[1])]));
+            let edit = message(101, "first", &[]);
+            dispatch(root, "MESSAGE_UPDATE", &edit);
+            dispatch(
+                root,
+                "MESSAGE_DELETE",
+                &json!({"id": "102", "channel_id": CHANNEL.to_string()}),
+            );
+            root.stores.clear_messages(CHANNEL);
+            root.message_logger_clear_channel(CHANNEL);
+            assert!(!root.message_logger_channel_has_history(CHANNEL));
+            load(root, json!([edit]));
+            let list = &root.stores.messages[&CHANNEL];
+            assert!(list.len() == 1 && list[0].attachments.is_empty());
+        });
     }
 }

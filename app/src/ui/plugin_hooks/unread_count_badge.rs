@@ -39,6 +39,11 @@ pub(in crate::ui) fn current() -> Option<Settings> {
     crate::plugins::with(read_in)
 }
 
+/// The ids of unread messages held, for the memory report: their number and about how many bytes.
+pub(in crate::ui) fn unread_ids_size() -> (usize, usize) {
+    TRACKER.with_borrow(UnreadTracker::size)
+}
+
 pub(in crate::ui) fn dispatch_event(name: &str, data: &Value, stores: &dc_state::Stores) {
     let parse_id = |v: &Value| v.as_str().and_then(|s| s.parse::<Id>().ok());
     let me = stores.current_user.as_ref().map(|u| u.id);

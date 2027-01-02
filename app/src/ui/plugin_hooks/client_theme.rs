@@ -5,7 +5,6 @@
 use super::super::Root;
 use super::super::color;
 use super::super::settings::theme_mix_tokens;
-use crate::editor::{Editor, EditorEvent};
 use crate::plugins::State;
 use crate::plugins::client_theme::{
     DEFAULT_COLOR, PRESETS, contrast_warning, hex_to_rgb, normalize_hex, prefers_light_base,
@@ -13,21 +12,11 @@ use crate::plugins::client_theme::{
 };
 use dc_tokens::Theme;
 use gpui::{
-    AnyElement, Context, Entity, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    Rgba, StatefulInteractiveElement, Styled, Subscription, div, prelude::*, px, rgba,
+    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Rgba,
+    StatefulInteractiveElement, Styled, div, prelude::*, px, rgba,
 };
-use std::cell::RefCell;
 
 const ID: &str = "ClientTheme";
-
-struct CardEditor {
-    hex: Entity<Editor>,
-    _sub: Subscription,
-}
-
-thread_local! {
-    static CARD_EDITOR: RefCell<Option<CardEditor>> = const { RefCell::new(None) };
-}
 
 fn read_in(state: &State) -> Option<[u8; 3]> {
     if !state.is_on(ID) {
@@ -99,46 +88,8 @@ pub(in crate::ui) fn overlay(name: &str, theme: Theme) -> Option<Rgba> {
     })
 }
 
-fn apply_hex(input: &str) {
-    if let Some(norm) = normalize_hex(input) {
-        crate::plugins::update(|state| {
-            state.set_value(ID, "color", &serde_json::Value::String(norm));
-        });
-    }
-}
-
 impl Root {
-    fn ensure_client_theme_editor(
-        &self,
-        current_hex: &str,
-        cx: &mut Context<Self>,
-    ) -> Entity<Editor> {
-        CARD_EDITOR.with(|cell| {
-            let mut slot = cell.borrow_mut();
-            if let Some(existing) = slot.as_ref() {
-                return existing.hex.clone();
-            }
-            let editor = cx.new(|cx| {
-                let mut e = Editor::new(super::super::editor_style(), cx);
-                e.set_keeps_text(true);
-                e.set_text(current_hex);
-                e.set_placeholder("313338".to_owned());
-                e
-            });
-            let _sub = cx.subscribe(&editor, |_this, ed, event: &EditorEvent, cx| {
-                if matches!(event, EditorEvent::Edited | EditorEvent::Submit(_)) {
-                    apply_hex(ed.read(cx).text());
-                    cx.notify();
-                }
-            });
-            *slot = Some(CardEditor {
-                hex: editor.clone(),
-                _sub,
-            });
-            editor
-        })
-    }
-
+    /// The colour itself is chosen in the setting's own row: here are Reset, the presets and the contrast warning.
     pub(in crate::ui) fn client_theme_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         let current = crate::plugins::with(|state| {
             state
@@ -147,10 +98,7 @@ impl Root {
                 .and_then(normalize_hex)
                 .unwrap_or_else(|| DEFAULT_COLOR.to_owned())
         });
-        let editor = self.ensure_client_theme_editor(&current, cx);
         let rgb = hex_to_rgb(&current).unwrap_or([0x31, 0x33, 0x38]);
-        let packed = (u32::from(rgb[0]) << 16) | (u32::from(rgb[1]) << 8) | u32::from(rgb[2]);
-        let swatch: Hsla = rgba((packed << 8) | 0xff).into();
         let warning = contrast_warning(rgb, super::super::theme() == Theme::Light);
 
         div()
@@ -163,34 +111,9 @@ impl Root {
                     .items_center()
                     .gap(px(10.))
                     .child(
-                        div()
-                            .size(px(32.))
-                            .rounded(px(8.))
-                            .border_1()
-                            .border_color(color("--border-subtle"))
-                            .bg(swatch),
-                    )
-                    .child(
-                        div()
-                            .w(px(130.))
-                            .px(px(8.))
-                            .py(px(4.))
-                            .rounded(px(6.))
-                            .bg(color("--input-background-default"))
-                            .border_1()
-                            .border_color(color("--input-border-default"))
-                            .child(editor),
-                    )
-                    .child(
-                        super::action_chip("client-theme-reset", "Reset Color", false, false)
-                            .on_click(cx.listener(|_this, _, _, cx| {
-                                apply_hex(DEFAULT_COLOR);
-                                CARD_EDITOR.with(|cell| {
-                                    if let Some(card) = cell.borrow().as_ref() {
-                                        card.hex.update(cx, |ed, _| ed.set_text(DEFAULT_COLOR));
-                                    }
-                                });
-                                cx.notify();
+                        super::action_chip("client-theme-reset", dc_intl::tr("Reset Color"), false, false)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.set_plugin_value(ID, "color", &DEFAULT_COLOR.into(), cx);
                             })),
                     ),
             )
@@ -210,7 +133,6 @@ impl Root {
                     .children(PRESETS.iter().map(|(label, hex)| {
                         let c = crate::plugins::client_theme::hex_to_u32(hex).unwrap_or(0x313338);
                         let active = current.eq_ignore_ascii_case(hex);
-                        let target_hex = (*hex).to_owned();
                         div()
                             .id(gpui::SharedString::from(format!(
                                 "client-theme-preset-{hex}"
@@ -228,14 +150,8 @@ impl Root {
                                 "--background-mod-subtle"
                             }))
                             .hover(|s| s.bg(color("--background-mod-normal")))
-                            .on_click(cx.listener(move |_this, _, _, cx| {
-                                apply_hex(&target_hex);
-                                CARD_EDITOR.with(|cell| {
-                                    if let Some(card) = cell.borrow().as_ref() {
-                                        card.hex.update(cx, |ed, _| ed.set_text(&target_hex));
-                                    }
-                                });
-                                cx.notify();
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.set_plugin_value(ID, "color", &(*hex).into(), cx);
                             }))
                             .child(
                                 div()
@@ -251,7 +167,7 @@ impl Root {
                                     .text_size(px(12.))
                                     .font_weight(FontWeight(500.))
                                     .text_color(color("--text-default"))
-                                    .child(*label),
+                                    .child(crate::plugins::word(label)),
                             )
                     })),
             )

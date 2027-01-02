@@ -561,6 +561,7 @@ impl Root {
         part.next("videos and frame buffers");
         self.release_idle_paused_videos(false, cx);
         let now = Instant::now();
+        self.wallpaper.release_rested(now);
         if !super::memory_release::effective_shown() {
             self.suspend_hidden_nameplates(now, cx);
             self.suspend_hidden_gif_loops(now, cx);
@@ -1217,7 +1218,7 @@ impl Root {
         shown
     }
 
-    fn build_store_pins(&mut self) -> dc_state::StorePins {
+    pub(super) fn build_store_pins(&mut self) -> dc_state::StorePins {
         let open_channels = self.pinned_channel_set();
         for &channel in &open_channels {
             self.stores.touch_channel(channel);
@@ -1231,23 +1232,22 @@ impl Root {
             open_channels,
             active_guilds,
             protected_users: self.shown_users(),
-            logged_messages: super::plugin_hooks::message_logger_logged(),
         }
     }
 
     /// Forgets the messages of every channel that no surface shows, as the store does for a channel whose kept links
     /// expired (`clear_messages`): opening the channel fetches its newest page again. A channel that holds anything the
     /// server cannot give back is kept (and later partially trimmed to 50 server messages by `enforce_budget`): a
-    /// message being sent or that failed, an ephemeral message, or a message the message logger kept.
+    /// message being sent or that failed, or an ephemeral message. What the message logger kept comes back with the page
+    /// (`message_logger_put_back`).
     fn clear_unshown_channels(&mut self) {
         let shown = self.pinned_channel_set();
-        let logged = super::plugin_hooks::message_logger_logged();
         let gone: Vec<dc_state::Id> = self
             .stores
             .messages
             .iter()
             .filter(|(channel, messages)| {
-                !shown.contains(*channel) && all_server_recoverable(messages, &logged)
+                !shown.contains(*channel) && all_server_recoverable(messages)
             })
             .map(|(channel, _)| *channel)
             .collect();
@@ -1493,13 +1493,8 @@ fn active_gif_picker_shown_ids(
 #[cfg(test)]
 const FLAG_EPHEMERAL: u64 = dc_state::MESSAGE_FLAG_EPHEMERAL;
 
-fn all_server_recoverable(
-    messages: &[dc_state::Message],
-    logged: &std::collections::HashSet<dc_state::Id>,
-) -> bool {
-    messages
-        .iter()
-        .all(|message| dc_state::is_server_recoverable_message(message, logged))
+fn all_server_recoverable(messages: &[dc_state::Message]) -> bool {
+    messages.iter().all(dc_state::is_server_recoverable_message)
 }
 
 #[cfg(test)]
@@ -1507,11 +1502,10 @@ fn can_truncate_channel(
     channel: dc_state::Id,
     messages: &[dc_state::Message],
     shown: &std::collections::HashSet<dc_state::Id>,
-    logged: &std::collections::HashSet<dc_state::Id>,
 ) -> bool {
     !shown.contains(&channel)
         && messages.len() > MESSAGE_LIMIT
-        && all_server_recoverable(messages, logged)
+        && all_server_recoverable(messages)
 }
 
 fn is_shop_catalog_key(key: &str) -> bool {
@@ -1866,7 +1860,7 @@ mod tests {
     }
 
     #[test]
-    fn truncate_protects_thread_side_sidebar_chat_and_logged_messages() {
+    fn truncate_protects_thread_side_sidebar_chat_and_unsent_messages() {
         let base_msg = dc_state::Message::from_value(&serde_json::json!({
             "id": "1",
             "channel_id": "30",
@@ -1883,22 +1877,15 @@ mod tests {
             })
             .collect();
         let shown = std::collections::HashSet::from([10u64, 20u64]);
-        let empty = std::collections::HashSet::new();
-        assert!(!can_truncate_channel(10, &messages, &shown, &empty));
-        assert!(!can_truncate_channel(20, &messages, &shown, &empty));
-        assert!(can_truncate_channel(30, &messages, &shown, &empty));
-
-        let logged = std::collections::HashSet::from([3u64]);
-        assert!(
-            !can_truncate_channel(30, &messages, &shown, &logged),
-            "channel with message-logger entries must not be truncated"
-        );
+        assert!(!can_truncate_channel(10, &messages, &shown));
+        assert!(!can_truncate_channel(20, &messages, &shown));
+        assert!(can_truncate_channel(30, &messages, &shown));
 
         messages[0].flags = FLAG_EPHEMERAL;
-        assert!(!can_truncate_channel(30, &messages, &shown, &empty));
+        assert!(!can_truncate_channel(30, &messages, &shown));
         messages[0].flags = 0;
         messages[0].state = dc_state::MessageState::Sending;
-        assert!(!can_truncate_channel(30, &messages, &shown, &empty));
+        assert!(!can_truncate_channel(30, &messages, &shown));
     }
 
     #[test]

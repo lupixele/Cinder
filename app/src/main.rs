@@ -7,9 +7,12 @@ mod autostart;
 mod bidi;
 mod branding;
 mod bug_report;
+mod captcha_wait;
 mod clipboard_image;
 #[cfg(windows)]
 mod clips_capture;
+#[cfg(windows)]
+mod crash;
 mod deep_link;
 mod editor;
 mod editor_atoms;
@@ -39,6 +42,7 @@ mod memory_pressure;
 mod mp4_info;
 mod net;
 mod notifications;
+mod other_accounts;
 #[cfg(windows)]
 mod own_threads;
 mod palette;
@@ -238,14 +242,15 @@ fn fatal_text(error: &anyhow::Error) -> String {
 /// A fatal error returned from `main`: written to the active profile's `panic.log`, and shown in a message box
 /// unless this is a capture run, where it stays a logged error and a non-zero exit.
 fn report_fatal(error: &anyhow::Error) {
-    let text = fatal_text(error);
     tracing::error!(error = %format!("{error:#}"), "fatal startup error");
-    eprintln!("{text}");
+    eprintln!("{}", fatal_text(error));
     if let Some(dir) = storage::data_dir() {
         append_log(&dir, &format!("fatal startup error: {error:#}\n"));
     }
     if !storage::is_capture_run() {
-        native_message("Cinder", &text);
+        // Startup may have failed before it came to the language.
+        intl::speak();
+        native_message("Cinder", &fatal_text(error));
     }
 }
 
@@ -340,6 +345,20 @@ fn record_panics() {
         restore_audio_in_time();
         previous(info);
     }));
+    #[cfg(windows)]
+    if let Some(dir) = storage::data_dir() {
+        crash::record(
+            &dir,
+            format!(
+                "build {} commit {}",
+                crate::updater::current_version(),
+                crate::provenance::short()
+            ),
+        );
+        if !storage::is_capture_run() {
+            crash::come_back();
+        }
+    }
 }
 
 /// A panic aborts the process: other applications' volumes lowered by Global Attenuation are put back first. On
@@ -732,7 +751,11 @@ fn run() -> Result<()> {
     let (mut instance, instance_error) = match instance::claim() {
         Ok(instance::Launch::Forwarded) => return Ok(()),
         Ok(instance::Launch::Unresponsive) => {
-            native_message("Cinder", instance::NOT_RESPONDING);
+            intl::speak();
+            native_message(
+                "Cinder",
+                "Cinder is already running but is not responding. Wait a moment and start it again.",
+            );
             return Ok(());
         }
         Ok(instance::Launch::Primary(instance)) => (instance, None),
@@ -742,6 +765,7 @@ fn run() -> Result<()> {
     let restore_requests = instance
         .as_mut()
         .and_then(instance::Instance::take_requests);
+    ui::emoji_sets::load();
     // Start checking cached core font paths immediately so filesystem stat overlaps with startup and GPUI init.
     let font_read_task = std::thread::Builder::new()
         .name("fonts-read".to_owned())
@@ -874,6 +898,7 @@ fn run() -> Result<()> {
     #[cfg(windows)]
     gpui_platform::set_end_session_flush(|| {
         storage::flush();
+        plugins::flush_files();
         latency::flush();
     });
     icon_pack::warm();
@@ -897,6 +922,7 @@ fn run() -> Result<()> {
             #[cfg(windows)]
             if !storage::is_capture_run() {
                 cx.on_app_quit(|_| {
+                    crash::leaving();
                     limit_the_quit();
                     async {}
                 })
@@ -1036,7 +1062,9 @@ fn run() -> Result<()> {
                             start_trace::mark("cache_joined");
                             let building = step("main view built");
                             let shell = cx.new(|cx| {
-                                shell::Shell::new(handle, start, cached, session, window, cx)
+                                shell::Shell::new(
+                                    handle, start, cached, session, hidden, window, cx,
+                                )
                             });
                             drop(building);
                             // Ensure core fonts are registered before GPUI's initial paint runs.
@@ -1088,6 +1116,9 @@ fn run() -> Result<()> {
                         program_pages::read_ahead(memory_pressure::now());
                         autostart::refresh_at_launch();
                         media_file::sweep();
+                        if let Some(folder) = storage::clip_buffer_folder() {
+                            dc_clips::disk::remove_left_overs(&folder);
+                        }
                     });
                 // Capture runs only: `GRAVECORD_START_FRAMES=<folder>` saves the window at fixed moments after the
                 // process started (`start-<ms>.png`), to see what the first seconds show.
@@ -1249,6 +1280,7 @@ fn run() -> Result<()> {
     drop(instance);
     // Ensure any debounced settings writes hit storage.json before exit.
     storage::flush();
+    plugins::flush_files();
     // The latency report of the last stretch, when it is logged.
     latency::flush();
     // The window closed: whatever Global Attenuation lowered goes back, and the call's recordings are written.

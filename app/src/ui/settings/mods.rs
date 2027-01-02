@@ -6,7 +6,8 @@
 use super::client_theme::solid;
 use super::{ButtonKind, button, color, divider, mask_icon, render};
 use crate::plugins::{self, Def, Kind, ListField, ListFieldKind, Origin, PluginTag, Report};
-use crate::ui::{Root, motion, scrollbar};
+use crate::ui::profile_editor::colour::{self, PluginColour};
+use crate::ui::{Root, keyboard, motion, scrollbar};
 use gpui::{
     AnyElement, Context, FontWeight, ListAlignment, ListOffset, ListState, ScrollHandle,
     SharedString, div, list, prelude::*, px,
@@ -23,6 +24,9 @@ type ListFieldMap = HashMap<ListFieldKey, ListFieldEntry>;
 /// Typical height of a collapsed plugin card plus its 8 px vertical gap, used to compute the virtualized scrollbar
 /// range across all cards without laying out off-screen cards.
 const CARD_HEIGHT_HINT: f32 = 128.;
+
+/// Height of ChannelBadges' unfolded settings: its one switch and the rows of its badges (`channel_badges.rs`).
+const CHANNEL_BADGES_HEIGHT: f32 = 900.;
 
 /// Threshold at or under which filtered search results are measured exactly so short lists hide their scrollbar.
 const MEASURE_ALL_LIMIT: usize = 12;
@@ -55,7 +59,7 @@ impl StatusFilter {
 
     fn label(self) -> &'static str {
         match self {
-            Self::All => "Show All",
+            Self::All => dc_intl::tr("Show All"),
             Self::Favorites => "Show Favorites",
             Self::Enabled => "Show Enabled",
             Self::Disabled => "Show Disabled",
@@ -152,7 +156,11 @@ fn plugin_item_heights(
     for (idx, def) in shown.iter().enumerate() {
         let mut h = CARD_HEIGHT_HINT;
         if expanded.contains(def.id) {
-            h += 24. + def.settings.len().max(1) as f32 * 76.;
+            h += 24.
+                + match def.id {
+                    "ChannelBadges" => CHANNEL_BADGES_HEIGHT,
+                    _ => def.settings.len().max(1) as f32 * 76.,
+                };
         }
         if idx + 1 == shown.len() {
             h += 57.;
@@ -192,6 +200,8 @@ pub(in crate::ui) struct State {
     list_fields: RefCell<ListFieldMap>,
     /// Last stored array seen for each `Kind::List` setting, so external updates rebuild cached boxes.
     list_snapshots: RefCell<HashMap<(&'static str, &'static str), serde_json::Value>>,
+    /// The colour picker beside a setting that holds a colour, while it is open.
+    picking: Option<colour::State>,
     /// What the last import did, or why it failed.
     pub(in crate::ui) outcome: Option<Result<Report, String>>,
     /// Where the last export was written.
@@ -252,9 +262,49 @@ fn row(title: impl Into<SharedString>, description: &str, control: impl IntoElem
         .into_any_element()
 }
 
+/// A choice of a plugin setting, with its values filled in.
+fn option_text(name: &'static str) -> SharedString {
+    if plugins::is_word(name) { plugins::word(name).into() } else { crate::ui::message_text::filled(name) }
+}
+
+/// Whether `text` or its message in the chosen language has `query` in it, ignoring case.
+fn reads(text: &'static str, query: &str) -> bool {
+    plugins::word_in_english(text).to_lowercase().contains(&query.to_lowercase())
+        || dc_intl::lowercase(plugins::word(text)).contains(&dc_intl::lowercase(query))
+}
+
+/// What a plugin's card, tags and settings say in the chosen language, in small letters and a line each. Every frame
+/// of a search reads all of them, so they are kept until the language changes.
+fn shown_texts(def: &Def) -> Rc<str> {
+    thread_local! {
+        static TEXTS: RefCell<(u64, HashMap<&'static str, Rc<str>>)> = RefCell::default();
+    }
+    TEXTS.with_borrow_mut(|(generation, texts)| {
+        if *generation != dc_intl::generation() {
+            *generation = dc_intl::generation();
+            texts.clear();
+        }
+        let made = || {
+            let tags = plugins::tags_for(def.id).iter().map(|tag| tag.label());
+            let settings = def
+                .settings
+                .iter()
+                .flat_map(|setting| [setting.label, setting.description]);
+            let lines: Vec<String> = std::iter::once(def.description)
+                .chain(tags)
+                .chain(settings)
+                .map(|text| dc_intl::lowercase(plugins::word(text)))
+                .collect();
+            lines.join("\n").into()
+        };
+        texts.entry(def.id).or_insert_with(made).clone()
+    })
+}
+
 /// The settings that the plugin search matches: name (including compact/acronym), description, authors, tags, and
-/// setting labels, ignoring case.
+/// setting labels, ignoring case. Descriptions, tags and settings are found by their English and by their shown text.
 fn matches(def: &Def, query: &str) -> bool {
+    let shown = dc_intl::lowercase(query.trim());
     let query = query.trim().to_lowercase();
     if query.is_empty() {
         return true;
@@ -277,11 +327,12 @@ fn matches(def: &Def, query: &str) -> bool {
         || def.authors.iter().any(|author| found(author))
         || plugins::tags_for(def.id)
             .iter()
-            .any(|tag| found(tag.label()))
+            .any(|tag| found(plugins::word_in_english(tag.label())))
         || def
             .settings
             .iter()
-            .any(|setting| found(setting.label) || found(setting.description))
+            .any(|setting| found(plugins::word_in_english(setting.label)) || found(setting.description))
+        || (dc_intl::locale() != dc_intl::DEFAULT_LOCALE && shown_texts(def).contains(&shown))
 }
 
 fn filter_plugins(
@@ -317,86 +368,65 @@ fn filter_plugins(
 fn no_plugins_line(query: &str) -> String {
     let built_in = plugins::native::built_in_like(query);
     if built_in.is_empty() {
-        return "No plugins meet the search criteria.".to_owned();
+        return dc_intl::tr("No plugins meet the search criteria.").to_owned();
     }
     built_in
         .iter()
-        .map(|(name, how)| format!("{name} is built into gravecord: {how}."))
+        .map(|(name, how)| dc_intl::msg!("plugins.native", name = name, how = dc_intl::tr(how)))
         .collect::<Vec<_>>()
         .join(" ")
 }
 
 /// The report of an import, in words.
 fn report_lines(report: &Report) -> Vec<String> {
-    let mut lines = vec![format!(
-        "Imported {} plugin{} ({} turned on).",
-        report.ported.len(),
-        if report.ported.len() == 1 { "" } else { "s" },
-        report.turned_on
+    let count = |key: &str, count: usize| dc_intl::format(key, &[("count", count.into())]);
+    let mut lines = vec![dc_intl::format(
+        "plugins.imported",
+        &[("count", report.ported.len().into()), ("on", report.turned_on.into())],
     )];
     if !report.kept.is_empty() {
-        lines.push(format!(
-            "{} plugin{} it turns on {} not built in yet. Their settings are kept and apply once {} built in.",
-            report.kept.len(),
-            if report.kept.len() == 1 { "" } else { "s" },
-            if report.kept.len() == 1 { "is" } else { "are" },
-            if report.kept.len() == 1 { "it is" } else { "they are" },
-        ));
+        lines.push(count("plugins.imported-later", report.kept.len()));
     }
     if !report.built_in.is_empty() {
-        lines.push(format!(
-            "Built into gravecord, no plugin needed: {}.",
-            report.built_in.join(", ")
-        ));
+        lines.push(dc_intl::msg!("plugins.imported-native", names = report.built_in.join(", ")));
     }
     if !report.invalid.is_empty() {
-        lines.push(format!(
-            "Settings this version cannot hold, left as they were: {}.",
-            report.invalid.join(", ")
-        ));
+        lines.push(dc_intl::msg!("plugins.imported-invalid", names = report.invalid.join(", ")));
     }
     if let Some(people) = report
         .voice_totals
         .as_ref()
         .and_then(|totals| totals.as_object())
     {
-        lines.push(format!(
-            "VoiceStats: voice time with {} {}.",
-            people.len(),
-            if people.len() == 1 {
-                "person"
-            } else {
-                "people"
-            }
-        ));
+        lines.push(count("plugins.imported-voice", people.len()));
     }
     if let Some(accounts) = report
         .pinned_categories
         .as_ref()
         .and_then(|categories| categories.as_object())
     {
-        let count: usize = accounts
+        let categories = accounts
             .values()
             .filter_map(|list| Some(list.as_array()?.len()))
             .sum();
-        lines.push(format!(
-            "PinDMs: {count} {}.",
-            if count == 1 { "category" } else { "categories" }
-        ));
+        lines.push(count("plugins.imported-pins", categories));
     }
     if let Some(icons) = report
         .folder_icons
         .as_ref()
         .and_then(|icons| icons.as_object())
     {
-        lines.push(format!(
-            "CustomFolderIcons: the icons of {} {}.",
-            icons.len(),
-            if icons.len() == 1 { "folder" } else { "folders" }
-        ));
+        lines.push(count("plugins.imported-icons", icons.len()));
+    }
+    if let Some(users) = report
+        .edited_users
+        .as_ref()
+        .and_then(|users| users.as_object())
+    {
+        lines.push(count("plugins.imported-edits", users.len()));
     }
     for skipped in &report.skipped {
-        lines.push(format!("Not imported: {skipped}."));
+        lines.push(dc_intl::msg!("plugins.imported-skipped", name = skipped));
     }
     lines
 }
@@ -420,6 +450,7 @@ fn import_file(path: &std::path::Path) -> Result<Report, String> {
         voice_totals,
         pinned_categories,
         folder_icons,
+        edited_users,
         ..
     }) = &outcome
     {
@@ -431,6 +462,9 @@ fn import_file(path: &std::path::Path) -> Result<Report, String> {
         }
         if let Some(icons) = folder_icons {
             crate::ui::plugin_hooks::import_folder_icons(icons);
+        }
+        if let Some(users) = edited_users {
+            plugins::edit_users::import(users);
         }
     }
     outcome
@@ -472,12 +506,15 @@ impl Root {
         }
     }
 
+    /// A list or the colour picker of the Plugins page is open.
     pub(in crate::ui) fn plugin_filter_open(&self) -> bool {
-        self.settings_extra.mods.open_filter.is_some()
+        let mods = &self.settings_extra.mods;
+        mods.open_filter.is_some() || mods.picking.is_some()
     }
 
     pub(in crate::ui) fn close_plugin_filter(&mut self) {
         self.settings_extra.mods.open_filter = None;
+        self.settings_extra.mods.picking = None;
     }
 
     fn plugin_query(&self, cx: &gpui::App) -> String {
@@ -485,7 +522,7 @@ impl Root {
             .mods
             .search
             .as_ref()
-            .map(|editor| editor.read(cx).text().trim().to_lowercase())
+            .map(|editor| editor.read(cx).text().trim().to_owned())
             .unwrap_or_default()
     }
 
@@ -494,7 +531,7 @@ impl Root {
             .mods
             .tag_search
             .as_ref()
-            .map(|editor| editor.read(cx).text().trim().to_lowercase())
+            .map(|editor| editor.read(cx).text().trim().to_owned())
             .unwrap_or_default()
     }
 
@@ -541,6 +578,14 @@ impl Root {
         let rev = plugins::revision();
         let query = self.plugin_query(cx);
         let tag_query = self.plugin_tag_query(cx);
+        // A card that is folded or filtered away takes its colour picker with it: an open layer nobody sees would
+        // keep the keyboard.
+        if let Some(colour::Target::Plugin(at)) = self.plugin_colour().map(|state| state.target)
+            && (!self.settings_extra.mods.expanded.contains(at.id)
+                || !plugins::def(at.id).is_some_and(|def| matches(def, &query)))
+        {
+            self.settings_extra.mods.picking = None;
+        }
         let mods = &mut self.settings_extra.mods;
         let next_shown = filter_plugins(
             &state,
@@ -697,22 +742,20 @@ impl Root {
                                             .flex_wrap()
                                             .items_baseline()
                                             .gap(px(8.))
-                                            .child(label("Enable plugins"))
+                                            .child(label(dc_intl::tr("Enable plugins")))
                                             .child(
                                                 div()
                                                     .text_size(px(13.))
                                                     .line_height(px(18.))
                                                     .text_color(color("--text-muted"))
                                                     .child(if state.master {
-                                                        format!("{enabled_count} of {total_count} on")
+                                                        dc_intl::msg!("plugins.count-on", on = enabled_count, total = total_count)
                                                     } else {
-                                                        "All off".to_owned()
+                                                        dc_intl::tr("All off").to_owned()
                                                     }),
                                             ),
                                     )
-                                    .child(subtle(
-                                        "Off turns every plugin off at once. Each plugin keeps its own switch for when this is on again.",
-                                    )),
+                                    .child(subtle(dc_intl::t("plugins.enable-about"))),
                             )
                             .child(master_switch)
                             .into_any_element(),
@@ -750,8 +793,8 @@ impl Root {
                                 .flex()
                                 .flex_col()
                                 .gap(px(4.))
-                                .child(label("Backup & Restore"))
-                                .child(subtle("Import or export your plugin settings.")),
+                                .child(label(dc_intl::tr("Backup & Restore")))
+                                .child(subtle(dc_intl::tr("Import or export your plugin settings."))),
                         )
                         .child(mask_icon(
                             "settings_chevron",
@@ -821,7 +864,7 @@ impl Root {
                     let tags_open =
                         this.settings_extra.mods.open_filter == Some(FilterDropdown::Tags);
                     let status_trigger = render::select_field_open(
-                        this.settings_extra.mods.status.label(),
+                        dc_intl::tr(this.settings_extra.mods.status.label()),
                         None,
                         status_open,
                     )
@@ -1002,7 +1045,7 @@ impl Root {
                                         .gap(px(4.))
                                         .text_size(px(12.))
                                         .text_color(color("--text-strong"))
-                                        .child(tag.label())
+                                        .child(plugins::word(tag.label()))
                                         .child(mask_icon("settings_close", 10., "--text-muted"))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.toggle_plugin_tag(tag, cx);
@@ -1021,7 +1064,7 @@ impl Root {
                                             .text_size(px(12.))
                                             .text_color(color("--text-muted"))
                                             .hover(|s| s.text_color(color("--text-strong")))
-                                            .child("Clear")
+                                            .child(dc_intl::tr("Clear"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.settings_extra.mods.selected_tags.clear();
                                                 cx.notify();
@@ -1081,6 +1124,7 @@ impl Root {
                 scroll_to_px,
             ))
             .children(dropdown)
+            .children(self.plugin_colour_layer(cx))
             .into_any_element()
     }
 
@@ -1129,7 +1173,7 @@ impl Root {
                                     .text_size(px(15.))
                                     .line_height(px(20.))
                                     .text_color(color("--text-strong"))
-                                    .child(option.label()),
+                                    .child(dc_intl::tr(option.label())),
                             )
                             .when(chosen, |row| {
                                 row.child(mask_icon("select_check", 18., "--text-strong"))
@@ -1149,9 +1193,7 @@ impl Root {
                 let matched_tags: Vec<PluginTag> = PluginTag::ALL
                     .iter()
                     .copied()
-                    .filter(|tag| {
-                        tag_query.is_empty() || tag.label().to_lowercase().contains(tag_query)
-                    })
+                    .filter(|tag| tag_query.is_empty() || reads(tag.label(), tag_query))
                     .collect();
                 if matched_tags.is_empty() {
                     div()
@@ -1161,7 +1203,7 @@ impl Root {
                         .items_center()
                         .text_size(px(14.))
                         .text_color(color("--text-muted"))
-                        .child("No tags match.")
+                        .child(dc_intl::tr("No tags match."))
                         .into_any_element()
                 } else {
                     let rows: Vec<AnyElement> = matched_tags
@@ -1189,7 +1231,7 @@ impl Root {
                                         .text_size(px(15.))
                                         .line_height(px(20.))
                                         .text_color(color("--text-strong"))
-                                        .child(tag.label()),
+                                        .child(plugins::word(tag.label())),
                                 )
                                 .child(
                                     div()
@@ -1315,9 +1357,9 @@ impl Root {
             format!("plugin-fav-tip-{id}"),
             super::super::tooltip::Tip::text(
                 if favorited {
-                    "Remove Favorite"
+                    dc_intl::tr("Remove Favorite")
                 } else {
-                    "Favorite"
+                    dc_intl::tr("Favorite")
                 },
                 super::super::tooltip::Side::Top,
             ),
@@ -1426,7 +1468,7 @@ impl Root {
                                         .text_size(px(12.))
                                         .line_height(px(16.))
                                         .text_color(color("--text-feedback-warning"))
-                                        .child("Not running, all plugins are off"),
+                                        .child(dc_intl::tr("Not running, all plugins are off")),
                                 )
                             })
                             .when(is_plugin_new(id), |hdr| {
@@ -1438,20 +1480,20 @@ impl Root {
                                         .text_size(px(10.))
                                         .font_weight(FontWeight(700.))
                                         .text_color(color("--white"))
-                                        .child("NEW"),
+                                        .child(dc_intl::tr("NEW")),
                                 )
                             }),
                     )
-                    .child(subtle(def.description))
+                    .child(subtle(dc_intl::tr(def.description)))
                     .child(
                         div()
                             .text_size(px(12.))
                             .line_height(px(16.))
                             .text_color(color("--text-muted"))
                             .child(if def.origin == Origin::Gravecord {
-                                "Made for gravecord".to_owned()
+                                dc_intl::tr("Made for gravecord").to_owned()
                             } else {
-                                format!("Based on {}'s {}", def.origin.name(), def.source)
+                                dc_intl::msg!("plugins.based-on", origin = def.origin.name(), name = def.source)
                             }),
                     )
                     // Vencord's plugin modal names the original's authors; here they follow its source.
@@ -1461,7 +1503,7 @@ impl Root {
                                 .text_size(px(12.))
                                 .line_height(px(16.))
                                 .text_color(color("--text-muted"))
-                                .child(format!("By {}", def.authors.join(", "))),
+                                .child(dc_intl::msg!("plugins.authors", names = def.authors.join(", "))),
                         )
                     }),
             )
@@ -1511,26 +1553,34 @@ impl Root {
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .text_color(color("--text-feedback-warning"))
-                    .child(format!("Nothing to act on here yet: {why}."))
+                    .child(dc_intl::msg!("plugins.idle", why = dc_intl::tr(why)))
             });
         let control = match &setting.kind {
             Kind::Switch { .. } => row(
-                setting.label,
-                setting.description,
-                render::plugin_switch(
-                    SharedString::from(format!("plugin-setting-{id}-{key}")),
-                    value.as_bool().unwrap_or(false),
-                    move |this, on| {
-                        plugins::update(|state| {
-                            state.set_value(id, key, &serde_json::Value::Bool(on));
-                        });
-                        if id == "NoPendingCount" {
-                            this.refresh_notification_badge();
-                        }
-                    },
-                    cx,
-                ),
+                plugins::word(setting.label),
+                &crate::ui::message_text::filled(setting.description),
+                self.plugin_setting_switch(id, key, value.as_bool().unwrap_or(false), cx),
             ),
+            Kind::Number { .. } if plugins::colours::is_colour(id, setting) => {
+                let at = PluginColour { id, key, row: None };
+                let rgb = plugins::colours::read(id, &value);
+                row(
+                    plugins::word(setting.label),
+                    dc_intl::tr(setting.description),
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .text_size(px(16.))
+                                .text_color(color("--text-strong"))
+                                .child(format!("#{:06x}", rgb.unwrap_or_default())),
+                        )
+                        .child(self.plugin_colour_swatch(at, rgb, 40., plugins::word(setting.label), cx)),
+                )
+            }
             Kind::Number { min, max, step, .. } => {
                 let current = value.as_f64().unwrap_or(*min);
                 let (min, max, step) = (*min, *max, *step);
@@ -1567,8 +1617,8 @@ impl Root {
                     format!("{current}")
                 };
                 row(
-                    setting.label,
-                    setting.description,
+                    plugins::word(setting.label),
+                    dc_intl::tr(setting.description),
                     div()
                         .flex()
                         .items_center()
@@ -1590,8 +1640,8 @@ impl Root {
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(label(setting.label))
-                .child(subtle(setting.description))
+                .child(label(plugins::word(setting.label)))
+                .child(subtle(crate::ui::message_text::filled(setting.description)))
                 .child(div().flex().flex_col().gap(px(4.)).children(
                     options.iter().enumerate().map(|(index, (name, lit))| {
                         let selected = lit.matches(&value);
@@ -1621,35 +1671,34 @@ impl Root {
                                     .text_size(px(16.))
                                     .line_height(px(20.))
                                     .text_color(color("--text-default"))
-                                    .child(*name),
+                                    .child(option_text(name)),
                             )
                     }),
                 ))
                 .into_any_element(),
             Kind::Text { .. } => {
-                let field = self.settings_extra.mods.fields.get(&(id, key)).cloned();
+                let swatch = plugins::colours::is_colour(id, setting).then(|| {
+                    let at = PluginColour { id, key, row: None };
+                    let rgb = plugins::colours::read(id, &value);
+                    self.plugin_colour_swatch(at, rgb, 40., plugins::word(setting.label), cx)
+                });
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(8.))
-                    .child(label(setting.label))
-                    .child(subtle(setting.description))
-                    .children(field.map(|editor| {
-                        let focus = gpui::Focusable::focus_handle(editor.read(cx), cx);
+                    .child(label(plugins::word(setting.label)))
+                    .child(subtle(crate::ui::message_text::filled(setting.description)))
+                    .child(
                         div()
-                            .min_h(px(40.))
-                            .px(px(12.))
-                            .py(px(10.))
-                            .rounded(px(crate::ui::theme_radius(8.)))
-                            .border_1()
-                            .border_color(color("--input-border-default"))
-                            .bg(color("--input-background-default"))
-                            .cursor_text()
-                            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
-                                window.focus(&focus, cx);
-                            })
-                            .child(editor)
-                    }))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .children(swatch)
+                            .children(
+                                self.plugin_text_box(id, key, cx)
+                                    .map(|field| field.flex_1().min_w_0().min_h(px(40.)).px(px(12.)).py(px(10.))),
+                            ),
+                    )
                     .into_any_element()
             }
             Kind::List {
@@ -1660,8 +1709,8 @@ impl Root {
             } => self.list_setting_editor(
                 id,
                 key,
-                setting.label,
-                setting.description,
+                plugins::word(setting.label),
+                dc_intl::tr(setting.description),
                 fields,
                 *trailing_empty,
                 *object_key,
@@ -1681,6 +1730,41 @@ impl Root {
         }
     }
 
+    /// The switch of a setting that is on or off.
+    pub(in crate::ui) fn plugin_setting_switch(
+        &self,
+        id: &'static str,
+        key: &'static str,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        render::plugin_switch(
+            SharedString::from(format!("plugin-setting-{id}-{key}")),
+            on,
+            move |this, on| {
+                plugins::update(|state| {
+                    state.set_value(id, key, &serde_json::Value::Bool(on));
+                });
+                if id == "NoPendingCount" {
+                    this.refresh_notification_badge();
+                }
+            },
+            cx,
+        )
+    }
+
+    /// The boxes of the unfolded plugins take the settings' values again: an import changed them.
+    fn plugin_fields_reread(&mut self, cx: &mut Context<Self>) {
+        let mods = &mut self.settings_extra.mods;
+        mods.fields.clear();
+        mods.field_subs.clear();
+        for id in mods.expanded.clone() {
+            if let Some(def) = plugins::def(id) {
+                self.plugin_fields_ready(def, cx);
+            }
+        }
+    }
+
     /// Makes the boxes of a plugin's text settings, filled with their values; typing stores the text.
     fn plugin_fields_ready(&mut self, def: &'static Def, cx: &mut Context<Self>) {
         let state = plugins::snapshot();
@@ -1695,6 +1779,15 @@ impl Root {
             let value = state.value(def.id, setting.key);
             let editor = cx.new(|cx| {
                 let mut editor = crate::editor::Editor::new(super::search::field_style(), cx);
+                // Enter leaves the text in the field: it is the setting's own value.
+                editor.set_keeps_text(true);
+                let is_colour = plugins::colours::is_colour(def.id, setting);
+                if is_colour || def.id == "ChannelBadges" {
+                    editor.set_scrolling_single_line();
+                }
+                if is_colour {
+                    editor.set_placeholder("#RRGGBB".to_owned());
+                }
                 editor.set_text(value.as_str().unwrap_or(""));
                 editor
             });
@@ -1867,6 +1960,11 @@ impl Root {
                             cx,
                         );
                         let focus = gpui::Focusable::focus_handle(editor.read(cx), cx);
+                        let swatch = (id == "UrlHighlighter" && field.key == "color").then(|| {
+                            let at = PluginColour { id, key, row: Some((row_index, field.key)) };
+                            let rgb = plugins::colours::read(id, &current_val);
+                            self.plugin_colour_swatch(at, rgb, 36., plugins::word(field.label), cx)
+                        });
                         card = card.child(
                             div()
                                 .flex()
@@ -1879,26 +1977,30 @@ impl Root {
                                             .line_height(px(16.))
                                             .font_weight(FontWeight(600.))
                                             .text_color(color("--text-default"))
-                                            .child(field.label),
+                                            .child(plugins::word(field.label)),
                                     )
                                 })
                                 .child(
-                                    div()
-                                        .min_h(px(36.))
-                                        .px(px(10.))
-                                        .py(px(8.))
-                                        .rounded(px(crate::ui::theme_radius(8.)))
-                                        .border_1()
-                                        .border_color(color("--input-border-default"))
-                                        .bg(color("--input-background-default"))
-                                        .cursor_text()
-                                        .on_mouse_down(
-                                            gpui::MouseButton::Left,
-                                            move |_, window, cx| {
-                                                window.focus(&focus, cx);
-                                            },
-                                        )
-                                        .child(editor),
+                                    div().flex().items_center().gap(px(8.)).children(swatch).child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .min_h(px(36.))
+                                            .px(px(10.))
+                                            .py(px(8.))
+                                            .rounded(px(crate::ui::theme_radius(8.)))
+                                            .border_1()
+                                            .border_color(color("--input-border-default"))
+                                            .bg(color("--input-background-default"))
+                                            .cursor_text()
+                                            .on_mouse_down(
+                                                gpui::MouseButton::Left,
+                                                move |_, window, cx| {
+                                                    window.focus(&focus, cx);
+                                                },
+                                            )
+                                            .child(editor),
+                                    ),
                                 ),
                         );
                     }
@@ -1916,7 +2018,7 @@ impl Root {
                                             .line_height(px(16.))
                                             .font_weight(FontWeight(600.))
                                             .text_color(color("--text-default"))
-                                            .child(field.label),
+                                            .child(plugins::word(field.label)),
                                     )
                                 })
                                 .child(div().flex().flex_col().gap(px(4.)).children(
@@ -1964,7 +2066,7 @@ impl Root {
                                                     .text_size(px(14.))
                                                     .line_height(px(18.))
                                                     .text_color(color("--text-default"))
-                                                    .child(*opt_name),
+                                                    .child(plugins::word(opt_name)),
                                             )
                                     }),
                                 )),
@@ -1975,8 +2077,8 @@ impl Root {
                         let stored_for_switch = stored_rows.clone();
                         let field_key = field.key;
                         card = card.child(row(
-                            field.label,
-                            field.description,
+                            plugins::word(field.label),
+                            dc_intl::tr(field.description),
                             render::plugin_switch(
                                 SharedString::from(format!(
                                     "plugin-list-switch-{id}-{key}-{row_index}-{field_key}"
@@ -2049,24 +2151,7 @@ impl Root {
             &editor,
             move |this, editor, _: &crate::editor::EditorEvent, cx| {
                 let text: String = editor.read(cx).text().chars().take(max_len).collect();
-                let current = plugins::snapshot().value(id, key);
-                let stored = current.as_array().cloned().unwrap_or_default();
-                let next = list_row_updated(
-                    fields,
-                    &stored,
-                    row_index,
-                    field_key,
-                    serde_json::Value::from(text),
-                );
-                this.settings_extra
-                    .mods
-                    .list_snapshots
-                    .borrow_mut()
-                    .insert((id, key), next.clone());
-                plugins::update(|state| {
-                    state.set_value(id, key, &next);
-                });
-                cx.notify();
+                this.store_list_text((id, key), fields, (row_index, field_key), text, cx);
             },
         );
         self.settings_extra
@@ -2075,6 +2160,204 @@ impl Root {
             .borrow_mut()
             .insert(slot, (editor.clone(), sub));
         editor
+    }
+
+    /// Stores the text of one field of a list setting's row, leaving the rows' boxes as they are.
+    fn store_list_text(
+        &mut self,
+        (id, key): (&'static str, &'static str),
+        fields: &'static [ListField],
+        (row_index, field_key): (usize, &'static str),
+        text: String,
+        cx: &mut Context<Self>,
+    ) {
+        let current = plugins::snapshot().value(id, key);
+        let stored = current.as_array().cloned().unwrap_or_default();
+        let next = list_row_updated(fields, &stored, row_index, field_key, serde_json::Value::from(text));
+        self.settings_extra
+            .mods
+            .list_snapshots
+            .borrow_mut()
+            .insert((id, key), next.clone());
+        plugins::update(|state| {
+            state.set_value(id, key, &next);
+        });
+        cx.notify();
+    }
+
+    /// The box of a text setting, without its size; `None` while its plugin is folded.
+    pub(in crate::ui) fn plugin_text_box(
+        &self,
+        id: &'static str,
+        key: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        let editor = self.settings_extra.mods.fields.get(&(id, key))?.clone();
+        let focus = gpui::Focusable::focus_handle(editor.read(cx), cx);
+        Some(
+            div()
+                .overflow_hidden()
+                .rounded(px(crate::ui::theme_radius(8.)))
+                .border_1()
+                .border_color(color("--input-border-default"))
+                .bg(color("--input-background-default"))
+                .cursor_text()
+                .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                    window.focus(&focus, cx);
+                })
+                .child(editor),
+        )
+    }
+
+    /// Stores a setting's value and shows it in the setting's box.
+    pub(in crate::ui) fn set_plugin_value(
+        &mut self,
+        id: &'static str,
+        key: &'static str,
+        value: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) {
+        plugins::update(|state| {
+            state.set_value(id, key, value);
+        });
+        if let Some(field) = self.settings_extra.mods.fields.get(&(id, key)) {
+            field.update(cx, |editor, _| editor.set_text(value.as_str().unwrap_or("")));
+        }
+        cx.notify();
+    }
+
+    pub(in crate::ui) fn plugin_colour(&self) -> Option<&colour::State> {
+        self.settings_extra.mods.picking.as_ref()
+    }
+
+    pub(in crate::ui) fn plugin_colour_mut(&mut self) -> Option<&mut colour::State> {
+        self.settings_extra.mods.picking.as_mut()
+    }
+
+    /// The square that shows a setting's colour and opens the picker; an eyedropper in it stands for no colour.
+    pub(in crate::ui) fn plugin_colour_swatch(
+        &self,
+        at: PluginColour,
+        rgb: Option<u32>,
+        side: f32,
+        name: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = swatch_key(at);
+        div()
+            .id(key.clone())
+            .aria_label(name.to_owned())
+            .relative()
+            .flex_none()
+            .size(px(side))
+            .rounded(px(crate::ui::theme_radius(if side < 32. { 4. } else { 8. })))
+            .border_1()
+            .border_color(color("--input-border-default"))
+            .bg(rgb.map_or_else(|| color("--input-background-default"), gpui::rgb))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(|style| style.border_color(color("--input-border-active")))
+            .when(rgb.is_none(), |this| {
+                this.child(mask_icon("profile_editor_eyedropper", (side * 0.4).max(12.), "--icon-muted"))
+            })
+            .child(self.anchor_probe(key))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.settings_extra.mods.open_filter = None;
+                // The picker starts at the setting's colour, or at the client's own while it has none.
+                let initial = rgb.unwrap_or(0x58_65f2);
+                let state = colour::State::new(colour::Target::Plugin(at), initial, cx);
+                this.settings_extra.mods.picking = Some(state);
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    /// Stores the colour the picker is at, in the setting's own format.
+    pub(in crate::ui) fn plugin_colour_picked(
+        &mut self,
+        at: PluginColour,
+        rgb: u32,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(default) = colour_default(at) {
+            self.set_plugin_colour(at, &plugins::colours::written(&default, rgb), cx);
+        }
+    }
+
+    fn set_plugin_colour(
+        &mut self,
+        at: PluginColour,
+        value: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((row, field_key)) = at.row else {
+            self.set_plugin_value(at.id, at.key, value, cx);
+            return;
+        };
+        let Some(Kind::List { fields, .. }) = plugins::def(at.id)
+            .and_then(|def| def.setting(at.key))
+            .map(|setting| &setting.kind)
+        else {
+            return;
+        };
+        let text = value.as_str().unwrap_or("").to_owned();
+        let slot = (at.id, at.key, row, field_key);
+        let editor = self.settings_extra.mods.list_fields.borrow().get(&slot).map(|(editor, _)| editor.clone());
+        if let Some(editor) = editor {
+            editor.update(cx, |editor, _| editor.set_text(&text));
+        }
+        self.store_list_text((at.id, at.key), fields, (row, field_key), text, cx);
+    }
+
+    /// The open picker under its swatch, or above it where the window ends. A press outside closes it alone, and so
+    /// does Escape (`Layer::SettingsSelect`).
+    fn plugin_colour_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // The card's 348px with the button under the suggestions, and its width with the border.
+        const SIZE: (f32, f32) = (254., 362.);
+        let colour::Target::Plugin(at) = self.plugin_colour()?.target else {
+            return None;
+        };
+        let anchor = self.tip_anchors.borrow().get(&swatch_key(at)).copied()?;
+        let (width, height) = self.viewport;
+        let (top, bottom) = (f32::from(anchor.top()), f32::from(anchor.bottom()));
+        let (left, top) = if bottom + 8. + SIZE.1 <= height - 8. {
+            (f32::from(anchor.left()), bottom + 8.)
+        } else if top - 8. - SIZE.1 >= 8. {
+            (f32::from(anchor.left()), top - 8. - SIZE.1)
+        } else {
+            (f32::from(anchor.right()) + 8., height - 8. - SIZE.1)
+        };
+        let left = left.min(width - 8. - SIZE.0).max(8.);
+        let popout = self
+            .profile_editor_colour_popout_div(left, top.max(8.), cx)?
+            .child(
+                crate::ui::plugin_hooks::action_chip("plugin-colour-reset", dc_intl::tr("Reset Color"), false, false)
+                    .relative()
+                    .child(self.anchor_probe("plugin-colour-reset"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(default) = colour_default(at) {
+                            this.set_plugin_colour(at, &default, cx);
+                        }
+                        this.settings_extra.mods.picking = None;
+                        cx.notify();
+                    })),
+            );
+        Some(
+            gpui::deferred(
+                gpui::anchored().position(gpui::point(px(0.), px(0.))).child(
+                    div()
+                        .id("plugin-colour-away")
+                        .occlude()
+                        .w(px(width))
+                        .h(px(height))
+                        .child(keyboard::outside(popout, keyboard::Layer::SettingsSelect, cx)),
+                ),
+            )
+            .with_priority(3)
+            .into_any_element(),
+        )
     }
 
     /// Backup & Restore: import a backup, export ours.
@@ -2086,21 +2369,20 @@ impl Root {
             .as_ref()
             .map(|outcome| match outcome {
                 Ok(report) => report_lines(report),
-                Err(error) => vec![error.clone()],
+                Err(error) => vec![dc_intl::tr(error).to_owned()],
             });
         let failed = matches!(self.settings_extra.mods.outcome, Some(Err(_)));
         vec![
-            heading("Import"),
+            heading(dc_intl::t("90bIv9")),
             row(
-                "Import a backup",
-                "An Equicord or Vencord backup (their Backup & Restore page, Export Settings), or a file exported here. \
-                 Only plugin settings are read; plugins it does not name keep their settings.",
+                dc_intl::tr("Import a backup"),
+                dc_intl::t("plugins.import-about"),
                 self.settings_stop(
                     div()
                         .id("mods-import-press")
                         .flex_none()
                         .rounded(px(crate::ui::theme_radius(8.)))
-                        .child(button("mods-import", "Import", ButtonKind::Primary)),
+                        .child(button("mods-import", dc_intl::t("90bIv9"), ButtonKind::Primary)),
                     "mods-import",
                     8.,
                     cx,
@@ -2130,16 +2412,16 @@ impl Root {
                 })
                 .into_any_element(),
             divider(),
-            heading("Export"),
+            heading(dc_intl::tr("Export")),
             row(
-                "Export plugin settings",
-                "Saves which plugins are on and their settings to a file that can be imported here again.",
+                dc_intl::tr("Export plugin settings"),
+                dc_intl::t("plugins.export-about"),
                 self.settings_stop(
                     div()
                         .id("mods-export-press")
                         .flex_none()
                         .rounded(px(crate::ui::theme_radius(8.)))
-                        .child(button("mods-export", "Export", ButtonKind::Secondary)),
+                        .child(button("mods-export", dc_intl::tr("Export"), ButtonKind::Secondary)),
                     "mods-export",
                     8.,
                     cx,
@@ -2148,7 +2430,7 @@ impl Root {
             ),
             div()
                 .when_some(self.settings_extra.mods.exported.clone(), |this, path| {
-                    this.mt(px(16.)).child(subtle(format!("Saved to {path}")))
+                    this.mt(px(16.)).child(subtle(dc_intl::msg!("plugins.saved-to", path = path)))
                 })
                 .into_any_element(),
         ]
@@ -2178,6 +2460,7 @@ impl Root {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.settings_extra.mods.outcome = Some(outcome);
+                this.plugin_fields_reread(cx);
                 cx.notify();
             });
         })
@@ -2211,7 +2494,7 @@ impl Root {
                 if saved {
                     this.settings_extra.mods.exported = Some(path.display().to_string());
                 } else {
-                    this.show_app_toast("The file could not be saved.", cx);
+                    this.show_app_toast(dc_intl::tr("The file could not be saved."), cx);
                 }
                 cx.notify();
             });
@@ -2405,11 +2688,32 @@ impl Root {
                     Err(error) => error.clone(),
                 };
                 self.settings_extra.mods.outcome = Some(outcome);
+                self.plugin_fields_reread(cx);
                 line
             }
             _ => "usage: plugin state | master on|off | on|off <id> | all on|off | scramble | effects | set <id> <key> <json> | fold <id> | import <path>"
                 .to_owned(),
         }
+    }
+}
+
+/// Where the swatch of a colour is, in `tip_anchors`.
+fn swatch_key(at: PluginColour) -> SharedString {
+    match at.row {
+        Some((row, field)) => format!("plugin-colour-{}-{}-{row}-{field}", at.id, at.key),
+        None => format!("plugin-colour-{}-{}", at.id, at.key),
+    }
+    .into()
+}
+
+/// What a colour setting, or the colour field of a list's rows, starts as.
+fn colour_default(at: PluginColour) -> Option<serde_json::Value> {
+    let setting = plugins::def(at.id)?.setting(at.key)?;
+    match (&setting.kind, at.row) {
+        (Kind::List { fields, .. }, Some((_, key))) => {
+            Some(fields.iter().find(|field| field.key == key)?.kind.default_value())
+        }
+        _ => Some(setting.default_value()),
     }
 }
 
@@ -2490,7 +2794,7 @@ fn list_row_title(
             && let ListFieldKind::Select { options, .. } = field.kind
             && let Some((label, _)) = options.iter().find(|(_, lit)| lit.matches(key_val))
         {
-            return (*label).to_owned();
+            return option_text(label).to_string();
         }
         if let Some(text) = key_val.as_str()
             && !text.is_empty()
@@ -2504,9 +2808,9 @@ fn list_row_title(
         return name.to_owned();
     }
     if is_trailing_empty {
-        return "New row".to_owned();
+        return dc_intl::tr("New row").to_owned();
     }
-    format!("Row {}", row_index + 1)
+    dc_intl::msg!("plugins.row", number = row_index + 1)
 }
 
 #[cfg(test)]
@@ -2583,6 +2887,76 @@ mod tests {
         let bf = plugins::def("BetterFolders").unwrap();
         assert!(matches(bf, "better folders"));
         assert!(matches(bf, "bf"));
+
+        // The settings a card shows in rows of its own are found as the listed ones are.
+        let badges = plugins::def("ChannelBadges").unwrap();
+        for words in ["Forum Badge Label", "forum badge color", "Forum Badge Text Color", "Show Forum"] {
+            assert!(matches(badges, words), "{words}");
+        }
+        assert!(plugins::SHOWN_WHEN.iter().all(|(id, key, _)| {
+            plugins::def(id).is_some_and(|def| def.setting(key).is_some())
+        }));
+        let listed: Vec<_> = badges
+            .settings
+            .iter()
+            .filter(|setting| shown(badges, setting, &plugins::State::default()))
+            .map(|setting| setting.key)
+            .collect();
+        assert_eq!(listed, ["oneBadgePerChannel"]);
+    }
+
+    /// The search finds a plugin by what its card says in the chosen language, and still by its English. The language
+    /// is the whole process's, so the check runs in one of its own.
+    #[test]
+    fn the_search_reads_the_chosen_language() {
+        const CHILD: &str = "GRAVECORD_TEST_PLUGIN_SEARCH_LANGUAGE";
+        const NAME: &str = "the_search_reads_the_chosen_language";
+        if std::env::var_os(CHILD).is_none() {
+            let path = module_path!().split_once("::").unwrap().1;
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &format!("{path}::{NAME}")])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success() && text.contains("1 passed"), "{text}");
+            return;
+        }
+        let def = plugins::def("StickerBlocker").unwrap();
+        assert!(!matches(def, "engellenen"));
+        dc_intl::set_locale("tr");
+        assert!(matches(def, "engellenen \u{e7}\u{131}kartmalar"));
+        assert!(matches(def, "ENGELLENEN \u{c7}IKARTMALAR"));
+        assert!(matches(def, "blocked stickers"));
+        assert!(!matches(def, "g\u{f6}rev kutucuklar\u{131}"));
+        assert!(reads("Any", "any"));
+        dc_intl::set_locale(dc_intl::DEFAULT_LOCALE);
+        assert!(!matches(def, "engellenen"));
+        // Every description has a Turkish text of its own, so none is left in English.
+        dc_intl::set_locale("tr");
+        let left: Vec<&str> = plugins::DEFS
+            .iter()
+            .filter(|def| !def.description.is_empty() && dc_intl::tr(def.description) == def.description)
+            .map(|def| def.id)
+            .collect();
+        assert_eq!(left, Vec::<&str>::new());
+        // A word that Discord has in another sense stands in the registry as a key, and is found by both its texts.
+        assert_eq!(plugins::word("word.delete-key"), "Delete");
+        assert_eq!(option_text("word.watching"), "\u{130}zliyor");
+        assert_eq!(plugins::word_in_english("word.watching"), "Watching");
+        let bypass = plugins::def("BypassStatus").unwrap();
+        assert!(matches(bypass, "guilds") && matches(bypass, "sunucular"));
+        let labels = plugins::DEFS.iter().flat_map(|def| def.settings).flat_map(|setting| {
+            let options = match &setting.kind {
+                Kind::Select { options, .. } => *options,
+                _ => &[],
+            };
+            options.iter().map(|(name, _)| *name).chain([setting.label])
+        });
+        for label in labels.filter(|label| plugins::is_word(label)) {
+            assert_ne!(plugins::word_in_english(label), label);
+            assert_ne!(plugins::word(label), "", "{label}");
+        }
     }
 
     #[test]
@@ -2688,6 +3062,7 @@ mod tests {
             voice_totals: Some(serde_json::json!({"7": 1, "8": 2})),
             pinned_categories: Some(serde_json::json!({"11": [{}, {}], "12": [{}]})),
             folder_icons: Some(serde_json::json!({"31": {}})),
+            edited_users: Some(serde_json::json!({"7": {}, "8": {}})),
         };
         assert_eq!(
             report_lines(&report),
@@ -2698,6 +3073,7 @@ mod tests {
                 "VoiceStats: voice time with 2 people.",
                 "PinDMs: 3 categories.",
                 "CustomFolderIcons: the icons of 1 folder.",
+                "EditUsers: 2 people.",
                 "Not imported: Quick CSS and themes.",
             ]
         );
@@ -2720,5 +3096,251 @@ mod tests {
         let heights = plugin_item_heights(&shown, &HashSet::new(), false);
         assert_eq!(heights.len(), 1 + shown.len());
         assert!(heights[0] > 200.);
+    }
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod window_tests {
+    use super::*;
+    use crate::ui::watched::{in_a_guild, one_channel, settle};
+    use gpui::{Bounds, Entity, Modifiers, Pixels, Point, VisualTestContext, point, size};
+    use serde_json::{Value, json};
+
+    /// High enough to show a whole card under the head of the page: a click on what is scrolled away hits nothing.
+    const HEIGHT: f32 = 3000.;
+
+    /// A window on the Plugins page with the card of `id` unfolded and nothing else listed.
+    fn on_the_card(
+        id: &'static str,
+        test: impl FnOnce(&Entity<Root>, &mut VisualTestContext) + Send + 'static,
+    ) {
+        in_a_guild(one_channel(), move |root, cx, _| {
+            cx.simulate_resize(size(px(1280.), px(HEIGHT)));
+            plugins::update_on_this_thread(|state| state.set_enabled(id, true));
+            root.update(cx, |root, cx| {
+                root.open_plugin_settings(id, cx);
+                let search = root.settings_extra.mods.search.clone().unwrap();
+                search.update(cx, |search, _| search.set_text(id));
+                cx.notify();
+            });
+            settle(cx);
+            test(root, cx);
+        });
+    }
+
+    fn bounds(root: &Entity<Root>, cx: &mut VisualTestContext, key: &str) -> Bounds<Pixels> {
+        root.read_with(cx, |root, _| root.tip_anchors.borrow().get(key).copied())
+            .unwrap_or_else(|| panic!("{key} is not drawn"))
+    }
+
+    fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
+        cx.simulate_click(at, Modifiers::none());
+        settle(cx);
+    }
+
+    fn open(root: &Entity<Root>, cx: &mut VisualTestContext, id: &str, key: &str) {
+        let swatch = bounds(root, cx, &format!("plugin-colour-{id}-{key}")).center();
+        click(cx, swatch);
+        assert!(picking(root, cx), "{id}.{key} opens the picker");
+    }
+
+    fn picking(root: &Entity<Root>, cx: &mut VisualTestContext) -> bool {
+        root.read_with(cx, |root, _| root.plugin_colour().is_some())
+    }
+
+    fn stored(id: &str, key: &str) -> Value {
+        plugins::snapshot().value(id, key)
+    }
+
+    fn shown_text(
+        root: &Entity<Root>,
+        cx: &mut VisualTestContext,
+        id: &'static str,
+        key: &'static str,
+    ) -> String {
+        root.read_with(cx, |root, cx| root.settings_extra.mods.fields[&(id, key)].read(cx).text().to_owned())
+    }
+
+    /// Near the top right corner of the picker's box, where its hue is almost at full strength. The popout's probe lies
+    /// inside its border.
+    fn strongest(root: &Entity<Root>, cx: &mut VisualTestContext) -> Point<Pixels> {
+        bounds(root, cx, "profile-editor-colour-popout").origin + point(px(16. + 216.), px(16. + 4.))
+    }
+
+    fn hex_field(root: &Entity<Root>, cx: &mut VisualTestContext) -> Point<Pixels> {
+        bounds(root, cx, "profile-editor-colour-popout").origin + point(px(90.), px(16. + 174. + 16. + 20.))
+    }
+
+    #[test]
+    fn a_picked_colour_is_stored_in_the_settings_own_format() {
+        on_the_card("CursorBuddy", |root, cx| {
+            const ID: &str = "CursorBuddy";
+            open(root, cx, ID, "outlineColor");
+            // Opening changes nothing.
+            assert_eq!(stored(ID, "outlineColor"), json!("#000000"));
+            let code = hex_field(root, cx);
+            click(cx, code);
+            cx.simulate_keystrokes("ctrl-a");
+            cx.simulate_input("12ab34");
+            settle(cx);
+            assert_eq!(stored(ID, "outlineColor"), json!("#12ab34"));
+            assert_eq!(shown_text(root, cx, ID, "outlineColor"), "#12ab34");
+            // Enter keeps the code, in the picker and in the setting.
+            cx.simulate_keystrokes("enter");
+            settle(cx);
+            assert_eq!(stored(ID, "outlineColor"), json!("#12ab34"));
+            let corner = strongest(root, cx);
+            click(cx, corner);
+            let picked = stored(ID, "outlineColor");
+            assert_ne!(picked, json!("#12ab34"));
+            let rgb = plugins::colours::read(ID, &picked).unwrap();
+            assert!(rgb >> 8 & 0xff >= 0xf0 && rgb >> 16 <= 8, "{rgb:06x} is a strong green");
+
+            // Escape closes the picker alone, and nothing typed reached the message box.
+            cx.simulate_keystrokes("escape");
+            settle(cx);
+            assert!(!picking(root, cx));
+            root.read_with(cx, |root, cx| {
+                assert!(root.settings.is_some(), "the settings stay open");
+                assert_eq!(root.composer.read(cx).text(), "");
+            });
+            assert_eq!(stored(ID, "outlineColor"), picked);
+
+            // The card's presets show in the fields, too.
+            root.update(cx, |root, cx| root.set_plugin_value(ID, "outlineColor", &json!("#3E2723"), cx));
+            assert_eq!(shown_text(root, cx, ID, "outlineColor"), "#3E2723");
+
+            // Reset brings back what the setting starts as.
+            open(root, cx, ID, "outlineColor");
+            let reset = bounds(root, cx, "plugin-colour-reset").center();
+            click(cx, reset);
+            assert!(!picking(root, cx));
+            assert_eq!(stored(ID, "outlineColor"), json!("#000000"));
+            assert_eq!(shown_text(root, cx, ID, "outlineColor"), "#000000");
+
+            // A press outside closes it and does nothing else.
+            open(root, cx, ID, "furColor");
+            click(cx, point(px(20.), px(700.)));
+            assert!(!picking(root, cx));
+            assert!(root.read_with(cx, |root, _| root.settings.is_some()));
+            assert_eq!(stored(ID, "furColor"), json!("#FFFFFF"));
+        });
+    }
+
+    #[test]
+    fn a_folded_card_takes_its_picker_with_it() {
+        on_the_card("XSOverlay", |root, cx| {
+            open(root, cx, "XSOverlay", "pingColor");
+            root.update(cx, |root, cx| {
+                root.settings_extra.mods.expanded.clear();
+                cx.notify();
+            });
+            settle(cx);
+            assert!(!picking(root, cx));
+        });
+    }
+
+    #[test]
+    fn a_name_colour_keeps_its_words_until_a_colour_is_picked() {
+        on_the_card("ShowMeYourName", |root, cx| {
+            const ID: &str = "ShowMeYourName";
+            let key = "customNameColor";
+            root.update(cx, |root, cx| root.set_plugin_value(ID, key, &json!("Role+10"), cx));
+            settle(cx);
+            root.update(cx, |root, cx| {
+                let at = PluginColour { id: ID, key, row: None };
+                root.settings_extra.mods.picking =
+                    Some(colour::State::new(colour::Target::Plugin(at), 0x58_65f2, cx));
+                cx.notify();
+            });
+            settle(cx);
+            cx.simulate_keystrokes("escape");
+            settle(cx);
+            assert!(!picking(root, cx));
+            assert_eq!(stored(ID, key), json!("Role+10"));
+            let at = PluginColour { id: ID, key, row: None };
+            root.update(cx, |root, cx| root.plugin_colour_picked(at, 0xff_8800, cx));
+            assert_eq!(stored(ID, key), json!("#ff8800"));
+        });
+    }
+
+    #[test]
+    fn the_colour_of_a_list_row_is_picked_too() {
+        on_the_card("UrlHighlighter", |root, cx| {
+            const ID: &str = "UrlHighlighter";
+            let at = PluginColour { id: ID, key: "patterns", row: Some((0, "color")) };
+            let swatch = bounds(root, cx, &swatch_key(at)).center();
+            click(cx, swatch);
+            assert!(picking(root, cx));
+            root.update(cx, |root, cx| root.plugin_colour_picked(at, 0x00_ff00, cx));
+            settle(cx);
+            assert_eq!(stored(ID, "patterns")[0]["color"], json!("#00ff00"));
+            let text = root.read_with(cx, |root, cx| {
+                root.settings_extra.mods.list_fields.borrow()[&(ID, "patterns", 0, "color")]
+                    .0
+                    .read(cx)
+                    .text()
+                    .to_owned()
+            });
+            assert_eq!(text, "#00ff00");
+        });
+    }
+
+    #[test]
+    fn a_badge_has_its_colours_and_its_label_on_one_row() {
+        on_the_card("ChannelBadges", |root, cx| {
+            const ID: &str = "ChannelBadges";
+            // The ordinary window, and the smallest one.
+            for width in [1280., 940.] {
+                cx.simulate_resize(size(px(width), px(HEIGHT)));
+                settle(cx);
+                let head = bounds(root, cx, "plugin-colour-ChannelBadges-textBadgeColor");
+                let row = ["textBadgeLabel", "textBadgeColor", "textBadgeTextColor"]
+                    .map(|key| bounds(root, cx, &format!("channel-badges-{key}")));
+                for pair in row.windows(2) {
+                    assert_eq!(pair[1].left() - pair[0].right(), px(8.), "{width}");
+                    assert_eq!(pair[1].center().y, pair[0].center().y, "{width}: one line");
+                }
+                assert!(row[2].right() < px(width) && head.top() > px(0.), "{width}");
+                let next = bounds(root, cx, "channel-badges-voiceBadgeLabel");
+                assert!(next.top() - row[0].top() < px(64.), "{width}: the rows are compact");
+            }
+
+            // Typed beside the swatch.
+            let code = bounds(root, cx, "channel-badges-textBadgeTextColor");
+            click(cx, point(code.right() - px(30.), code.center().y));
+            cx.simulate_input("#ff8800");
+            settle(cx);
+            assert_eq!(stored(ID, "textBadgeTextColor"), json!("#ff8800"));
+            assert_eq!(stored(ID, "textBadgeColor"), json!(""));
+
+            // Picked, then back to no colour at all.
+            open(root, cx, ID, "textBadgeTextColor");
+            let corner = strongest(root, cx);
+            click(cx, corner);
+            assert_ne!(stored(ID, "textBadgeTextColor"), json!("#ff8800"));
+            let reset = bounds(root, cx, "plugin-colour-reset").center();
+            click(cx, reset);
+            assert_eq!(stored(ID, "textBadgeTextColor"), json!(""));
+            assert_eq!(shown_text(root, cx, ID, "textBadgeTextColor"), "");
+
+            // A code deleted from the box leaves no colour, either.
+            click(cx, point(code.right() - px(30.), code.center().y));
+            cx.simulate_input("#00ff00");
+            settle(cx);
+            assert_eq!(stored(ID, "textBadgeTextColor"), json!("#00ff00"));
+            cx.simulate_keystrokes("ctrl-a backspace");
+            settle(cx);
+            assert_eq!(stored(ID, "textBadgeTextColor"), json!(""));
+
+            let label = bounds(root, cx, "channel-badges-textBadgeLabel").center();
+            click(cx, label);
+            cx.simulate_keystrokes("ctrl-a");
+            cx.simulate_input("Chat");
+            cx.simulate_keystrokes("enter");
+            settle(cx);
+            assert_eq!(stored(ID, "textBadgeLabel"), json!("Chat"));
+            assert_eq!(root.read_with(cx, |root, cx| root.composer.read(cx).text().to_owned()), "");
+        });
     }
 }

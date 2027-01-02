@@ -921,7 +921,7 @@ impl Root {
                                     Some(picture) => {
                                         this.child(img(picture).size(px(30.)).rounded(px(crate::ui::theme_radius(9999.))))
                                     }
-                                    None => this.child(acronym),
+                                    None => this.child(crate::emoji_font::name(acronym)),
                                 }),
                         )
                         .child(

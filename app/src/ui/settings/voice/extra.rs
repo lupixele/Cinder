@@ -16,8 +16,7 @@ use crate::ui::settings::model::Choice;
 use dc_state::Id;
 use dc_voice::devices::{ConnectedDevices, InUse, Kind, Suggestion};
 use gpui::{
-    AnyElement, Context, FontWeight, HighlightStyle, IntoElement, SharedString, StyledText, div,
-    prelude::*, px,
+    AnyElement, Context, FontWeight, IntoElement, SharedString, div, prelude::*, px,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -402,20 +401,6 @@ fn handler(
     Box::new(run)
 }
 
-fn bold_run(before: &str, bold: &str, after: &str) -> AnyElement {
-    let text = format!("{before}{bold}{after}");
-    let range = before.len()..before.len() + bold.len();
-    StyledText::new(text)
-        .with_highlights([(
-            range,
-            HighlightStyle {
-                font_weight: Some(FontWeight(600.)),
-                ..Default::default()
-            },
-        )])
-        .into_any_element()
-}
-
 fn plain(text: &str) -> AnyElement {
     div()
         .child(SharedString::from(text.to_owned()))
@@ -677,7 +662,7 @@ impl Root {
                         .cursor_pointer()
                         .hover(|style| style.bg(color("--background-mod-subtle")))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.open_settings_section(dc_intl::tr("Voice & Video"), cx);
+                            this.open_settings_section("Voice & Video", cx);
                         }))
                         .child(dc_intl::tr("Visit Settings")),
                 )
@@ -722,7 +707,27 @@ impl Root {
             None => (None, None),
         };
         let top_tabs = self.channel_tabs_bar(true, cx);
-        let bottom_tabs = self.channel_tabs_bar(false, cx);
+        // Beside the channel list, which keeps its height: the user panel floats over the window's lower left corner.
+        let content = match self.channel_tabs_bar(false, cx) {
+            Some(tabs) => div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .h_full()
+                .min_h(px(0.))
+                .min_w(px(0.))
+                .child(div().flex().flex_1().min_h(px(0.)).min_w(px(0.)).child(content))
+                .child(
+                    div()
+                        .flex_none()
+                        .w_full()
+                        .debug_selector(|| "channel-tabs-bottom".to_owned())
+                        .pl(px(self.user_panel_overhang()))
+                        .child(tabs),
+                )
+                .into_any_element(),
+            None => content,
+        };
         let top_notice = self.notice_bar(cx);
         let voice_notice = self.voice_notice(cx);
         // `795186`: `.high-contrast-mode .page_pog62O { border-inline-start: 1px solid var(--border-subtle) }`.
@@ -774,7 +779,7 @@ impl Root {
                 )
                 .into_any_element()
         };
-        if above.is_none() && below.is_none() && top_tabs.is_none() && bottom_tabs.is_none() {
+        if above.is_none() && below.is_none() && top_tabs.is_none() {
             return inner;
         }
         div()
@@ -787,7 +792,6 @@ impl Root {
             .children(above)
             .child(inner)
             .children(below)
-            .children(bottom_tabs)
             .into_any_element()
     }
 
@@ -1304,11 +1308,13 @@ impl Root {
                     modal::Spec {
                         id: "voice-switch-channel",
                         title: dc_intl::tr("You sure?").into(),
-                        subtitle: Some(bold_run(
-                            "Looks like you're in another voice channel. Are you sure you want to switch to ",
-                            &name,
-                            "?",
-                        )),
+                        subtitle: Some(
+                            crate::ui::message_text::bold_message(
+                                "vA+uEs",
+                                &[("channel", name.as_str().into())],
+                            )
+                            .into_any_element(),
+                        ),
                         body: None,
                         buttons: vec![
                             cancel(),
@@ -1495,20 +1501,14 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let name = suggestion.display_name.clone();
-        let (before, after) = match suggestion.kind {
-            Kind::Input => (
-                "Discord has detected a new audio input device named ",
-                "! Do you want to switch to it?",
-            ),
-            Kind::Output => (
-                "Discord has detected a new audio output device named ",
-                "! Do you want to switch to it?",
-            ),
-            Kind::InputAndOutput => (
-                "Discord has detected a new audio device named ",
-                "! Do you want to switch to it?",
-            ),
-        };
+        let question = crate::ui::message_text::bold_message(
+            match suggestion.kind {
+                Kind::Input => "stSaRi",
+                Kind::Output => "jyhYp1",
+                Kind::InputAndOutput => "Z7XQcr",
+            },
+            &[("name", name.as_str().into())],
+        );
         let both = suggestion.kind == Kind::InputAndOutput;
         let body = both.then(|| {
             let option = |label: &'static str, value: Kind, index: usize| {
@@ -1570,7 +1570,7 @@ impl Root {
             modal::Spec {
                 id: "voice-device-dialog",
                 title: dc_intl::tr("New Audio Device Detected").into(),
-                subtitle: Some(bold_run(before, &name, after)),
+                subtitle: Some(question.into_any_element()),
                 body,
                 buttons: vec![
                     modal::button(

@@ -779,7 +779,7 @@ impl Root {
                         .text_size(px(12.))
                         .font_weight(FontWeight(700.))
                         .text_color(color("--text-muted"))
-                        .child(dc_intl::t("bY20tU").to_uppercase()),
+                        .child(dc_intl::uppercase(dc_intl::t("bY20tU"))),
                 )
                 .child(
                     div()
@@ -1031,6 +1031,7 @@ impl Root {
                 .child(modal.posed(pose)),
         )
         .with_priority(1)
+        .stacked()
         .into_any_element()
     }
 
@@ -1136,6 +1137,7 @@ impl Root {
                 .child(modal.posed(pose)),
         )
         .with_priority(1)
+        .stacked()
         .into_any_element()
     }
 
@@ -1191,7 +1193,7 @@ impl Root {
                                     .text_size(px(15.))
                                     .line_height(px(22.))
                                     .text_color(rgba(0xffffffe6))
-                                    .child(format!("{} — {}", dc_intl::t("xv5g7B"), guild_name)),
+                                    .child(crate::emoji_font::name(format!("{} — {}", dc_intl::t("xv5g7B"), guild_name))),
                             )
                             .child(
                                 div()
@@ -1216,6 +1218,7 @@ impl Root {
                     ),
             )
             .with_priority(96)
+            .stacked()
             .into_any_element(),
         )
     }
@@ -1326,7 +1329,7 @@ impl Root {
             modal.error = Some(
                 body["message"]
                     .as_str()
-                    .unwrap_or("Unable to load server template.")
+                    .unwrap_or(dc_intl::tr("Unable to load server template."))
                     .to_owned(),
             );
         }
@@ -1531,7 +1534,7 @@ impl Root {
                     div()
                         .text_size(px(13.))
                         .text_color(color("--text-muted"))
-                        .child("Loading template..."),
+                        .child(dc_intl::tr("Loading template...")),
                 )
             })
             .when_some(preview, |col, p| {
@@ -1545,7 +1548,7 @@ impl Root {
                                 .text_size(px(11.))
                                 .font_weight(FontWeight(700.))
                                 .text_color(color("--text-muted"))
-                                .child(dc_intl::t("Zxk1OF").to_uppercase()),
+                                .child(dc_intl::uppercase(dc_intl::t("Zxk1OF"))),
                         )
                         .children(p.channels.iter().map(|ch| {
                             let is_cat = ch.kind == CATEGORY;
@@ -1571,7 +1574,7 @@ impl Root {
                                             "--text-default"
                                         }))
                                         .child(if is_cat {
-                                            ch.name.to_uppercase()
+                                            dc_intl::uppercase(&ch.name)
                                         } else {
                                             ch.name.clone()
                                         }),
@@ -1590,7 +1593,7 @@ impl Root {
                                         .text_size(px(11.))
                                         .font_weight(FontWeight(700.))
                                         .text_color(color("--text-muted"))
-                                        .child(dc_intl::t("RJ1e/r").to_uppercase()),
+                                        .child(dc_intl::uppercase(dc_intl::t("RJ1e/r"))),
                                 )
                                 .child(div().flex().flex_wrap().gap(px(6.)).children(
                                     p.roles.iter().map(|role| {
@@ -1621,7 +1624,7 @@ impl Root {
                                                     .min_w_0()
                                                     .text_size(px(12.))
                                                     .text_color(color("--text-default"))
-                                                    .child(role.name.clone()),
+                                                    .child(crate::emoji_font::name(role.name.clone())),
                                             )
                                     }),
                                 )),
@@ -1751,7 +1754,7 @@ impl Root {
                             ),
                     ),
             );
-        Some(deferred(layer).with_priority(3).into_any_element())
+        Some(deferred(layer).with_priority(3).stacked_as("template-accept").into_any_element())
     }
 
     #[cfg(feature = "capture")]

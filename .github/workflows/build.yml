@@ -227,9 +227,71 @@ jobs:
           compression-level: 0
           retention-days: 90
 
+  # The package is made from the tarball of the job above, installed in an Arch container over the last nightly's, and
+  # its login screen and the AppImage's have to open.
+  arch:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gravecord-linux-${{ env.CHANNEL }}-unsigned
+          path: linux
+
+      - name: Fetch the last nightly's package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir older
+          name=$(gh release view nightly --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
+            | grep '\.pkg\.tar\.zst$' | sort | tail -n 1)
+          gh release download nightly --repo "$GITHUB_REPOSITORY" --pattern "$name" --output older/older.pkg.tar.zst
+
+      - name: Make, install and open the Arch package
+        run: |
+          (cd linux && sha256sum --check --strict SHA256SUMS)
+          mkdir packages pictures
+          # The compositor and the program want more shared memory than the 64 MB a container has.
+          docker run --rm --shm-size=1g --volume "$PWD:/work" archlinux:base-devel \
+            bash /work/packaging/arch/package-release.sh /work/linux /work/packages /work/pictures \
+            /work/older/older.pkg.tar.zst
+          docker image inspect --format '{{json .RepoDigests}}' archlinux:base-devel
+
+      - name: Open the AppImage
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends dbus dbus-x11 fonts-dejavu-core imagemagick mesa-vulkan-drivers weston x11-utils \
+            xauth xvfb
+          chmod +x linux/*.AppImage
+          bash packaging/linux/login-screens.sh "$(realpath linux/*.AppImage)" "$PWD/pictures" appimage x11 weston
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gravecord-arch-${{ env.CHANNEL }}-unsigned
+          path: packages/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: login-screens
+          path: pictures/
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The only job that can sign an attestation. It runs no code from the repository or its dependencies.
   attest:
-    needs: [windows, linux]
+    needs: [windows, linux, arch]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

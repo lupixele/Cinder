@@ -1123,7 +1123,7 @@ pub(crate) async fn run(
     let mut attenuating = (false, false);
     let mut input_reported: Option<bool> = None;
     let mut next_udp_ping = Instant::now();
-    let mut udp_ping_sequence = 0u32;
+    let mut udp_ping = crate::udp_ping::UdpPing::default();
     let mut udp_failures = UdpFailures::default();
     let mut discovering = false;
     let mut discovery_started = Instant::now();
@@ -1479,10 +1479,7 @@ pub(crate) async fn run(
                     }
                 }
                 if !discovering && now >= next_udp_ping && let Some(socket) = &udp {
-                    udp_ping_sequence = udp_ping_sequence.wrapping_add(1);
-                    if udp_failures.send_best_effort(socket, &rtp::keepalive(udp_ping_sequence)) {
-                        ping_tracker.record_probe(udp_ping_sequence, Instant::now());
-                    }
+                    udp_failures.send_best_effort(socket, &udp_ping.keepalive(Instant::now()));
                     next_udp_ping = now + UDP_KEEPALIVE;
                 }
                 if transport.is_some() && !discovering && udp.is_some() && now.duration_since(last_inbound_at) >= UDP_RECONNECT_INTERVAL {
@@ -2332,8 +2329,14 @@ pub(crate) async fn run(
                 if tally[0] <= 2 {
                     debug!(length, first = packet[0], second = packet[1], "voice packet received");
                 }
-                if let Some(seq) = rtp::keepalive_sequence(&packet[..length]) {
-                    if let Some(ms) = ping_tracker.acknowledge_probe(seq, Instant::now()) {
+                if rtp::is_keepalive(&packet[..length]) {
+                    let heartbeats = !udp_ping.answers(last_inbound_at);
+                    if let Some(raw_ms) = udp_ping.echo(&packet[..length], last_inbound_at) {
+                        let ms = ping_tracker.record_udp_sample(raw_ms, last_inbound_at);
+                        if heartbeats {
+                            debug!(ms, heartbeat = ?ping_ms, "the ping is the media server's");
+                        }
+                        receivers.set_path(udp_ping.path());
                         ping_ms = Some(ms.round() as u64);
                         emit(&events, Event::Ping { ms });
                     }
@@ -2384,8 +2387,8 @@ pub(crate) async fn run(
                             }
                         }
                         if saw_rr {
-                            // Tolerate a single dropped 5s keepalive before falling back to RTCP SR/RR echo RTT.
-                            if !ping_tracker.has_fresh_udp(now, UDP_KEEPALIVE * 2 + Duration::from_secs(2))
+                            // Fall back to RTCP SR/RR echo RTT only when UDP keepalive pings are not answering.
+                            if !udp_ping.answers(now)
                                 && let Some(rtt) = loss_tracker.receiver_rtt(ssrc, now).or_else(|| {
                                     (video_ssrc != 0)
                                         .then(|| loss_tracker.receiver_rtt(video_ssrc, now))
@@ -2577,13 +2580,9 @@ pub(crate) async fn run(
                             Some(VoiceOp::HeartbeatAck) => {
                                 if signal::acknowledges(awaiting_ack, 0, data["t"].as_u64()) {
                                     let ack_now = Instant::now();
-                                    let raw_ms = heartbeat_sent.elapsed().as_secs_f64() * 1000.;
-                                    // Never mix TCP/TLS WebSocket heartbeat ACK latency into an active UDP RTT baseline
-                                    // unless UDP has been completely silent for >60s.
-                                    if !ping_tracker.has_udp_baseline()
-                                        || !ping_tracker.has_fresh_udp(ack_now, Duration::from_secs(60))
-                                    {
-                                        let ms = ping_tracker.smooth(raw_ms);
+                                    let ms = heartbeat_sent.elapsed().as_secs_f64() * 1000.;
+                                    if !udp_ping.answers(ack_now) {
+                                        debug!(ms, "no keepalive comes back: the ping is the signaling socket's");
                                         ping_ms = Some(ms.round() as u64);
                                         emit(&events, Event::Ping { ms });
                                     }

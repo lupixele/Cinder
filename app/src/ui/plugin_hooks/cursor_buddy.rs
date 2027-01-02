@@ -227,38 +227,29 @@ impl Root {
                     .w_full()
                     .text_size(px(12.))
                     .text_color(color("--text-muted"))
-                    .child("Quick Oneko Fur Presets:"),
+                    .child(dc_intl::tr("Quick Oneko Fur Presets:")),
             )
             .child(
-                action_chip("cb-fur-classic", "Classic White", false, false).on_click(cx.listener(
-                    |_, _, _, cx| {
-                        plugins::update(|s| {
-                            s.set_value(ID, "furColor", &serde_json::json!("#FFFFFF"));
-                            s.set_value(ID, "outlineColor", &serde_json::json!("#000000"));
-                        });
-                        cx.notify();
+                action_chip("cb-fur-classic", dc_intl::tr("Classic White"), false, false).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.set_plugin_value(ID, "furColor", &serde_json::json!("#FFFFFF"), cx);
+                        this.set_plugin_value(ID, "outlineColor", &serde_json::json!("#000000"), cx);
                     },
                 )),
             )
             .child(
-                action_chip("cb-fur-calico", "Calico Orange", false, false).on_click(cx.listener(
-                    |_, _, _, cx| {
-                        plugins::update(|s| {
-                            s.set_value(ID, "furColor", &serde_json::json!("#F5A623"));
-                            s.set_value(ID, "outlineColor", &serde_json::json!("#3E2723"));
-                        });
-                        cx.notify();
+                action_chip("cb-fur-calico", dc_intl::tr("Calico Orange"), false, false).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.set_plugin_value(ID, "furColor", &serde_json::json!("#F5A623"), cx);
+                        this.set_plugin_value(ID, "outlineColor", &serde_json::json!("#3E2723"), cx);
                     },
                 )),
             )
             .child(
-                action_chip("cb-fur-void", "Void Black", false, false).on_click(cx.listener(
-                    |_, _, _, cx| {
-                        plugins::update(|s| {
-                            s.set_value(ID, "furColor", &serde_json::json!("#23272A"));
-                            s.set_value(ID, "outlineColor", &serde_json::json!("#AAB2BD"));
-                        });
-                        cx.notify();
+                action_chip("cb-fur-void", dc_intl::tr("Void Black"), false, false).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.set_plugin_value(ID, "furColor", &serde_json::json!("#23272A"), cx);
+                        this.set_plugin_value(ID, "outlineColor", &serde_json::json!("#AAB2BD"), cx);
                     },
                 )),
             )

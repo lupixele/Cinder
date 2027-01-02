@@ -124,17 +124,29 @@ pub fn restore_window(window: &gpui::Window) {
     window.activate_window();
 }
 
+/// Where a notification leads: the account that heard it, when it is not the open one, and the channel.
+pub type Place = (Option<Id>, Id);
+
 pub struct Notice {
+    /// The signed in account that heard the message, when it is not the open one (`other_accounts`).
+    pub account: Option<Id>,
+    /// The line that names that account.
+    pub account_line: Option<String>,
     pub channel: Id,
     pub message: Id,
     pub title: String,
     pub body: String,
 }
+impl Notice {
+    pub fn place(&self) -> Place {
+        (self.account, self.channel)
+    }
+}
 pub(super) enum Command {
     /// The notice, and the author's avatar cut to a circle (module 119622 `isUserAvatar`) as a PNG file the toast
     /// can read.
     Show(Notice, Option<std::path::PathBuf>),
-    Clear(Id),
+    Clear(Place),
     ClearAll,
     Window(usize),
     Badge(i64, crate::branding::IconSet),
@@ -319,12 +331,15 @@ impl Runtime {
         }
     }
     pub fn clear(&self, channel: Id) {
+        self.clear_place((None, channel));
+    }
+    pub fn clear_place(&self, place: Place) {
         if self.capture {
             record("clear-channel");
             return;
         }
         if let Some(sender) = &self.sender {
-            let _ = sender.try_send(Command::Clear(channel));
+            let _ = sender.try_send(Command::Clear(place));
         }
     }
     /// Takes back every notification shown.
@@ -344,7 +359,8 @@ impl Runtime {
 fn without_content(notice: Notice) -> Notice {
     Notice {
         title: "gravecord".to_owned(),
-        body: "New notification".to_owned(),
+        body: dc_intl::tr("New notification").to_owned(),
+        account_line: None,
         ..notice
     }
 }
@@ -461,7 +477,12 @@ pub fn set_switch(key: &str, on: bool, user: Option<Id>) -> bool {
     true
 }
 
-pub(super) fn toast_xml(title: &str, body: &str, icon: Option<&std::path::Path>) -> String {
+pub(super) fn toast_xml(
+    title: &str,
+    body: &str,
+    account_line: Option<&str>,
+    icon: Option<&std::path::Path>,
+) -> String {
     fn escape(value: &str) -> String {
         if value.contains('\0') {
             return String::new();
@@ -485,8 +506,11 @@ pub(super) fn toast_xml(title: &str, body: &str, icon: Option<&std::path::Path>)
             )
         })
         .unwrap_or_default();
+    let account = account_line
+        .map(|line| format!("<text placement=\"attribution\">{}</text>", escape(line)))
+        .unwrap_or_default();
     format!(
-        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text>{image}</binding></visual><audio silent=\"true\"/></toast>",
+        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text>{account}{image}</binding></visual><audio silent=\"true\"/></toast>",
         escape(title),
         escape(body)
     )
@@ -499,12 +523,15 @@ mod tests {
     #[test]
     fn a_notice_behind_the_lock_says_only_that_there_is_one() {
         let shown = without_content(Notice {
+            account: Some(3),
+            account_line: Some("For ada".to_owned()),
             channel: 7,
             message: 9,
             title: "Ada (#plans)".to_owned(),
             body: "see you at eight".to_owned(),
         });
-        assert_eq!((shown.channel, shown.message), (7, 9), "a click finds it");
+        assert_eq!((shown.place(), shown.message), ((Some(3), 7), 9), "a click finds it");
+        assert_eq!(shown.account_line, None);
         assert_eq!(shown.title, "gravecord");
         assert_eq!(shown.body, "New notification");
     }
@@ -554,21 +581,27 @@ mod tests {
 
     #[test]
     fn toast_text_cannot_insert_xml_or_enable_system_audio() {
-        let xml = toast_xml("A & B", "</text><audio silent=\"false\"/>", None);
+        let xml = toast_xml("A & B", "</text><audio silent=\"false\"/>", None, None);
         assert!(xml.contains("A &amp; B"));
         assert!(xml.contains("&lt;/text&gt;"));
         assert_eq!(xml.matches("<audio").count(), 1);
         assert!(xml.contains("<audio silent=\"true\"/>"));
-        assert!(!toast_xml("private\0title", "body", None).contains("private"));
+        assert!(!toast_xml("private\0title", "body", None, None).contains("private"));
     }
     #[test]
     fn an_icon_becomes_the_app_logo_with_its_path_escaped() {
         let path = std::path::Path::new("C:/Temp/a&b/1.png");
-        let xml = toast_xml("t", "b", Some(path));
+        let xml = toast_xml("t", "b", None, Some(path));
         assert!(xml.contains(
             "<image placement=\"appLogoOverride\" src=\"file:///C:/Temp/a&amp;b/1.png\"/>"
         ));
-        assert!(!toast_xml("t", "b", None).contains("<image"));
+        assert!(!toast_xml("t", "b", None, None).contains("<image"));
+    }
+    #[test]
+    fn a_toast_of_another_account_names_it() {
+        let xml = toast_xml("t", "b", Some("For a<b"), None);
+        assert!(xml.contains("<text placement=\"attribution\">For a&lt;b</text>"));
+        assert!(!toast_xml("t", "b", None, None).contains("attribution"));
     }
     #[test]
     fn local_switches_preserve_official_defaults_and_inversions() {

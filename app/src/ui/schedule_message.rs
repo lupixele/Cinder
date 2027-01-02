@@ -36,6 +36,24 @@ const SEND_NOW_KEY: &str = "scheduled-send:";
 /// The key prefix of Update (`PATCH /users/@me/scheduled-messages/{id}`, module 151282 + 859403).
 const UPDATE_KEY: &str = "scheduled-update:";
 
+/// The composer bar's line: `Scheduling message for November 10 at 2:00 PM`.
+fn bar_label(when: NaiveDateTime) -> String {
+    dc_intl::format("MQcRX/", &[("timestamp", moment(when, "MMMMd"))])
+}
+
+/// The toast after a create: `Message scheduled for November 10, 2026 at 2:00 PM`.
+fn scheduled_toast(when: NaiveDateTime) -> String {
+    dc_intl::format("CvHu/j", &[("timestamp", moment(when, "yMMMMd"))])
+}
+
+/// `when` for a message that writes its day as `day` and its time.
+fn moment(when: NaiveDateTime, day: &'static str) -> dc_intl::Arg<'static> {
+    dc_intl::Arg::When {
+        date: super::timestamps::date_words(when.date(), day).into(),
+        time: times::time_label(when.time()).into(),
+    }
+}
+
 /// The field whose popover is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Field {
@@ -556,7 +574,7 @@ impl Root {
                 .into_any_element(),
         );
         rows.push(
-            row("schedule-custom".into(), "Custom...")
+            row("schedule-custom".into(), dc_intl::t("stHooC"))
                 .on_click(self.on_view(cx, |this, _, window, cx| {
                     this.plus_menu = false;
                     this.open_schedule_modal(None, window, cx);
@@ -689,7 +707,7 @@ impl Root {
             if is_update {
                 dc_intl::t("VZANAD")
             } else {
-                "Set Schedule"
+                dc_intl::tr("Set Schedule")
             },
             if error.is_some() || modal.submitting {
                 Tone::PrimaryDisabled
@@ -708,7 +726,7 @@ impl Root {
             title: if is_update {
                 dc_intl::t("jbdHj3").into()
             } else {
-                "Schedule Message".into()
+                dc_intl::tr("Schedule Message").into()
             },
             subtitle: None,
             body: Some(body),
@@ -830,6 +848,7 @@ impl Root {
                     .child(div().absolute().left(bounds.left()).top(top).child(popover)),
             )
             .with_priority(2)
+            .stacked()
             .into_any_element(),
         )
     }
@@ -839,7 +858,7 @@ impl Root {
     pub(super) fn schedule_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let channel = self.channel?;
         let when = scheduled::to_local(&self.scheduled_timestamp(channel)?)?;
-        let label = scheduled::bar_label(when);
+        let label = bar_label(when);
         Some(
             div()
                 .h(px(36.))
@@ -982,7 +1001,7 @@ impl Root {
                     self.stores.scheduled_messages.removal_failure(id);
                     let err = body["body"]["message"]
                         .as_str()
-                        .unwrap_or("Something went wrong.");
+                        .unwrap_or(dc_intl::tr("Something went wrong."));
                     self.put_app_toast(dc_intl::t!("sUvyW3", error = err).to_string(), false, cx);
                 }
                 #[cfg(feature = "capture")]
@@ -1005,7 +1024,7 @@ impl Root {
                     self.stores.scheduled_messages.removal_failure(id);
                     let err = body["body"]["message"]
                         .as_str()
-                        .unwrap_or("Something went wrong.");
+                        .unwrap_or(dc_intl::tr("Something went wrong."));
                     self.put_app_toast(dc_intl::t!("uy++C+", error = err).to_string(), false, cx);
                 }
             }
@@ -1057,7 +1076,7 @@ impl Root {
                 } else {
                     let err = body["body"]["message"]
                         .as_str()
-                        .unwrap_or("Something went wrong.");
+                        .unwrap_or(dc_intl::tr("Something went wrong."));
                     self.put_app_toast(dc_intl::t!("slM6In", error = err).to_string(), false, cx);
                 }
             }
@@ -1286,7 +1305,7 @@ impl Root {
                                             .text_size(px(10.))
                                             .font_weight(FontWeight(700.))
                                             .text_color(color("--white"))
-                                            .child("BETA"),
+                                            .child(dc_intl::uppercase(dc_intl::t("oW0eUd"))),
                                     ),
                             )
                             .child(
@@ -1356,6 +1375,7 @@ impl Root {
                     ),
             )
             .with_priority(6)
+            .stacked()
             .into_any_element(),
         )
     }
@@ -1388,7 +1408,7 @@ impl Root {
                     self.stores.scheduled_drafts.clear(pending.channel);
                 }
                 if let Some(when) = scheduled::to_local(&pending.when) {
-                    self.show_toast(scheduled::scheduled_toast(when), ToastIcon::Clock, cx);
+                    self.show_toast(scheduled_toast(when), ToastIcon::Clock, cx);
                 }
             }
             if let Some(created) = created {
@@ -1422,7 +1442,7 @@ impl Root {
         }
         let error = body["body"]["message"]
             .as_str()
-            .unwrap_or("Something went wrong. Please try again.");
+            .unwrap_or(dc_intl::tr("Something went wrong. Please try again."));
         self.put_app_toast(dc_intl::t!("PsJmUe", error = error).to_string(), false, cx);
     }
 
@@ -1590,5 +1610,23 @@ mod poll_tests {
         assert_eq!(body["content"], "");
         assert_eq!(body["scheduled_timestamp"], "2026-11-24T12:00:00.000Z");
         assert_eq!(body["poll"], poll);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_and_the_toast_name_the_day_and_the_time() {
+        let at = |month: u32, day: u32, hour: u32, minute: u32| {
+            NaiveDate::from_ymd_opt(2026, month, day).unwrap().and_hms_opt(hour, minute, 0).unwrap()
+        };
+        assert_eq!(bar_label(at(11, 10, 14, 0)), "Scheduling message for November 10 at 2:00 PM");
+        assert_eq!(bar_label(at(12, 5, 0, 15)), "Scheduling message for December 5 at 12:15 AM");
+        assert_eq!(
+            scheduled_toast(at(11, 10, 14, 0)),
+            "Message scheduled for November 10, 2026 at 2:00 PM"
+        );
     }
 }

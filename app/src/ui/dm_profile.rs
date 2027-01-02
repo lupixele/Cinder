@@ -754,6 +754,10 @@ impl Root {
         if dc_whatsapp::ids::is_wa_id(user.id) {
             return gpui::rgb(0x000000);
         }
+        // Not in the pinned client: EditUsers' banner colour (`plugin_hooks/edit_users.rs`).
+        if let Some(edited) = crate::plugins::edit_users::banner_color(user.id) {
+            return gpui::rgb(edited);
+        }
         let body = self.fetched.get(&format!("profile:{}", user.id));
         let no_themes = super::plugin_hooks::no_profile_themes::blocks(
             user.id,
@@ -947,9 +951,18 @@ impl Root {
         }
     }
 
+    /// `text` in `color` as `profile_wrapped_text` lays it out: body-sm/normal.
+    pub(super) fn profile_piece(&self, text: String, color: Hsla) -> crate::inline::Piece {
+        let span = dc_markdown::Span {
+            text,
+            kind: Default::default(),
+            style: Default::default(),
+        };
+        self.piece(&span, color, 14., 400., 18.)
+    }
+
     /// `text` in `color` on at most `lines` lines, the last one ending in an ellipsis, selectable as `field` of the
-    /// profile `select` names with a right click opening Text Actions over the selection; plain text without one
-    /// (its container then clamps it).
+    /// profile `select` names with a right click opening Text Actions over the selection.
     pub(super) fn profile_wrapped_text(
         &self,
         select: Option<(Id, u32)>,
@@ -959,20 +972,14 @@ impl Root {
         lines: Option<usize>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some((user, surface)) = select else {
-            return text.into_any_element();
-        };
-        let span = dc_markdown::Span {
-            text,
-            kind: Default::default(),
-            style: Default::default(),
-        };
-        let piece = self.piece(&span, color, 14., 400., 18.);
-        let line = crate::inline::inline(vec![piece], px(18.))
+        let line = crate::inline::inline(vec![self.profile_piece(text, color)], px(18.))
             .direction(crate::inline::Direction::AutoStart);
         let line = match lines {
             Some(lines) => line.line_clamp(lines, std::rc::Rc::default()),
             None => line,
+        };
+        let Some((user, surface)) = select else {
+            return line.into_any_element();
         };
         let root = cx.weak_entity();
         line.selectable(
@@ -1303,7 +1310,7 @@ impl Root {
                                     .object_fit(gpui::ObjectFit::Cover)
                             }))
                             .when(!self.images.contains_key(&format!("guild:{}", spec.id)), |this| {
-                                this.child(spec.acronym)
+                                this.child(crate::emoji_font::name(spec.acronym))
                             }),
                     )
             }))
@@ -1510,6 +1517,8 @@ impl Root {
             })
             .filter(|pronouns| !pronouns.is_empty())
             .map(str::to_owned);
+        // Not in the pinned client: EditUsers' pronouns (`plugin_hooks/edit_users.rs`).
+        let pronouns = crate::plugins::edit_users::pronouns(user_id).or(pronouns);
         let has_pronouns = pronouns.is_some();
         // Not in the pinned client: UserVoiceShow (`plugin_hooks/user_voice_show.rs`).
         let voice =
@@ -1592,6 +1601,7 @@ impl Root {
         } else {
             None
         };
+        let has_tag = tag_kind.is_some();
         let strong = palette.token("--text-strong");
         let default = palette.token("--text-default");
         div()
@@ -1645,13 +1655,13 @@ impl Root {
             )
             .child(
                 div()
-                    .when(tag_kind.is_some(), |this| this.mt(px(8.)))
+                    .when(has_tag, |this| this.mt(px(8.)))
                     .min_h(px(24.))
                     .flex()
                     .flex_wrap()
                     .items_center()
                     .gap_y(px(if large { 4. } else { 2. }))
-                    .gap_x(px(if has_pronouns || tag_kind.is_some() {
+                    .gap_x(px(if has_pronouns || has_tag {
                         6.
                     } else {
                         9.33
@@ -1900,7 +1910,9 @@ impl Root {
                             .relative()
                             .size(px(32.))
                             .children(picture.map(|pic| img(pic).size(px(32.)).rounded(px(crate::ui::theme_radius(9999.)))))
-                            .child(super::status_dot_40_mobile(&status, mobile, dot_cutout))
+                            .child(super::status_dot_40_mobile(
+                                &status, mobile, dot_cutout, 16.,
+                            ))
                             .into_any_element();
                         let friend_id = friend.id;
                         let friend_user = friend.clone();
@@ -3003,8 +3015,9 @@ impl Root {
                     // Not in the pinned client: ViewIcons opens the picture (`plugin_hooks/view_icons.rs`).
                     .children(self.view_icons_banner("dm-profile-banner", user_id, self.guild, cx)),
             )
-            .child(self.sidebar_avatar(user, &palette, left, top, cx))
-            .children(self.sidebar_status_bubble(user, &palette, 105., window, cx));
+            .child(self.sidebar_avatar(user, &palette, left, top, cx));
+        // After the names, which an open bubble lies on.
+        let bubble = self.sidebar_status_bubble(user, &palette, 105., window, cx);
         // `wrapper_xpwejc`: 8px from the top and the end, above the profile effect.
         let banner_buttons = div()
             .map(super::plugin_hooks::over_banner)
@@ -3077,7 +3090,8 @@ impl Root {
                     .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
                     .pb(px(16.))
                     .child(header)
-                    .child(body),
+                    .child(body)
+                    .children(bubble),
             )
             .child(super::scrollbar::thin_vertical_fade(scroll))
             .when(fades, |this| {
@@ -3272,8 +3286,9 @@ impl Root {
                     // Not in the pinned client: ViewIcons opens the picture (`plugin_hooks/view_icons.rs`).
                     .children(self.view_icons_banner("dm-profile-banner", user_id, self.guild, cx)),
             )
-            .child(self.sidebar_avatar(user, &palette, 16., 72., cx))
-            .children(self.sidebar_status_bubble(user, &palette, 120., window, cx));
+            .child(self.sidebar_avatar(user, &palette, 16., 72., cx));
+        // After the names, which an open bubble lies on.
+        let bubble = self.sidebar_status_bubble(user, &palette, 120., window, cx);
         let banner_buttons = div()
             .map(super::plugin_hooks::over_banner)
             .absolute()
@@ -3376,7 +3391,8 @@ impl Root {
                     .rounded(px(crate::ui::theme_radius(8.)))
                     .bg(palette.token("--user-profile-overlay-background"))
                     .child(mutuals)
-            }));
+            }))
+            .children(bubble);
         div()
             .id("dm-profile-card")
             .parity("dm-profile")

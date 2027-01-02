@@ -451,7 +451,7 @@ impl Root {
                                             .text_size(px(11.))
                                             .font_weight(FontWeight(700.))
                                             .text_color(color("--white"))
-                                            .child("BETA"),
+                                            .child(dc_intl::uppercase(dc_intl::t("oW0eUd"))),
                                     )
                                     .child(
                                         div()
@@ -571,6 +571,7 @@ impl Root {
                     ),
             )
             .with_priority(90)
+            .stacked()
             .into_any_element(),
         )
     }
@@ -1018,6 +1019,7 @@ impl Root {
                     ),
             )
             .with_priority(90)
+            .stacked()
             .into_any_element(),
         )
     }
@@ -1071,7 +1073,7 @@ impl Root {
                 .child(
                     self.with_tip(
                         "favorites",
-                        Tip::rail(Body::Heading("Favorites".into())),
+                        Tip::rail(Body::Heading(dc_intl::tr("Favorites").into())),
                         self.group_stop(
                             div().id("favorites"),
                             "rail",
@@ -1215,9 +1217,9 @@ impl Root {
             let cat_id = *cat_id;
             let collapsed = *collapsed;
             let label = if cat_name.trim().is_empty() {
-                dc_intl::tr("Favorites").to_uppercase()
+                dc_intl::uppercase(dc_intl::tr("Favorites"))
             } else {
-                cat_name.to_uppercase()
+                dc_intl::uppercase(cat_name)
             };
             let chevron = if collapsed {
                 "overlay_chevron_right"
@@ -1331,7 +1333,7 @@ impl Root {
                                             .line_height(px(20.))
                                             .font_weight(FontWeight(600.))
                                             .text_color(color("--text-strong"))
-                                            .child("Favorites"),
+                                            .child(dc_intl::tr("Favorites")),
                                     )
                                     .child(
                                         div().ml(px(2.)).child(
@@ -1420,7 +1422,7 @@ impl Root {
                         .line_height(px(14.))
                         .font_weight(FontWeight(500.))
                         .text_color(color("--text-strong"))
-                        .child(guild.acronym())
+                        .child(crate::emoji_font::name(guild.acronym()))
                         .into_any_element(),
                 })
                 .child(
@@ -1474,7 +1476,7 @@ impl Root {
                                 cx.notify();
                             }
                         }))
-                        .child("Jump"),
+                        .child(dc_intl::tr("Jump")),
                 )
                 .into_any_element(),
         )
@@ -1689,7 +1691,8 @@ impl Root {
                         div()
                             .id(SharedString::from(format!("favorites-suggest-{id}")))
                             .flex_none()
-                            .w(px(60.))
+                            .min_w(px(60.))
+                            .px(px(4.))
                             .h(px(32.))
                             .rounded(px(crate::ui::theme_radius(8.)))
                             .bg(color("--control-secondary-background-default"))
@@ -1703,7 +1706,7 @@ impl Root {
                             .font_weight(FontWeight(500.))
                             .text_color(color("--control-secondary-text-default"))
                             .on_click(cx.listener(move |this, _, _, cx| this.add_favorite(id, cx)))
-                            .child("Add"),
+                            .child(dc_intl::tr("Add")),
                     )
                     .into_any_element(),
             );
@@ -1730,7 +1733,7 @@ impl Root {
                                 .line_height(px(18.))
                                 .font_weight(FontWeight(500.))
                                 .text_color(color("--text-muted"))
-                                .child("Suggested Channels"),
+                                .child(dc_intl::tr("Suggested Channels")),
                         )
                         .child(
                             div()
@@ -1838,7 +1841,7 @@ impl Root {
                             .line_height(px(24.))
                             .font_weight(FontWeight(500.))
                             .text_color(color(tint))
-                            .child(label),
+                            .child(crate::emoji_font::name(label)),
                     ),
             )
             .into_any_element()

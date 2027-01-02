@@ -225,7 +225,11 @@ pub(crate) fn parse_date(text: &str) -> Option<NaiveDate> {
         .ok()
 }
 
+/// The picker's format in English, else the numbers, which [`parse_date`] reads in every language.
 fn date_text(date: NaiveDate) -> String {
+    if dc_intl::locale() != dc_intl::DEFAULT_LOCALE {
+        return date.format("%Y-%m-%d").to_string();
+    }
     date.format("%b %-d, %Y").to_string()
 }
 

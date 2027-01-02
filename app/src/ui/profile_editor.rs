@@ -781,10 +781,10 @@ impl Root {
             );
             let mut editor = Editor::new(style, cx);
             editor.set_scrolling_single_line();
-            editor.set_placeholder(dc_intl::t!("5h0QOP").to_owned());
+            editor.set_placeholder_key("5h0QOP");
             editor
         });
-        name.update(cx, |editor, _| editor.set_text(me.display_name()));
+        name.update(cx, |editor, _| editor.set_text(me.own_display_name()));
         let events = vec![
             cx.subscribe(&pronouns, |this, editor, event: &EditorEvent, cx| {
                 if matches!(event, EditorEvent::Edited) {
@@ -1095,7 +1095,7 @@ impl Root {
                         .get(guild, me.id)
                         .and_then(|member| member.nick.as_deref())
                         .is_none()
-                        && preset.global_name == me.display_name() =>
+                        && preset.global_name == me.own_display_name() =>
                 {
                     String::new()
                 }
@@ -1928,6 +1928,7 @@ impl Root {
                 .children(guild_upsell),
         )
         .with_priority(2)
+        .stacked()
         .into_any_element();
         Some(layer)
     }

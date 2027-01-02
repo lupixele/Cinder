@@ -19,6 +19,10 @@ use std::{
 use tracing::debug;
 use windows::{
     Win32::{
+        Devices::DeviceAndDriverInstallation::{
+            CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_Get_Device_Interface_List_SizeW,
+            CM_Get_Device_Interface_ListW, CR_SUCCESS,
+        },
         Media::{DirectShow::*, MediaFoundation::*},
         System::{
             Com::{StructuredStorage::IPropertyBag, *},
@@ -170,7 +174,12 @@ fn pixel_format_from_subtype(subtype: GUID) -> PixelFormat {
     }
 }
 
-fn monikers() -> R<Vec<(String, String, IMoniker)>> {
+/// What `CreateClassEnumerator` lists: every camera, the plugged in ones, or the ones only software registers.
+const ALL: u32 = 0;
+const PLUGGED_IN: u32 = CDEF_DEVMON_PNP_DEVICE;
+const SOFTWARE: u32 = CDEF_DEVMON_CMGR_DEVICE | CDEF_DEVMON_DMO | CDEF_DEVMON_FILTER;
+
+fn monikers(kinds: u32) -> R<Vec<(String, String, IMoniker)>> {
     // SAFETY: the caller initialized COM on this thread. Binding storage reads only registration metadata;
     // BindToObject is reserved for explicit capture below.
     unsafe {
@@ -183,7 +192,11 @@ fn monikers() -> R<Vec<(String, String, IMoniker)>> {
             )?;
         let mut enumeration = None;
         system
-            .CreateClassEnumerator(&CLSID_VideoInputDeviceCategory, &mut enumeration, 0)
+            .CreateClassEnumerator(
+                &CLSID_VideoInputDeviceCategory,
+                &mut enumeration,
+                kinds,
+            )
             .map_err(|error| {
                 debug!(?error, "DirectShow CreateClassEnumerator failed");
                 UNAVAILABLE
@@ -239,11 +252,71 @@ fn monikers() -> R<Vec<(String, String, IMoniker)>> {
     }
 }
 
-pub(super) fn devices() -> R<Vec<CameraDevice>> {
-    Ok(monikers()?
+fn listed(kinds: u32) -> R<Vec<CameraDevice>> {
+    Ok(monikers(kinds)?
         .into_iter()
         .map(|(id, name, _)| CameraDevice { id, name })
         .collect())
+}
+
+/// The cameras plugged in, with the device paths Windows had for them when they were listed.
+struct PluggedIn {
+    paths: Vec<u16>,
+    cameras: Vec<CameraDevice>,
+}
+
+/// The paths of every video device of this machine, as Windows keeps them: a look takes no time and opens nothing.
+/// `None` when Windows does not say.
+fn video_device_paths() -> Option<Vec<u16>> {
+    // SAFETY: the buffer has the length asked for first; a device that comes between the two calls fails the second.
+    unsafe {
+        let mut length = 0;
+        let sized = CM_Get_Device_Interface_List_SizeW(
+            &mut length,
+            &AM_KSCATEGORY_VIDEO,
+            None,
+            CM_GET_DEVICE_INTERFACE_LIST_PRESENT,
+        );
+        if sized != CR_SUCCESS {
+            return None;
+        }
+        let mut paths = vec![0; length as usize];
+        let read = CM_Get_Device_Interface_ListW(
+            &AM_KSCATEGORY_VIDEO,
+            None,
+            &mut paths,
+            CM_GET_DEVICE_INTERFACE_LIST_PRESENT,
+        );
+        (read == CR_SUCCESS).then_some(paths)
+    }
+}
+
+/// The cameras kept for `paths`, or the ones `list` finds when other devices are there now.
+fn plugged_in(
+    kept: &mut Option<PluggedIn>,
+    paths: Option<Vec<u16>>,
+    list: impl FnOnce() -> R<Vec<CameraDevice>>,
+) -> R<Vec<CameraDevice>> {
+    if let (Some(kept), Some(paths)) = (&*kept, &paths)
+        && kept.paths == *paths
+    {
+        return Ok(kept.cameras.clone());
+    }
+    let cameras = list()?;
+    *kept = paths.map(|paths| PluggedIn { paths, cameras: cameras.clone() });
+    Ok(cameras)
+}
+
+/// Every camera DirectShow knows. Windows leaves a thread and some forty handles behind each time it lists the plugged
+/// in ones, for as long as the process runs, so those are listed again only once another video device is there.
+pub(super) fn devices() -> R<Vec<CameraDevice>> {
+    static KEPT: Mutex<Option<PluggedIn>> = Mutex::new(None);
+    let mut devices = {
+        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        plugged_in(&mut kept, video_device_paths(), || listed(PLUGGED_IN))?
+    };
+    devices.extend(listed(SOFTWARE)?);
+    Ok(devices)
 }
 
 fn bitmap_header(media: &AM_MEDIA_TYPE) -> R<windows::Win32::Graphics::Gdi::BITMAPINFOHEADER> {
@@ -554,7 +627,7 @@ fn run_graph(
         Some(DeviceRef::DirectShow(name)) => Some(format!("dshow:{name}")),
         _ => None,
     };
-    let (opened_id, _, moniker) = monikers()?
+    let (opened_id, _, moniker) = monikers(ALL)?
         .into_iter()
         .find(|(id, _, _)| wanted.as_deref().is_none_or(|selected| selected == id))
         .ok_or(crate::camera::NOT_FOUND)?;
@@ -845,6 +918,53 @@ fn run_graph(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn camera(name: &str) -> CameraDevice {
+        CameraDevice { id: format!("dshow:{name}"), name: name.to_owned() }
+    }
+
+    #[test]
+    fn plugged_in_cameras_are_listed_again_only_after_a_device_change() {
+        let mut kept = None;
+        let one = Some(vec![1, 0, 0]);
+        // A listing that fails is not kept: the next read lists again.
+        assert!(plugged_in(&mut kept, one.clone(), || Err(UNAVAILABLE)).is_err());
+        let list = || Ok(vec![camera("C920")]);
+        assert_eq!(plugged_in(&mut kept, one.clone(), list), Ok(vec![camera("C920")]));
+        let again = || panic!("nothing was plugged in");
+        assert_eq!(plugged_in(&mut kept, one, again), Ok(vec![camera("C920")]));
+        // Another device is there, then none.
+        let both = || Ok(vec![camera("C920"), camera("Capture card")]);
+        let two = plugged_in(&mut kept, Some(vec![1, 0, 2, 0, 0]), both);
+        assert_eq!(two.map(|cameras| cameras.len()), Ok(2));
+        assert_eq!(plugged_in(&mut kept, Some(vec![0]), || Ok(Vec::new())), Ok(Vec::new()));
+        // Windows does not say what is there: listed, and not kept for later.
+        assert_eq!(plugged_in(&mut kept, None, list), Ok(vec![camera("C920")]));
+        assert!(kept.is_none());
+    }
+
+    /// Needs a camera, and no other test beside it: the handles counted are the process's.
+    #[test]
+    #[ignore = "counts this machine's handles"]
+    fn listing_the_cameras_again_and_again_leaves_no_handles() {
+        use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
+        let handles = || {
+            let mut count = 0;
+            // SAFETY: the process's own pseudo handle and a local out value.
+            unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) }.unwrap();
+            count
+        };
+        let list = || std::thread::spawn(crate::camera::devices).join().unwrap().unwrap();
+        let cameras = list();
+        std::thread::sleep(Duration::from_secs(1));
+        let before = handles();
+        for _ in 0..50 {
+            assert_eq!(list(), cameras);
+        }
+        let after = handles();
+        println!("{} cameras, {before} handles, {after} after 50 listings", cameras.len());
+        assert!(after < before + 50, "{before} handles became {after}");
+    }
 
     #[test]
     fn directshow_media_headers_accept_4k_rgb32_mjpeg_and_odd_sizes() {

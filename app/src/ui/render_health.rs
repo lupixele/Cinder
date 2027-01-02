@@ -56,6 +56,7 @@ fn describe_held(
     held: Held,
     decoded: crate::mem_size::Size,
     made: usize,
+    logged_messages: usize,
     (textures, tiles): (gpui::AtlasUsage, gpui::AtlasUsage),
     adapter: Option<&(String, bool)>,
 ) -> String {
@@ -63,7 +64,7 @@ fn describe_held(
     let (name, software) = adapter.map_or(("unknown", false), |(name, software)| (name, *software));
     format!(
         "media={} MiB pictures={} ({} MiB) made_pictures={made} atlas_textures={} ({} MiB) picture_tiles={} ({} MiB) \
-         messages={} members={} presences={} users={} adapter=\"{name}\" software={software}",
+         messages={} members={} presences={} users={} logged_messages={logged_messages} adapter=\"{name}\" software={software}",
         mib(held.media_bytes),
         decoded.items,
         mib(decoded.bytes),
@@ -134,6 +135,9 @@ fn hwnd_minimized(hwnd: usize) -> bool {
 #[derive(Clone, Copy, Debug, Default)]
 struct ProcessCounters {
     private_bytes: u64,
+    /// What is handed out of the heaps, and what they hold: the difference is free but not given back.
+    heap_used: u64,
+    heap_committed: u64,
     threads: u32,
     handles: u32,
     gdi_objects: u32,
@@ -147,7 +151,10 @@ fn process_counters() -> ProcessCounters {
         GR_GDIOBJECTS, GR_USEROBJECTS, GetCurrentProcess, GetGuiResources, GetProcessHandleCount,
     };
 
+    let (heap_committed, heap_used) = crate::heap_trim::heap_summary();
     let mut out = ProcessCounters {
+        heap_used,
+        heap_committed,
         threads: crate::own_threads::each(|_, _| {}) as u32,
         ..Default::default()
     };
@@ -348,6 +355,7 @@ pub(crate) fn start(window: AnyWindowHandle, cx: &mut App) {
                     HELD.get(),
                     super::image_cache::size(),
                     super::asset_pictures::len(),
+                    super::plugin_hooks::message_logger_enhanced::message_logger_enhanced_size()[0].0,
                     cx.atlas_usage(),
                     health.adapter.as_ref(),
                 )
@@ -356,7 +364,7 @@ pub(crate) fn start(window: AnyWindowHandle, cx: &mut App) {
                 target: "gravecord::health",
                 "health: frames requested={} drawn={} presented={} failed={} in the last minute; \
                  window focused={} visible={} minimized={} occluded={} pending_frame={}; \
-                 private={} MiB threads={} handles={} gdi={} user={}; {held}; gateway {} dispatches={}; downloaded {}; uptime={}s; {}",
+                 private={} MiB heap={}/{} MiB threads={} handles={} gdi={} user={}; {held}; gateway {} dispatches={}; downloaded {}; uptime={}s; {}",
                 health.frames_requested - line_from.frames_requested,
                 health.draws - line_from.draws,
                 health.frames_presented - line_from.frames_presented,
@@ -367,6 +375,8 @@ pub(crate) fn start(window: AnyWindowHandle, cx: &mut App) {
                 state.occluded,
                 state.pending_frame,
                 process.private_bytes / (1024 * 1024),
+                process.heap_used / (1024 * 1024),
+                process.heap_committed / (1024 * 1024),
                 process.threads,
                 process.handles,
                 process.gdi_objects,
@@ -462,13 +472,14 @@ mod tests {
                 bytes: 8 * mib,
             },
             9,
+            11,
             (usage(10, 44), usage(900, 31)),
             Some(&("Microsoft Basic Render Driver".to_owned(), true)),
         );
         assert_eq!(
             line,
             "media=12 MiB pictures=7 (8 MiB) made_pictures=9 atlas_textures=10 (44 MiB) picture_tiles=900 (31 MiB) \
-             messages=3 members=4 presences=5 users=6 adapter=\"Microsoft Basic Render Driver\" software=true"
+             messages=3 members=4 presences=5 users=6 logged_messages=11 adapter=\"Microsoft Basic Render Driver\" software=true"
         );
     }
 

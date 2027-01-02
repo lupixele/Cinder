@@ -80,6 +80,8 @@ mod outbound_loss;
 mod outbound_watch;
 mod playout;
 mod process;
+mod ready_speaker;
+pub use ready_speaker::keep_ready;
 pub mod reconnect;
 pub mod recorder;
 pub mod rtc_stats;
@@ -106,6 +108,7 @@ pub mod stream;
 mod stream_conn;
 pub mod streams;
 mod transport_cc;
+mod udp_ping;
 mod video;
 pub mod voice_player;
 pub mod voice_recorder;
@@ -114,7 +117,7 @@ mod webrtc_vad;
 pub use stream_conn::{DeviceSource, StreamEvent, StreamSource, device_stream_error, ended_locally};
 pub use video::{RemoteFrame, VideoHub, VideoSink, VideoSource};
 
-pub use audio::clip_mic::{CLIP_MIC_RETRY_DELAY, ClipMic, ClipMicPipeline};
+pub use audio::clip_mic::{CLIP_MIC_RETRY_DELAY, ClipMic, ClipMicNotice, ClipMicPipeline};
 pub use audio::{
     Prefs, Preview, default_input_device, default_output_device, input_devices, output_devices,
     prefs, preview,

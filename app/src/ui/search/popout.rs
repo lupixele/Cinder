@@ -166,7 +166,7 @@ fn text(content: impl Into<SharedString>, weight: f32, tint: &'static str) -> gp
         .truncate()
         .font_weight(FontWeight(weight))
         .text_color(color(tint))
-        .child(content.into())
+        .child(crate::emoji_font::name(content))
 }
 
 fn nothing() -> AnyElement {

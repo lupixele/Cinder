@@ -431,7 +431,7 @@ impl Root {
             4 if super::plugin_hooks::cancel_friend_request() => list.push(
                 small_button(
                     "welcome-cancel-request",
-                    super::plugin_hooks::CANCEL_FRIEND_REQUEST,
+                    dc_intl::tr(super::plugin_hooks::CANCEL_FRIEND_REQUEST),
                     Tone::CriticalPrimary,
                     true,
                 )

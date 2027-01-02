@@ -38,6 +38,7 @@ depends=(
   'libxkbcommon'
   'libxkbcommon-x11'
   'speech-dispatcher'
+  'ttf-font'
   'vulkan-driver'
   'vulkan-icd-loader'
   'wayland'

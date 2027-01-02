@@ -112,6 +112,8 @@ const AUDIO_EXACT: &[&str] = &[
     "dc-voice-message",
     "dc-voice-recorder",
     "dc-voice-preview",
+    // Push to talk waits for it.
+    "dc-hotkey-keys",
     "dc-media-audio",
     "dc-media-app-audio",
     "dc-media-app-audio-embedded",
@@ -1275,7 +1277,6 @@ mod tests {
             "",
             "gravecord-net",
             "dc-hotkey",
-            "dc-hotkey-keys",
             "dc-voice-devices",
             "dc-voice-fetch",
             "memory-monitor",

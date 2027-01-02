@@ -314,8 +314,19 @@ fn external_changes_cannot_silently_corrupt_an_overlapping_clip() {
     let result = recorder.snapshot_at(end).unwrap().write(&copy, &mut meta);
     assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
     assert!(!copy.exists() && !copy.with_extension("mp4.part").exists());
-    // Corrupt the initial keyframe too. Even the thumbnail must be
-    // validated and must not silently use the altered picture.
+    // The next save is of what comes after the changed picture, and says so.
+    let rest = recorder.snapshot_at(end).unwrap();
+    assert!(rest.shorter && rest.video.samples[0].sync);
+    assert!(rest.video.samples.len() < index.samples.len());
+    rest.write(&copy, &mut meta).unwrap();
+    fs::remove_file(&copy).unwrap();
+    // Corrupt the initial keyframe of a new recording too. Even the
+    // thumbnail must be validated and must not silently use the altered
+    // picture.
+    let end = feed(recorder, 10_000, 1);
+    recorder.snapshot_at(end).unwrap().write(&path, &mut meta).unwrap();
+    let index = mp4::read_video_index(&mut fs::File::open(&path).unwrap()).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
     let first = &index.samples[0];
     assert!(first.sync && first.size > 0);
     bytes[first.offset as usize] ^= 1;

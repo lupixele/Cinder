@@ -978,6 +978,14 @@ impl PresenceStore {
                 for presence in data["presences"].as_array().into_iter().flatten() {
                     self.update(guild, None, presence);
                 }
+                // Asked for by id and not a member any more.
+                for user in data["not_found"].as_array().into_iter().flatten() {
+                    if let (Some(guild), Some(user)) = (guild, id(user))
+                        && self.me != Some(user)
+                    {
+                        self.remove_entry(Some(guild), user);
+                    }
+                }
             }
             "GUILD_MEMBER_LIST_UPDATE" => {
                 for op in data["ops"].as_array().into_iter().flatten() {
@@ -1004,7 +1012,7 @@ impl PresenceStore {
                 self.entries.retain(|(guild, _), _| *guild != deleted);
                 self.rebuild_index();
             }
-            "GUILD_MEMBER_REMOVE" => {
+            "GUILD_MEMBER_REMOVE" | "GUILD_BAN_ADD" => {
                 if let (Some(guild), Some(user)) = (guild, id(&data["user"]["id"]))
                     && self.me != Some(user)
                 {
@@ -1588,6 +1596,15 @@ mod tests {
         );
         assert!(store.get(2, Some(10)).is_none());
         assert_eq!(store.get(2, None).unwrap().status, "idle");
+        store.dispatch(
+            "PRESENCE_UPDATE",
+            &real("2", "10", "idle", json!({"web":"idle"}), json!([])),
+        );
+        store.dispatch(
+            "GUILD_MEMBERS_CHUNK",
+            &json!({"guild_id":"10","members":[],"not_found":["2"]}),
+        );
+        assert!(store.get(2, Some(10)).is_none());
         store.dispatch("GUILD_DELETE", &json!({"id":"11"}));
         assert!(store.get(2, None).is_none());
     }
