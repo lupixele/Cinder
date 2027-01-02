@@ -328,6 +328,14 @@ impl Root {
     }
 }
 
+/// Background styling for [`typing_row_layout_backed`] so typing/slowmode text stays backed across
+/// fade-outs, panel insets, and secondary chat views that do not draw `chat-bottom-gradient`.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct TypingRowBackdrop {
+    pub fill: gpui::Rgba,
+    pub radius_bottom: f32,
+}
+
 /// The footer row above the composer (`.inTextChannel_U9Tvvz.base_U9Tvvz`): `inset-inline: 0`, 24px high, a flex row
 /// with `padding-inline-start: --space-md`. The typing line (`flex: 1 1 auto; overflow: hidden`) comes first and the
 /// slowmode notice after it (`margin-inline-start: auto`), so the typing text is cut before the notice.
@@ -335,13 +343,48 @@ pub(super) fn typing_row_layout(
     typing: Option<AnyElement>,
     notice: Option<AnyElement>,
 ) -> gpui::Div {
+    typing_row_layout_backed(typing, notice, None)
+}
+
+/// Same as [`typing_row_layout`], optionally painting an opaque/feathered panel-matched backdrop
+/// behind the row and an 8px top gradient feather so messages never leak behind the overlay.
+pub(super) fn typing_row_layout_backed(
+    typing: Option<AnyElement>,
+    notice: Option<AnyElement>,
+    backdrop: Option<TypingRowBackdrop>,
+) -> gpui::Div {
     div()
+        .debug_selector(|| "typing-row-bar".to_owned())
         .absolute()
         .left_0()
         .right_0()
         .top(px(-24.))
         .h(px(24.))
         .pl(px(16.))
+        .when_some(backdrop, |row, backdrop| {
+            let fade_from = gpui::Rgba {
+                a: 0.,
+                ..backdrop.fill
+            };
+            row.bg(backdrop.fill)
+                .when(backdrop.radius_bottom > 0., |row| {
+                    row.rounded_b(px(backdrop.radius_bottom))
+                })
+                .child(
+                    div()
+                        .debug_selector(|| "typing-row-fade".to_owned())
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .top(px(-8.))
+                        .h(px(8.))
+                        .bg(gpui::linear_gradient(
+                            180.,
+                            gpui::linear_color_stop(fade_from, 0.),
+                            gpui::linear_color_stop(backdrop.fill, 1.),
+                        )),
+                )
+        })
         .flex()
         .items_center()
         .children(typing)

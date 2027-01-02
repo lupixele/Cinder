@@ -3379,9 +3379,12 @@ impl Root {
         Some(
             div()
                 .flex_none()
+                .max_w_full()
                 .flex()
+                .flex_wrap()
                 .items_center()
-                .h(px(24.))
+                .gap_y(px(4.))
+                .min_h(px(24.))
                 .children(chips)
                 .into_any_element(),
         )
@@ -5819,6 +5822,47 @@ mod window_tests {
                 assert_eq!(list.frequent, 1);
                 assert_eq!(list.commands[0].name, "shrug");
             });
+        });
+    }
+
+    #[test]
+    fn active_option_box_expands_for_long_text() {
+        run_on_big_stack(|cx| {
+            let (root, _rx, cx) = setup(cx);
+            let index = json!({
+                "applications": [{"id": "701", "name": "Music"}],
+                "application_commands": [{
+                    "id": "801",
+                    "application_id": "701",
+                    "version": "1",
+                    "type": 1,
+                    "name": "play",
+                    "description": "Play a song",
+                    "contexts": [0],
+                    "integration_types": [0],
+                    "options": [{
+                        "type": 3,
+                        "name": "query",
+                        "description": "Provide song name or song url.",
+                        "required": true
+                    }]
+                }]
+            });
+            open_slash(&root, index, cx);
+            type_text(&root, "/play ", cx);
+            press_key(&root, "tab", cx);
+            type_text(&root, "https://example.com/watch?v=abcdefghijk&i=666050ff88b74a1f", cx);
+            let option = cx
+                .debug_bounds("slash-active-option")
+                .expect("slash-active-option rendered");
+            assert!(
+                option.size.width > px(300.),
+                "expected active option box to fill row instead of collapsing: {option:?}"
+            );
+            assert!(
+                option.size.height < px(40.),
+                "expected pasted URL not to wrap into a vertical column: {option:?}"
+            );
         });
     }
 }

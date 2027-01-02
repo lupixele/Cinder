@@ -24,7 +24,7 @@ use gpui::{
 };
 
 /// `rgba(19,19,24,.95)` of `chatArea_0AA5nk` and `topBar_pU9D6x`.
-const CHAT_BG: u32 = 0x131318f2;
+pub(super) const CHAT_BG: u32 = 0x131318f2;
 
 /// A snowflake's time in Unix milliseconds.
 pub(super) fn snowflake_ms(id: Id) -> f64 {

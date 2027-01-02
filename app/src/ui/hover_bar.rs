@@ -1529,4 +1529,59 @@ mod window_tests {
             assert!(cx.debug_bounds("typing-emojis").is_none());
         });
     }
+
+    #[test]
+    fn the_typing_row_keeps_its_backdrop_inside_the_messages_panel() {
+        in_a_chat(|root, cx, _| {
+            types(root, cx, "4");
+            frame(cx, 600);
+            let bar = cx
+                .debug_bounds("typing-row-bar")
+                .expect("typing row bar drawn while typing");
+            let fade = cx
+                .debug_bounds("typing-row-fade")
+                .expect("typing row top fade drawn while typing");
+            let messages = crate::parity::snapshot()
+                .into_iter()
+                .rev()
+                .find(|(k, _)| *k == "messages")
+                .map(|(_, bounds)| bounds)
+                .expect("messages parity probe recorded");
+            let layout = crate::ui::theme_layout().expect("native System24 layout");
+            assert_eq!(f32::from(bar.size.height), 24.);
+            assert_eq!(f32::from(fade.size.height), 8.);
+            assert_eq!(f32::from(fade.bottom()), f32::from(bar.top()));
+            assert_eq!(f32::from(bar.left()), messages[0] + layout.border_width);
+            assert_eq!(
+                f32::from(bar.right()),
+                messages[0] + messages[2] - layout.border_width
+            );
+            assert_eq!(
+                f32::from(bar.bottom()),
+                messages[1] + messages[3] - layout.border_width
+            );
+
+            // A new message clears `typing_users`, yet the 500ms fade-out keeps the row's backdrop mounted.
+            root.update(cx, |root, cx| {
+                root.stores.dispatch(
+                    "MESSAGE_CREATE",
+                    &json!({
+                        "id": "9001",
+                        "channel_id": "41",
+                        "author": {"id": "4", "username": "alice"},
+                        "content": "hi",
+                        "timestamp": "2026-01-01T00:00:00Z"
+                    }),
+                );
+                cx.notify();
+            });
+            cx.run_until_parked();
+            frame(cx, 120);
+            assert!(
+                cx.debug_bounds("typing-row-bar").is_some(),
+                "backdrop remains during typing fade-out after MESSAGE_CREATE"
+            );
+            assert!(cx.debug_bounds("typing-row-fade").is_some());
+        });
+    }
 }

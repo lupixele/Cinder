@@ -837,8 +837,9 @@ impl Root {
                 .size_full();
                 // Module 891522 `lQ` while the first page loads (`chat_skeleton.rs`).
                 let skeleton = self.chat_skeleton(f32::from(window.viewport_size().height));
-                let (height, solid_at) =
-                    chat_fade_extent(self.messages_typing_gradient(), self.is_at_bottom());
+                let typing_gradient = self.messages_typing_gradient();
+                self.chat_fade_typing.set(typing_gradient);
+                let (height, solid_at) = chat_fade_extent(typing_gradient, self.is_at_bottom());
                 let chat = div()
                     .parity("messages")
                     .relative()

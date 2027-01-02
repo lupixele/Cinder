@@ -5300,6 +5300,9 @@ impl Root {
                 if guilds_came {
                     self.guild_create_arrived();
                 }
+                if name == "MESSAGE_CREATE" && affects_open_channel {
+                    self.wake_chat_fade(cx);
+                }
                 if name == "TYPING_START" {
                     self.wake_chat_fade(cx);
                     // Redraw when the notice runs out, if anything has shown that channel's typing by then.
@@ -10159,17 +10162,66 @@ impl Root {
         slowmode: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let typing = self.typing_line(cx);
+        self.typing_row_in(slowmode, None, false, cx)
+    }
+
+    fn typing_row_backdrop_fill(overlay: bool) -> gpui::Rgba {
+        if overlay {
+            return rgba(overlay_chat::CHAT_BG);
+        }
+        if let Some(layout) = theme_layout() {
+            return theme_panel_fill(layout);
+        }
+        if let Some(card) = theme_chat_card() {
+            return rgba(card.background);
+        }
+        if settings::client_theme::active().is_some() {
+            return settings::client_theme::solid("--background-base-lower");
+        }
+        color("--background-base-lower")
+    }
+
+    fn typing_row_in(
+        &self,
+        slowmode: Option<AnyElement>,
+        detached: Option<dc_themes::ThemeLayout>,
+        overlay: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let has_slowmode = slowmode.is_some();
+        let (typing, opacity) = match self.typing_line_with_opacity(cx) {
+            Some((el, opacity)) => (Some(el), opacity),
+            None => (None, 0.),
+        };
         if typing.is_none() {
             slowmode::typing_overflow_reset(self.view_key("typing-row"));
         }
-        if typing.is_none() && slowmode.is_none() {
+        if typing.is_none() && !has_slowmode {
             return None;
         }
-        Some(slowmode::typing_row_layout(typing, slowmode).into_any_element())
+        let backdrop_alpha = if has_slowmode {
+            1.
+        } else {
+            opacity.clamp(0., 1.)
+        };
+        let fill = Self::typing_row_backdrop_fill(overlay);
+        // Translucent floating themes already clip message rows via `clipped_rows`; painting a second
+        // translucent layer over them would create a seam.
+        let backdrop = (fill.a >= 1. || overlay)
+            .then(|| {
+                let alpha = fill.a * backdrop_alpha;
+                (alpha > 0.).then(|| slowmode::TypingRowBackdrop {
+                    fill: gpui::Rgba { a: alpha, ..fill },
+                    radius_bottom: detached
+                        .map(|l| (l.radius - l.border_width).max(0.))
+                        .unwrap_or(0.),
+                })
+            })
+            .flatten();
+        Some(slowmode::typing_row_layout_backed(typing, slowmode, backdrop).into_any_element())
     }
 
-    fn typing_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn typing_line_with_opacity(&self, cx: &mut Context<Self>) -> Option<(AnyElement, f32)> {
         let channel = self.channel?;
         // Not in the pinned client: TypingTweaks' list and line (`plugin_hooks/typing_tweaks.rs`).
         let tweaks = self.typing_tweaks_users(channel);
@@ -10271,7 +10323,7 @@ impl Root {
                 ]
             }
         };
-        Some(
+        Some((
             div()
                 .opacity(opacity)
                 // `.typingDots_U9Tvvz`: `display: flex; flex: 1 1 auto; overflow: hidden; align-items: center`. The basis
@@ -10293,7 +10345,8 @@ impl Root {
                 })
                 .children(parts)
                 .into_any_element(),
-        )
+            opacity,
+        ))
     }
 
     /// A message typed in the composer: the send path's text rules (module 751258 `S`) first; one that acted sends
@@ -21567,13 +21620,22 @@ impl Root {
             .mt(px(detached.map_or(-16., |l| l.gap)))
             .px(px(inset))
             .pb(px(inset))
-            .children(self.typing_row(self.slowmode_notice(cx), cx).map(|typing| {
-                if let Some(l) = detached {
-                    div().relative().h(px(0.)).top(px(-l.gap - l.border_width)).child(typing).into_any_element()
-                } else {
-                    typing
-                }
-            }))
+            .children(
+                self.typing_row_in(self.slowmode_notice(cx), detached, overlay, cx)
+                    .map(|typing| {
+                        if let Some(l) = detached {
+                            div()
+                                .relative()
+                                .h(px(0.))
+                                .top(px(-l.gap - l.border_width))
+                                .mx(px(l.border_width))
+                                .child(typing)
+                                .into_any_element()
+                        } else {
+                            typing
+                        }
+                    }),
+            )
             .when(!beside, |this| {
                 this.children(self.find_reply_navigator_bar(cx))
                     .children(self.guide_channel_action_bar(false, cx))
@@ -21803,8 +21865,9 @@ impl Root {
                                         ),
                                     )
                                     .flex()
-                                    .when(self.slash.pending.is_none(), |row| row.flex_wrap())
-                                    .items_center()
+                                    .flex_wrap()
+                                    .when(slash_pending, |row| row.gap_y(px(4.)).items_start())
+                                    .when(!slash_pending, |row| row.items_center())
                                     .children(self.pending_chips(cx))
                                     .child({
                                         let editor = div()
@@ -21818,8 +21881,8 @@ impl Root {
                                             }))
                                             // The text area has no minimum of its own (`.textArea_2x8-Qn` fills the
                                             // scroller): a narrow window clips the hint under the buttons instead of
-                                            // pushing it over them. Keep a compact inline target inside option boxes.
-                                            .min_w(px(if slash_pending { 24. } else { 0. }))
+                                            // pushing it over them.
+                                            .min_w(px(0.))
                                             .when(!disabled, |text| {
                                                 text.on_mouse_up(
                                                     MouseButton::Right,
@@ -21855,7 +21918,9 @@ impl Root {
                                         if let Some(opt_name) = self.pending_active_option_name() {
                                             div()
                                                 .id("slash-active-option")
-                                                .flex_none()
+                                                .debug_selector(|| "slash-active-option".to_owned())
+                                                .flex_1()
+                                                .min_w(px(96.))
                                                 .max_w_full()
                                                 .min_h(px(24.))
                                                 .px(px(6.))
@@ -21868,11 +21933,14 @@ impl Root {
                                                 }))
                                                 .bg(color("--background-base-low"))
                                                 .flex()
-                                                .items_center()
+                                                .items_start()
                                                 .gap(px(6.))
                                                 .child(
                                                     div()
                                                         .flex_none()
+                                                        .h(px(22.))
+                                                        .flex()
+                                                        .items_center()
                                                         .text_size(px(14.))
                                                         .line_height(px(20.))
                                                         .text_color(color("--text-strong"))
@@ -21880,7 +21948,8 @@ impl Root {
                                                 )
                                                 .child(
                                                     div()
-                                                        .min_w(px(24.))
+                                                        .flex_1()
+                                                        .min_w(px(0.))
                                                         .flex()
                                                         .items_center()
                                                         .child(editor),
