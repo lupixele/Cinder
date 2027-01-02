@@ -24613,6 +24613,7 @@ impl Render for Root {
             .children(self.boost_perks_modal(cx))
             .children({
                 self.call_popout_frame(cx);
+                self.video_pip_floating_frame(cx);
                 self.overlay_frame(cx);
                 self.call_fullscreen_layer(window, cx)
             })

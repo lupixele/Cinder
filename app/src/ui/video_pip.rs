@@ -29,6 +29,7 @@
 //! two a place, a drag or a frame ([`Root::pip_frame`]) is for. They share the corner; only one shows at a time.
 
 use super::lottie_icon::{self, Anim};
+use super::motion::{self, Ease, PopKind, PopSide, Popout as _, Props, Transitions as _};
 use super::tooltip::{Side, Tip};
 use super::video_tiles::TileKind;
 use super::{Root, avatar_source, color};
@@ -37,8 +38,9 @@ use dc_state::Id;
 use dc_tokens::Theme;
 use dc_voice::VideoSource;
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, Rgba, SharedString, Window, deferred, div, img,
-    prelude::*, px, rgba, svg,
+    AnyElement, Bounds, Context, FontWeight, IntoElement, Render, Rgba, SharedString,
+    WeakEntity, Window, WindowBounds, WindowHandle, WindowOptions, deferred, div, img, point,
+    prelude::*, px, rgba, size, svg,
 };
 use std::time::{Duration, Instant};
 
@@ -166,21 +168,19 @@ pub(super) fn docked(corner: Corner, size: (f32, f32), max: (f32, f32)) -> (f32,
     }
 }
 
-/// `translate` of the draggable: the window kept inside the area.
+/// `translate` of the draggable: the window kept inside the area (never negative even if `size > max`).
 pub(super) fn kept_inside(at: (f32, f32), size: (f32, f32), max: (f32, f32)) -> (f32, f32) {
-    let x = if at.0 < 0. {
-        0.
-    } else if at.0 > max.0 - size.0 {
-        max.0 - size.0
+    let max_x = (max.0 - size.0).max(0.);
+    let max_y = (max.1 - size.1).max(0.);
+    let x = if at.0.is_finite() {
+        at.0.clamp(0., max_x)
     } else {
-        at.0
+        0.
     };
-    let y = if at.1 < 0. {
-        0.
-    } else if at.1 > max.1 - size.1 {
-        max.1 - size.1
+    let y = if at.1.is_finite() {
+        at.1.clamp(0., max_y)
     } else {
-        at.1
+        0.
     };
     (x, y)
 }
@@ -360,6 +360,18 @@ pub(super) fn pip_switch_label(target: PipSwitchTarget<'_>) -> String {
     }
 }
 
+/// The width of the floating PiP window while resized by its corner grip, clamped inside `MIN_WIDTH..=MAX_WIDTH`.
+pub(super) fn floating_resize_width(start_width: f32, start_x: f32, x: f32) -> f32 {
+    if !start_width.is_finite() || !start_x.is_finite() || !x.is_finite() {
+        return if start_width.is_finite() {
+            start_width.clamp(MIN_WIDTH, MAX_WIDTH)
+        } else {
+            WIDTH
+        };
+    }
+    (start_width + (x - start_x)).clamp(MIN_WIDTH, MAX_WIDTH)
+}
+
 /// The window's state between frames.
 #[derive(Default)]
 pub(super) struct VideoPip {
@@ -380,6 +392,83 @@ pub(super) struct VideoPip {
     /// The pointer is over the activity window's header, and over the resize handle.
     pub(super) over_header: bool,
     over_handle: bool,
+    /// Separate frameless OS window when the user floats the mini player above other windows.
+    floating: Option<WindowHandle<FloatingPip>>,
+    /// Guard while a deferred `open_window` for the floating mini player is in flight.
+    floating_opening: bool,
+    /// Whether the floating mini player stays topmost above other desktop windows.
+    floating_on_top: bool,
+    /// The floating mini player's remembered width and height (16:9).
+    floating_size: Option<(f32, f32)>,
+    /// Mouse-down origin inside the floating card before exceeding the drag threshold.
+    floating_drag_start: Option<(f32, f32)>,
+    /// Active bottom-right resize drag on the floating window: `(start_x, start_width)`.
+    floating_resize: Option<(f32, f32)>,
+    /// The `⋮` menu inside the floating window is open.
+    floating_menu: bool,
+}
+
+/// Root view of the detached, frameless, always-on-top mini player window.
+pub(crate) struct FloatingPip {
+    root: WeakEntity<Root>,
+    focus: gpui::FocusHandle,
+}
+
+impl Render for FloatingPip {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = window.window_handle().window_id();
+        if super::plugin_hooks::passcode_lock::locked() {
+            return div()
+                .size_full()
+                .child(super::plugin_hooks::passcode_lock::cover())
+                .into_any_element();
+        }
+        let view = cx.entity_id();
+        let (body, tips) = self
+            .root
+            .upgrade()
+            .map(|root| {
+                super::image_cache::start(cx);
+                root.update(cx, |root, cx| {
+                    super::motion::begin_view(view);
+                    let body = root.floating_pip_body(window, cx);
+                    root.flush_image_demands(cx);
+                    let tips = root.tip_layer_in(id, false);
+                    super::motion::leave_view();
+                    (body, tips)
+                })
+            })
+            .unwrap_or_default();
+        let root_esc = self.root.clone();
+        div()
+            .id("floating-pip-root")
+            .track_focus(&self.focus)
+            .relative()
+            .size_full()
+            .bg(gpui::transparent_black())
+            .capture_key_down(move |event: &gpui::KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" && !event.is_held {
+                    let closed_menu = root_esc
+                        .update(cx, |root, cx| {
+                            if root.video_pip.floating_menu {
+                                root.video_pip.floating_menu = false;
+                                cx.notify();
+                                true
+                            } else {
+                                false
+                            }
+                        })
+                        .unwrap_or(false);
+                    if closed_menu {
+                        cx.stop_propagation();
+                    }
+                }
+            })
+            .children(body)
+            .children(tips)
+            .child(super::motion::region_driver())
+            .into_any_element()
+    }
 }
 
 /// What the window shows (`participantOnScreen`).
@@ -416,14 +505,28 @@ pub(super) fn speaker(
 }
 
 impl Root {
-    /// The call's channel when the window shows (`Pc`), with the streams and cameras it can show.
-    fn video_pip_sources(&self) -> Option<(Id, Id, Vec<Id>, Vec<Id>)> {
+    /// Whether the Video PiP mini player is detached into its own desktop floating window.
+    pub(super) fn video_pip_floating(&self) -> bool {
+        self.video_pip.floating.is_some()
+    }
+
+    /// Handle to the detached floating mini player window, if open.
+    pub(super) fn video_pip_floating_handle(&self) -> Option<gpui::AnyWindowHandle> {
+        self.video_pip.floating.map(Into::into)
+    }
+
+    /// Requests a redraw on the detached floating mini player window, returning `false` if it is gone.
+    pub(super) fn notify_floating_pip(&self, cx: &mut Context<Self>) -> bool {
+        let Some(handle) = self.video_pip.floating else {
+            return true;
+        };
+        handle.update(cx, |_, _, cx| cx.notify()).is_ok()
+    }
+
+    /// Active call video sources eligible for the mini player, ignoring main-window occlusion/layer checks.
+    fn video_pip_call_sources(&self) -> Option<(Id, Id, Vec<Id>, Vec<Id>)> {
         let call = self.call.as_ref()?;
         if !call.connected || self.call_popped_out() {
-            return None;
-        }
-        // A full layer hides it, as does the call's own channel on screen.
-        if self.pip_under_layer() || self.channel == Some(call.channel) {
             return None;
         }
         let mut streams: Vec<Id> = self.video.held_owners_in(call.channel);
@@ -448,6 +551,19 @@ impl Root {
             return None;
         }
         Some((call.guild, call.channel, streams, cameras))
+    }
+
+    /// The call's channel when the in-app window shows (`Pc`), with the streams and cameras it can show.
+    fn video_pip_sources(&self) -> Option<(Id, Id, Vec<Id>, Vec<Id>)> {
+        if self.video_pip_floating() {
+            return None;
+        }
+        let call = self.call.as_ref()?;
+        // A full layer hides it, as does the call's own channel on screen.
+        if self.pip_under_layer() || self.channel == Some(call.channel) {
+            return None;
+        }
+        self.video_pip_call_sources()
     }
 
     /// `m5.hasLayers()`: a full layer of the app is open, which hides the floating windows.
@@ -492,6 +608,7 @@ impl Root {
                                 this.video_pip.idle_check = false;
                                 // Module 6155 `C`: closes the switcher menu when idle becomes true.
                                 this.video_pip.switcher = false;
+                                this.video_pip.floating_menu = false;
                             }
                             cx.notify();
                             waiting
@@ -617,6 +734,24 @@ impl Root {
             target_at.1,
             spring,
         );
+        let (width, height) = if width > max.0 && max.0 > 0. {
+            let w = max.0;
+            let h = match kind {
+                PipWindowKind::Video => (w * 9. / 16.).round().min(max.1.max(1.)),
+                PipWindowKind::Activity => height.min(max.1.max(1.)),
+            };
+            (w, h)
+        } else if height > max.1 && max.1 > 0. {
+            let h = max.1;
+            let w = match kind {
+                PipWindowKind::Video => (h * 16. / 9.).round().min(max.0.max(1.)),
+                PipWindowKind::Activity => width.min(max.0.max(1.)),
+            };
+            (w, h)
+        } else {
+            (width, height)
+        };
+        let (x, y) = kept_inside((x, y), (width, height), (max.0.max(0.), max.1.max(0.)));
         self.video_pip.drawn_at.set(Some((x, y)));
         (x, y, width, height)
     }
@@ -685,12 +820,413 @@ impl Root {
             self.vv.focus.tile = Some((owner, TileKind::Stream));
         }
         self.video_pip.switcher = false;
+        self.video_pip.floating_menu = false;
         if guild == 0 {
             self.select_home(Some(channel));
         } else {
             self.open_voice_view(guild, channel, cx);
         }
         cx.notify();
+    }
+
+    /// Detaches the mini player into a frameless, always-on-top desktop window positioned over the current card.
+    pub(super) fn open_floating_pip(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.video_pip.floating.is_some()
+            || self.video_pip.floating_opening
+            || self.video_pip_call_sources().is_none()
+        {
+            return;
+        }
+        let vp = window.viewport_size();
+        let max = (f32::from(vp.width), f32::from(vp.height));
+        let (x, y, pip_w, _) = self.pip_drawn(PipWindowKind::Video, max);
+        let (w, h) = self
+            .video_pip
+            .floating_size
+            .filter(|(fw, fh)| fw.is_finite() && fh.is_finite() && *fw > 0. && *fh > 0.)
+            .map(|(fw, _)| {
+                let w = fw.clamp(MIN_WIDTH, MAX_WIDTH);
+                (w, (w * 9. / 16.).round())
+            })
+            .unwrap_or_else(|| {
+                let w = if pip_w.is_finite() {
+                    pip_w.clamp(MIN_WIDTH, MAX_WIDTH)
+                } else {
+                    WIDTH
+                };
+                (w, (w * 9. / 16.).round())
+            });
+        let win_origin = window.bounds().origin;
+        let bounds = Bounds::new(
+            point(win_origin.x + px(x), win_origin.y + px(y)),
+            size(px(w), px(h)),
+        );
+        self.video_pip.switcher = false;
+        self.video_pip.floating_menu = false;
+        self.video_pip.floating_drag_start = None;
+        self.video_pip.floating_resize = None;
+        self.video_pip.floating_on_top = true;
+        self.video_pip.floating_opening = true;
+        self.video_pip.moved = Some(Instant::now());
+        let root = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let still_eligible = root
+                .update(cx, |root, _| root.video_pip_call_sources().is_some())
+                .unwrap_or(false);
+            if !still_eligible {
+                let _ = root.update(cx, |root, _| {
+                    root.video_pip.floating_opening = false;
+                    root.video_pip.floating_on_top = false;
+                });
+                return;
+            }
+            let view = root.clone();
+            let opened = cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    window_min_size: Some(size(
+                        px(MIN_WIDTH),
+                        px((MIN_WIDTH * 9. / 16.).round()),
+                    )),
+                    titlebar: None,
+                    focus: false,
+                    show: true,
+                    kind: gpui::WindowKind::PopUp,
+                    is_movable: true,
+                    is_resizable: true,
+                    is_minimizable: false,
+                    window_background: gpui::WindowBackgroundAppearance::Transparent,
+                    ..Default::default()
+                },
+                move |window, cx| {
+                    crate::autostart::set_topmost(window, true);
+                    let closed = view.clone();
+                    window.on_window_should_close(cx, move |window, cx| {
+                        let id = window.window_handle().window_id();
+                        closed
+                            .update(cx, |root, cx| {
+                                root.drop_tips_of(id);
+                                root.video_pip.floating = None;
+                                root.video_pip.floating_opening = false;
+                                root.video_pip.floating_on_top = false;
+                                root.video_pip.floating_menu = false;
+                                root.video_pip.floating_drag_start = None;
+                                root.video_pip.floating_resize = None;
+                                cx.notify();
+                                true
+                            })
+                            .unwrap_or(true)
+                    });
+                    cx.new(|cx| {
+                        if let Some(entity) = view.upgrade() {
+                            cx.observe(&entity, |_, _, cx| cx.notify()).detach();
+                        }
+                        FloatingPip {
+                            root: view,
+                            focus: cx.focus_handle(),
+                        }
+                    })
+                },
+            );
+            match opened {
+                Ok(handle) => {
+                    let keep = root
+                        .update(cx, |root, cx| {
+                            root.video_pip.floating_opening = false;
+                            if root.video_pip_call_sources().is_some() {
+                                root.video_pip.floating = Some(handle);
+                                cx.notify();
+                                true
+                            } else {
+                                root.video_pip.floating_on_top = false;
+                                false
+                            }
+                        })
+                        .unwrap_or(false);
+                    if !keep {
+                        let _ = handle.update(cx, |_, window, _| window.remove_window());
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "could not open floating mini player window");
+                    let _ = root.update(cx, |root, cx| {
+                        root.video_pip.floating_opening = false;
+                        root.video_pip.floating_on_top = false;
+                        cx.notify();
+                    });
+                }
+            }
+        });
+        cx.notify();
+    }
+
+    /// Closes the detached floating mini player window and returns it to the main app window.
+    pub(super) fn close_floating_pip(&mut self, cx: &mut Context<Self>) {
+        self.video_pip.floating_opening = false;
+        self.video_pip.floating_on_top = false;
+        self.video_pip.floating_menu = false;
+        self.video_pip.floating_drag_start = None;
+        self.video_pip.floating_resize = None;
+        if let Some(handle) = self.video_pip.floating.take() {
+            let id = gpui::AnyWindowHandle::from(handle).window_id();
+            self.drop_tips_of(id);
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            });
+        }
+        cx.notify();
+    }
+
+    /// Toggles whether the detached floating mini player stays above other windows.
+    fn toggle_floating_pip_on_top(&mut self, cx: &mut Context<Self>) {
+        let Some(handle) = self.video_pip.floating else {
+            return;
+        };
+        let on = !self.video_pip.floating_on_top;
+        self.video_pip.floating_on_top = on;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, _| crate::autostart::set_topmost(window, on));
+        });
+        cx.notify();
+    }
+
+    /// Closes the floating mini player and restores/activates the main app window on the call's channel.
+    fn floating_pip_return_to_channel(&mut self, on_screen: OnScreen, cx: &mut Context<Self>) {
+        let main = self.main_window_handle();
+        self.close_floating_pip(cx);
+        self.video_pip_jump(on_screen, cx);
+        if let Some(handle) = main {
+            cx.defer(move |cx| {
+                let _ = gpui::AppContext::update_window(cx, handle, |_, window, _| {
+                    window.activate_window();
+                });
+            });
+        }
+    }
+
+    /// Keeps the floating mini player from outliving its call, video sources, or a full call popout.
+    pub(super) fn video_pip_floating_frame(&mut self, cx: &mut Context<Self>) {
+        if self.video_pip.floating.is_some() && self.video_pip_call_sources().is_none() {
+            self.close_floating_pip(cx);
+        }
+    }
+
+    /// Shared visual content, title, and stream/camera metadata for both in-app and floating Video PiP.
+    fn video_pip_media(
+        &self,
+        guild: Id,
+        channel: Id,
+        streams: &[Id],
+        cameras: &[Id],
+        cx: &mut Context<Self>,
+    ) -> (OnScreen, String, String, AnyElement) {
+        let me = self.stores.current_user.as_ref().map_or(0, |me| me.id);
+        let on_screen = speaker(
+            self.vv.focus.tile,
+            streams,
+            cameras,
+            |user| self.speaking.contains(&user),
+            me,
+        );
+        let (person, key) = match on_screen {
+            OnScreen::Stream(owner) => (owner, (owner, VideoSource::Stream(owner))),
+            OnScreen::Camera(user) => (user, (user, VideoSource::Camera)),
+        };
+        let nv12 = self.video.nv12.get(&key).map(|(_, frame)| frame.clone());
+        let picture = if nv12.is_some() {
+            self.video_nv12_shown(key);
+            None
+        } else {
+            self.video_shown_unmasked(key, super::video_tiles::Shown::Whole);
+            self.video.images.image(&key).cloned()
+        };
+        let user = self.user_of(person);
+        let avatar = {
+            let (key, url) = avatar_source(&user);
+            let image = self.images.get(&key).cloned();
+            if image.is_none() {
+                self.want_image(key, url, cx);
+            }
+            image
+        };
+        let title = if guild == 0 {
+            self.stores
+                .private_channels
+                .iter()
+                .find(|known| known.id == channel)
+                .map(|known| self.private_channel_name(known))
+                .unwrap_or_default()
+        } else {
+            self.stores
+                .guild(guild)
+                .and_then(|known| known.channels.iter().find(|known| known.id == channel))
+                .map(|known| known.name.clone())
+                .unwrap_or_default()
+        };
+        let content = match (nv12, picture) {
+            (Some(frame), _) => Self::video_nv12_view_rounded(frame, px(RADIUS))
+                .size_full()
+                .into_any_element(),
+            (None, Some(picture)) => img(picture)
+                .size_full()
+                .rounded(px(crate::ui::theme_radius(RADIUS)))
+                .object_fit(gpui::ObjectFit::Contain)
+                .into_any_element(),
+            (None, None) => div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .children(avatar.map(|avatar| {
+                    img(avatar)
+                        .size(px(80.))
+                        .rounded(px(crate::ui::theme_radius(9999.)))
+                }))
+                .into_any_element(),
+        };
+        (on_screen, title, user.display_name().to_owned(), content)
+    }
+
+    /// Builds the bottom-right control tray shared by in-app and floating Video PiP.
+    fn video_pip_right_tray(
+        &self,
+        on_screen: OnScreen,
+        channel: Id,
+        own_stream: bool,
+        close_floating_on_popout: bool,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let gap = if compact { 8. } else { 16. };
+        let stop_label = if own_stream {
+            dc_intl::t("S5anIc")
+        } else {
+            dc_intl::t("q3O3J8")
+        };
+        let mut right: Vec<AnyElement> = Vec::new();
+        if let OnScreen::Stream(owner) = on_screen {
+            if !compact {
+                right.extend(self.stream_viewers_compact(owner, channel, cx));
+            }
+            if !own_stream {
+                right.push(self.video_pip_button(
+                    "video-pip-popout",
+                    dc_intl::t("JzWezz").to_owned(),
+                    (gap, Side::Top),
+                    popout_icon().into_any_element(),
+                    move |this, window, cx| {
+                        if close_floating_on_popout {
+                            this.close_floating_pip(cx);
+                            if this.vv.fullscreen {
+                                this.vv.fullscreen = false;
+                                if let Some(main) = this.main_window_handle() {
+                                    cx.defer(move |cx| {
+                                        let _ = gpui::AppContext::update_window(
+                                            cx,
+                                            main,
+                                            |_, main_win, _| {
+                                                if main_win.is_fullscreen() {
+                                                    main_win.toggle_fullscreen();
+                                                }
+                                            },
+                                        );
+                                    });
+                                }
+                            }
+                        }
+                        if !this.call_popped_out() {
+                            this.toggle_call_popout(window, cx);
+                        }
+                    },
+                    cx,
+                ));
+            }
+            right.push(self.video_pip_button(
+                "video-pip-stop",
+                stop_label.to_owned(),
+                (gap, Side::Top),
+                lottie_icon::icon(
+                    "video-pip-stop-icon",
+                    Anim::ScreenShare,
+                    Some("disable"),
+                    24.,
+                    control_icon_color(),
+                )
+                .into_any_element(),
+                move |this, _, cx| {
+                    if own_stream {
+                        this.stream_stop(cx);
+                    } else {
+                        this.unwatch_stream_of(owner, cx);
+                    }
+                },
+                cx,
+            ));
+        } else {
+            right.push(self.video_pip_button(
+                "video-pip-disconnect",
+                dc_intl::t("6vrfgt").to_owned(),
+                (gap, Side::Top),
+                lottie_icon::icon(
+                    "video-pip-disconnect-icon",
+                    Anim::Disconnect,
+                    None,
+                    24.,
+                    control_icon_color(),
+                )
+                .into_any_element(),
+                |this, _, cx| this.disconnect_from_call(cx),
+                cx,
+            ));
+        }
+        right
+    }
+
+    /// Reusable row inside the Video PiP `⋮` menu.
+    fn video_pip_menu_row(
+        id: impl Into<SharedString>,
+        icon: Option<&'static str>,
+        label: String,
+        compact: bool,
+        on_click: impl Fn(&mut Root, &mut Window, &mut Context<Root>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id = id.into();
+        div()
+            .id(id.clone())
+            .debug_selector(move || id.to_string())
+            .min_h(px(if compact { 26. } else { 32. }))
+            .px(px(if compact { 6. } else { 8. }))
+            .py(px(if compact { 3. } else { 6. }))
+            .rounded(px(crate::ui::theme_radius(4.)))
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .gap(px(if compact { 6. } else { 8. }))
+            .text_size(px(if compact { 12. } else { 14. }))
+            .line_height(px(if compact { 16. } else { 18. }))
+            .font_weight(FontWeight(500.))
+            .text_color(color("--text-strong"))
+            .hover(|style| style.bg(color("--interactive-background-hover")))
+            .transition(
+                Props::BACKGROUND_COLOR,
+                motion::css(120., Ease::EaseOut).full_motion(),
+            )
+            .children(icon.map(|name| {
+                svg()
+                    .path(format!("icons/{name}.svg"))
+                    .size(px(18.))
+                    .flex_none()
+                    .text_color(color("--interactive-text-default"))
+            }))
+            .child(div().min_w(px(0.)).whitespace_nowrap().truncate().child(label))
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                on_click(this, window, cx);
+                cx.notify();
+            }))
+            .into_any_element()
     }
 
     pub(super) fn video_pip_button(
@@ -834,95 +1370,32 @@ impl Root {
         }
         let (guild, channel, streams, cameras) = self.video_pip_sources()?;
         let me = self.stores.current_user.as_ref().map_or(0, |me| me.id);
-        let on_screen = speaker(
-            self.vv.focus.tile,
-            &streams,
-            &cameras,
-            |user| self.speaking.contains(&user),
-            me,
-        );
-        let (person, key) = match on_screen {
-            OnScreen::Stream(owner) => (owner, (owner, VideoSource::Stream(owner))),
-            OnScreen::Camera(user) => (user, (user, VideoSource::Camera)),
-        };
-        // An NV12 picture is drawn by the GPU as the call view draws it, and new ones are presented in place; otherwise
-        // the BGRA image, kept whole while it shows.
-        let nv12 = self.video.nv12.get(&key).map(|(_, frame)| frame.clone());
-        let picture = if nv12.is_some() {
-            self.video_nv12_shown(key);
-            None
-        } else {
-            self.video_shown_unmasked(key, super::video_tiles::Shown::Whole);
-            self.video.images.image(&key).cloned()
-        };
-        let user = self.user_of(person);
-        let avatar = {
-            let (key, url) = avatar_source(&user);
-            let image = self.images.get(&key).cloned();
-            if image.is_none() {
-                self.want_image(key, url, cx);
-            }
-            image
-        };
-        // `m1` of module 47167: the channel's name, a DM's by its people.
-        let title = if guild == 0 {
-            self.stores
-                .private_channels
-                .iter()
-                .find(|known| known.id == channel)
-                .map(|known| self.private_channel_name(known))
-                .unwrap_or_default()
-        } else {
-            self.stores
-                .guild(guild)
-                .and_then(|known| known.channels.iter().find(|known| known.id == channel))
-                .map(|known| known.name.clone())
-                .unwrap_or_default()
-        };
+        let (on_screen, title, person_name, content) =
+            self.video_pip_media(guild, channel, &streams, &cameras, cx);
         let idle = self.pip_idle(PipWindowKind::Video) && !self.video_pip.switcher;
         let own_stream = on_screen == OnScreen::Stream(me);
         let size = window.viewport_size();
         let max = (f32::from(size.width), f32::from(size.height));
         let (x, y, width, height) = self.pip_drawn(PipWindowKind::Video, max);
-        // The picture, or the person's 80px avatar (module 806911 renders the video component's avatar fallback).
-        let content = match (nv12, picture) {
-            (Some(frame), _) => Self::video_nv12_view_rounded(frame, px(8.))
-                .size_full()
-                .into_any_element(),
-            (None, Some(picture)) => img(picture)
-                .size_full()
-                .rounded(px(crate::ui::theme_radius(8.)))
-                .object_fit(gpui::ObjectFit::Contain)
-                .into_any_element(),
-            (None, None) => div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .children(avatar.map(|avatar| img(avatar).size(px(80.)).rounded(px(crate::ui::theme_radius(9999.)))))
-                .into_any_element(),
-        };
-        // Module 6155: shown with two or more streams of others in the channel, or when both Video and Activity PiP
-        // windows exist simultaneously.
+        // Always expose `⋮` on Video PiP so "Float Above Other Windows" is reachable even with one stream or camera.
         let activity_available = self.activity_pip_available();
         let others: Vec<Id> = streams
             .iter()
             .copied()
             .filter(|owner| *owner != me)
             .collect();
-        let switcher = (others.len() > 1 || activity_available).then(|| {
-            div()
-                .id("video-pip-switcher")
-                .flex_none()
-                .cursor_pointer()
-                .child(dark_icon("more_dots", 24., "--white"))
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.video_pip.switcher = !this.video_pip.switcher;
-                    cx.notify();
-                }))
-        });
+        let switcher = div()
+            .id("video-pip-switcher")
+            .debug_selector(|| "video-pip-switcher".to_owned())
+            .flex_none()
+            .cursor_pointer()
+            .child(dark_icon("more_dots", 24., "--white"))
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.video_pip.switcher = !this.video_pip.switcher;
+                cx.notify();
+            }));
         let header = div()
             .flex()
             .justify_between()
@@ -933,75 +1406,11 @@ impl Root {
                 move |this, cx| this.video_pip_jump(on_screen, cx),
                 cx,
             ))
-            .children(switcher);
-        let stop_label = if own_stream {
-            dc_intl::t("S5anIc")
-        } else {
-            dc_intl::t("q3O3J8")
-        };
-        let mut right: Vec<AnyElement> = Vec::new();
-        if let OnScreen::Stream(owner) = on_screen {
-            // `canSeeViewers`: who watches comes first (module 525788 compact). GAP: our own stream's settings popout
-            // (module 352018) is not drawn here.
-            right.extend(self.stream_viewers_compact(owner, channel, cx));
-            if !own_stream {
-                right.push(self.video_pip_button(
-                    "video-pip-popout",
-                    dc_intl::t("JzWezz").to_owned(),
-                    (16., Side::Top),
-                    popout_icon().into_any_element(),
-                    |this, window, cx| {
-                        if !this.call_popped_out() {
-                            this.toggle_call_popout(window, cx);
-                        }
-                    },
-                    cx,
-                ));
-            }
-            right.push(
-                self.video_pip_button(
-                    "video-pip-stop",
-                    stop_label.to_owned(),
-                    (16., Side::Top),
-                    lottie_icon::icon(
-                        "video-pip-stop-icon",
-                        Anim::ScreenShare,
-                        Some("disable"),
-                        24.,
-                        control_icon_color(),
-                    )
-                    .into_any_element(),
-                    move |this, _, cx| {
-                        if own_stream {
-                            this.stream_stop(cx);
-                        } else {
-                            this.unwatch_stream_of(owner, cx);
-                        }
-                    },
-                    cx,
-                ),
-            );
-        } else {
-            right.push(
-                self.video_pip_button(
-                    "video-pip-disconnect",
-                    dc_intl::t("6vrfgt").to_owned(),
-                    (16., Side::Top),
-                    lottie_icon::icon(
-                        "video-pip-disconnect-icon",
-                        Anim::Disconnect,
-                        None,
-                        24.,
-                        control_icon_color(),
-                    )
-                    .into_any_element(),
-                    |this, _, cx| this.disconnect_from_call(cx),
-                    cx,
-                ),
-            );
-        }
-        // `canSeeParticipantName`: a stream's or a camera's person, not in a DM.
-        let name = (guild != 0).then(|| {
+            .child(switcher);
+        let compact = width < 250.;
+        let right = self.video_pip_right_tray(on_screen, channel, own_stream, false, compact, cx);
+        // `canSeeParticipantName`: a stream's or a camera's person, not in a DM or cramped mini card.
+        let name = (guild != 0 && !compact).then(|| {
             div()
                 .ml(px(8.))
                 .overflow_hidden()
@@ -1010,7 +1419,7 @@ impl Root {
                 .text_size(px(16.))
                 .line_height(px(20.))
                 .text_color(dark("--text-overlay-light"))
-                .child(user.display_name().to_owned())
+                .child(person_name)
         });
         let controls_vis = super::motion::value(
             super::motion::key("video-pip:controls"),
@@ -1060,33 +1469,32 @@ impl Root {
                     .child(div().flex().items_center().children(right)),
             );
         let menu = self.video_pip.switcher.then(|| {
-            let mut rows: Vec<AnyElement> = others
+            let mut rows: Vec<AnyElement> = vec![Self::video_pip_menu_row(
+                "video-pip-float",
+                Some("open_external"),
+                dc_intl::tr("Float Above Other Windows").to_owned(),
+                false,
+                |this, window, cx| this.open_floating_pip(window, cx),
+                cx,
+            )];
+            let mut switch_rows: Vec<AnyElement> = others
                 .iter()
                 .copied()
                 .filter(|owner| on_screen != OnScreen::Stream(*owner))
                 .map(|owner| {
                     let name = self.user_of(owner).display_name().to_owned();
-                    div()
-                        .id(SharedString::from(format!("video-pip-switch-{owner}")))
-                        .min_h(px(32.))
-                        .px(px(8.))
-                        .py(px(6.))
-                        .rounded(px(crate::ui::theme_radius(4.)))
-                        .cursor_pointer()
-                        .text_size(px(14.))
-                        .line_height(px(18.))
-                        .font_weight(FontWeight(500.))
-                        .text_color(color("--text-strong"))
-                        .hover(|style| style.bg(color("--interactive-background-hover")))
-                        .child(pip_switch_label(PipSwitchTarget::Stream(&name)))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            // `selectParticipant`: the stream goes on screen.
+                    Self::video_pip_menu_row(
+                        format!("video-pip-switch-{owner}"),
+                        None,
+                        pip_switch_label(PipSwitchTarget::Stream(&name)),
+                        false,
+                        move |this, _, _| {
                             this.video_pip.selected = PipWindowKind::Video;
                             this.vv.focus.tile = Some((owner, TileKind::Stream));
                             this.video_pip.switcher = false;
-                            cx.notify();
-                        }))
-                        .into_any_element()
+                        },
+                        cx,
+                    )
                 })
                 .collect();
             if activity_available {
@@ -1100,40 +1508,63 @@ impl Root {
                             .map(String::as_str)
                     }
                 });
+                switch_rows.push(Self::video_pip_menu_row(
+                    "video-pip-switch-activity",
+                    None,
+                    pip_switch_label(PipSwitchTarget::Activity(app_name)),
+                    false,
+                    |this, _, _| {
+                        this.video_pip.selected = PipWindowKind::Activity;
+                        this.video_pip.switcher = false;
+                    },
+                    cx,
+                ));
+            }
+            let menu_items = 1 + switch_rows.len();
+            if !switch_rows.is_empty() {
                 rows.push(
                     div()
-                        .id("video-pip-switch-activity")
-                        .min_h(px(32.))
-                        .px(px(8.))
-                        .py(px(6.))
-                        .rounded(px(crate::ui::theme_radius(4.)))
-                        .cursor_pointer()
-                        .text_size(px(14.))
-                        .line_height(px(18.))
-                        .font_weight(FontWeight(500.))
-                        .text_color(color("--text-strong"))
-                        .hover(|style| style.bg(color("--interactive-background-hover")))
-                        .child(pip_switch_label(PipSwitchTarget::Activity(app_name)))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.video_pip.selected = PipWindowKind::Activity;
-                            this.video_pip.switcher = false;
-                            cx.notify();
-                        }))
+                        .my(px(4.))
+                        .h(px(1.))
+                        .bg(color("--border-subtle"))
                         .into_any_element(),
                 );
+                rows.extend(switch_rows);
             }
+            let menu_w = 236.0_f32.min((max.0 - 16.).max(152.));
+            let est_h = (menu_items as f32 * 34. + 24.).min((max.1 - 16.).max(64.));
+            let menu_left = (x + width - menu_w - 8.).clamp(8., (max.0 - menu_w - 8.).max(8.));
+            let below_top = y + 36.;
+            let flip_up = below_top + est_h > max.1 - 8. && y - est_h - 4. >= 8.;
+            let menu_top = if flip_up {
+                y - est_h - 4.
+            } else {
+                below_top.clamp(8., (max.1 - est_h - 8.).max(8.))
+            };
             div()
                 .id("video-pip-switch-menu")
                 .occlude()
                 .absolute()
-                .left(px(x + width - 196.))
-                .top(px(y + 36.))
-                .w(px(188.))
+                .left(px(menu_left))
+                .top(px(menu_top))
+                .w(px(menu_w))
+                .max_h(px((max.1 - 16.).max(64.)))
+                .overflow_y_scroll()
                 .p(px(8.))
                 .rounded(px(crate::ui::theme_radius(8.)))
                 .border_1()
                 .border_color(color("--border-subtle"))
                 .bg(color("--background-surface-higher"))
+                .shadow(vec![super::shadow_high()])
+                .popout(
+                    "video-pip-switch-menu",
+                    PopKind::Scale,
+                    if flip_up {
+                        PopSide::Top
+                    } else {
+                        PopSide::Bottom
+                    },
+                )
                 .children(rows)
         });
         Some(self.pip_frame(
@@ -1148,6 +1579,409 @@ impl Root {
             move |this, cx| this.video_pip_jump(on_screen, cx),
             cx,
         ))
+    }
+
+    /// Body rendered inside the detached, frameless desktop mini player window.
+    fn floating_pip_body(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (guild, channel, streams, cameras) = self.video_pip_call_sources()?;
+        let me = self.stores.current_user.as_ref().map_or(0, |me| me.id);
+        let (on_screen, title, person_name, content) =
+            self.video_pip_media(guild, channel, &streams, &cameras, cx);
+        let idle = self.pip_idle(PipWindowKind::Video) && !self.video_pip.floating_menu;
+        let own_stream = on_screen == OnScreen::Stream(me);
+        let on_top = self.video_pip.floating_on_top;
+        let vp = window.viewport_size();
+        let (width, height) = (f32::from(vp.width), f32::from(vp.height));
+        let compact = width < 250.;
+        let short = height < 160.;
+        let others: Vec<Id> = streams
+            .iter()
+            .copied()
+            .filter(|owner| *owner != me)
+            .collect();
+        let top_btn = |id: &'static str,
+                       label: String,
+                       icon: AnyElement,
+                       run: fn(&mut Root, &mut Context<Root>),
+                       cx: &mut Context<Self>| {
+            self.with_tip(
+                format!("{id}-tip"),
+                Tip::body(super::tooltip::Body::Text(label.into()), Side::Bottom),
+                div()
+                    .id(id)
+                    .debug_selector(move || id.to_owned())
+                    .ml(px(if compact { 4. } else { 8. }))
+                    .size(px(24.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(crate::ui::theme_radius(4.)))
+                    .hover(|s| s.bg(rgba(0xffffff22)))
+                    .transition(
+                        Props::BACKGROUND_COLOR,
+                        motion::css(120., Ease::EaseOut).full_motion(),
+                    )
+                    .cursor_pointer()
+                    .child(icon)
+                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        run(this, cx);
+                        cx.notify();
+                    })),
+                cx,
+            )
+            .into_any_element()
+        };
+        let pin_btn = top_btn(
+            "floating-pip-pin",
+            dc_intl::tr(if on_top {
+                "Remove From Top"
+            } else {
+                "Stay On Top"
+            })
+            .to_owned(),
+            dark_icon(
+                if on_top {
+                    "voice_view_pin_upright_slash"
+                } else {
+                    "voice_view_pin_upright"
+                },
+                18.,
+                "--interactive-text-default",
+            )
+            .hover(|style| style.text_color(control_icon_hover_color()))
+            .into_any_element(),
+            |this, cx| this.toggle_floating_pip_on_top(cx),
+            cx,
+        );
+        let menu_btn = top_btn(
+            "floating-pip-switcher",
+            dc_intl::tr("More").to_owned(),
+            dark_icon("more_dots", 20., "--interactive-text-default")
+                .hover(|style| style.text_color(control_icon_hover_color()))
+                .into_any_element(),
+            |this, _| this.video_pip.floating_menu = !this.video_pip.floating_menu,
+            cx,
+        );
+        let close_btn = top_btn(
+            "floating-pip-dock",
+            dc_intl::tr("Dock Back in Window").to_owned(),
+            dark_icon("close", 18., "--interactive-text-default")
+                .hover(|style| style.text_color(control_icon_hover_color()))
+                .into_any_element(),
+            |this, cx| this.close_floating_pip(cx),
+            cx,
+        );
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .overflow_hidden()
+            .child(div().min_w_0().flex_1().child(self.pip_title(
+                "floating-pip-title",
+                title,
+                move |this, cx| this.floating_pip_return_to_channel(on_screen, cx),
+                cx,
+            )))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .child(pin_btn)
+                    .child(menu_btn)
+                    .child(close_btn),
+            );
+        let right = self.video_pip_right_tray(on_screen, channel, own_stream, true, compact, cx);
+        let name = (guild != 0 && !compact).then(|| {
+            div()
+                .ml(px(4.))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(px(14.))
+                .line_height(px(18.))
+                .text_color(dark("--text-overlay-light"))
+                .child(person_name)
+        });
+        let controls_vis = super::motion::value(
+            super::motion::key("floating-pip:controls"),
+            if idle { 0. } else { 1. },
+            super::motion::css(200., super::motion::Ease::EaseInOut).full_motion(),
+        );
+        let shift = (1. - controls_vis) * 8.;
+        let controls = div()
+            .rounded(px(RADIUS))
+            .absolute()
+            .inset_0()
+            .p(px(8.))
+            .pr(px(14.))
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .justify_between()
+            .opacity(controls_vis)
+            .bg(gpui::linear_gradient(
+                180.,
+                gpui::linear_color_stop(gpui::hsla(0., 0., 0., 1.), 0.),
+                gpui::linear_color_stop(gpui::hsla(0., 0., 0., 0.), 0.35),
+            ))
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .h(px(height * 0.42))
+                    .rounded_b(px(RADIUS))
+                    .bg(gpui::linear_gradient(
+                        180.,
+                        gpui::linear_color_stop(gpui::hsla(0., 0., 0., 0.), 0.),
+                        gpui::linear_color_stop(gpui::hsla(0., 0., 0., 1.), 1.),
+                    )),
+            )
+            .child(div().relative().mt(px(-shift)).child(header))
+            .child(
+                div()
+                    .relative()
+                    .mb(px(-shift))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().min_w(px(0.)).flex_1().children(name))
+                    .child(div().flex().items_center().children(right)),
+            );
+        let menu = self.video_pip.floating_menu.then(|| {
+            let mut rows: Vec<AnyElement> = vec![
+                Self::video_pip_menu_row(
+                    "floating-pip-menu-dock",
+                    Some("voice_view_popout"),
+                    dc_intl::tr("Dock Back in Window").to_owned(),
+                    short,
+                    |this, _, cx| this.close_floating_pip(cx),
+                    cx,
+                ),
+                Self::video_pip_menu_row(
+                    "floating-pip-menu-pin",
+                    Some(if on_top {
+                        "voice_view_pin_upright_slash"
+                    } else {
+                        "voice_view_pin_upright"
+                    }),
+                    dc_intl::tr(if on_top {
+                        "Remove From Top"
+                    } else {
+                        "Stay On Top"
+                    })
+                    .to_owned(),
+                    short,
+                    |this, _, cx| {
+                        this.video_pip.floating_menu = false;
+                        this.toggle_floating_pip_on_top(cx);
+                    },
+                    cx,
+                ),
+            ];
+            let switch_rows: Vec<AnyElement> = others
+                .iter()
+                .copied()
+                .filter(|owner| on_screen != OnScreen::Stream(*owner))
+                .map(|owner| {
+                    let name = self.user_of(owner).display_name().to_owned();
+                    Self::video_pip_menu_row(
+                        format!("floating-pip-switch-{owner}"),
+                        None,
+                        pip_switch_label(PipSwitchTarget::Stream(&name)),
+                        short,
+                        move |this, _, _| {
+                            this.vv.focus.tile = Some((owner, TileKind::Stream));
+                            this.video_pip.floating_menu = false;
+                        },
+                        cx,
+                    )
+                })
+                .collect();
+            if !switch_rows.is_empty() {
+                rows.push(
+                    div()
+                        .my(px(4.))
+                        .h(px(1.))
+                        .bg(color("--border-subtle"))
+                        .into_any_element(),
+                );
+                rows.extend(switch_rows);
+            }
+            let menu_w = (width - 16.).clamp(160., 228.);
+            div()
+                .id("floating-pip-menu")
+                .occlude()
+                .absolute()
+                .right(px(8.))
+                .top(px(if short { 32. } else { 36. }))
+                .w(px(menu_w))
+                .max_h(px((height - if short { 38. } else { 44. }).max(56.)))
+                .overflow_y_scroll()
+                .p(px(if short { 4. } else { 6. }))
+                .rounded(px(crate::ui::theme_radius(8.)))
+                .border_1()
+                .border_color(color("--border-subtle"))
+                .bg(color("--background-surface-higher"))
+                .shadow(vec![super::shadow_high()])
+                .popout("floating-pip-menu", PopKind::Scale, PopSide::Bottom)
+                .children(rows)
+        });
+        let resize_handle = div()
+            .id("floating-pip-resize")
+            .debug_selector(|| "floating-pip-resize".to_owned())
+            .occlude()
+            .absolute()
+            .right_0()
+            .bottom_0()
+            .size(px(14.))
+            .cursor(gpui::CursorStyle::ResizeUpLeftDownRight)
+            .flex()
+            .items_end()
+            .justify_end()
+            .pr(px(3.))
+            .pb(px(3.))
+            .opacity(controls_vis)
+            .hover(|s| s.opacity(1.))
+            .transition(
+                Props {
+                    background: false,
+                    color: false,
+                    border_color: false,
+                    opacity: true,
+                },
+                motion::css(120., Ease::EaseOut).full_motion(),
+            )
+            .child(
+                div()
+                    .w(px(6.))
+                    .h(px(6.))
+                    .border_r_2()
+                    .border_b_2()
+                    .border_color(rgba(0xffffff99)),
+            )
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.video_pip.floating_drag_start = None;
+                    this.video_pip.floating_resize = Some((f32::from(event.position.x), width));
+                    cx.notify();
+                }),
+            );
+        let resizing = self.video_pip.floating_resize.is_some();
+        let resize_catcher = resizing.then(|| {
+            div()
+                .id("floating-pip-resize-catcher")
+                .occlude()
+                .absolute()
+                .inset_0()
+                .cursor(gpui::CursorStyle::ResizeUpLeftDownRight)
+                .on_mouse_move(
+                    cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
+                        let Some((start_x, start_w)) = this.video_pip.floating_resize else {
+                            return;
+                        };
+                        if !event.dragging() {
+                            this.video_pip.floating_resize = None;
+                            return;
+                        }
+                        let next_w =
+                            floating_resize_width(start_w, start_x, f32::from(event.position.x));
+                        let next_h = (next_w * 9. / 16.).round();
+                        this.video_pip.floating_size = Some((next_w, next_h));
+                        window.resize(size(px(next_w), px(next_h)));
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_up(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.video_pip.floating_resize = None;
+                        cx.notify();
+                    }),
+                )
+        });
+        let enter = motion::value_from(
+            motion::key("floating-pip:enter"),
+            if motion::reduced() { 1. } else { 0. },
+            1.,
+            motion::css(180., Ease::EaseOut).full_motion(),
+        );
+        Some(
+            div()
+                .id("floating-pip-card")
+                .relative()
+                .size_full()
+                .opacity(enter)
+                .paint_scale(0.94 + 0.06 * enter, gpui::point(0.5, 0.5))
+                .rounded(px(RADIUS))
+                .border_1()
+                .border_color(rgba(0xffffff22))
+                .overflow_hidden()
+                .bg(color("--primary-800"))
+                .cursor(gpui::CursorStyle::PointingHand)
+                .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                    if *over {
+                        this.pip_moved(PipWindowKind::Video, cx);
+                    }
+                }))
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, event: &gpui::MouseDownEvent, _, _| {
+                        this.video_pip.floating_drag_start =
+                            Some((f32::from(event.position.x), f32::from(event.position.y)));
+                    }),
+                )
+                .on_mouse_move(
+                    cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
+                        this.pip_moved(PipWindowKind::Video, cx);
+                        if !event.dragging() {
+                            this.video_pip.floating_drag_start = None;
+                            return;
+                        }
+                        if let Some((sx, sy)) = this.video_pip.floating_drag_start {
+                            let dx = f32::from(event.position.x) - sx;
+                            let dy = f32::from(event.position.y) - sy;
+                            if dx * dx + dy * dy > 9. {
+                                this.video_pip.floating_drag_start = None;
+                                this.video_pip.floating_menu = false;
+                                window.start_window_move();
+                            }
+                        }
+                    }),
+                )
+                .on_mouse_up(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, _| {
+                        this.video_pip.floating_drag_start = None;
+                    }),
+                )
+                .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                    if this.video_pip.floating_menu {
+                        this.video_pip.floating_menu = false;
+                        cx.notify();
+                    }
+                    if event.click_count() >= 2 {
+                        this.floating_pip_return_to_channel(on_screen, cx);
+                    }
+                }))
+                .child(content)
+                .child(controls)
+                .child(resize_handle)
+                .children(resize_catcher)
+                .children(menu)
+                .into_any_element(),
+        )
     }
 
     /// `X` of module 271195: the back arrow and the name.
@@ -1332,6 +2166,10 @@ impl Root {
                 }),
             )
             .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                if this.video_pip.switcher {
+                    this.video_pip.switcher = false;
+                    cx.notify();
+                }
                 if event.click_count() >= 2 {
                     jump(this, cx);
                 }
@@ -1542,6 +2380,16 @@ mod tests {
             dock.step_to(ms as f64);
         }
         assert!((dock.position() - 880.).abs() < 1.0);
+    }
+
+    #[test]
+    fn floating_resize_width_clamps_to_limits() {
+        assert_eq!(floating_resize_width(320., 300., 420.), 440.);
+        assert_eq!(floating_resize_width(320., 300., 10.), 200.);
+        assert_eq!(floating_resize_width(900., 800., 1200.), 960.);
+        assert_eq!(floating_resize_width(320., 300., f32::NAN), 320.);
+        assert_eq!(floating_resize_width(f32::INFINITY, 0., 100.), WIDTH);
+        assert_eq!(floating_resize_width(50., 0., f32::NEG_INFINITY), MIN_WIDTH);
     }
 
     #[test]

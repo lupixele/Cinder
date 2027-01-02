@@ -6,6 +6,7 @@ use super::audio_attachment::{
     media_bar_parts,
 };
 use super::audio_menu::{slider_to_volume, volume_to_slider};
+use super::motion::{self, Ease, PopKind, PopSide, Popout as _, Props, Transitions as _};
 use super::tooltip::{Side, Tip};
 use super::voice_message::{
     fraction_of, position_of, store_volume, stored_volume, unmute_restore_volume,
@@ -1521,12 +1522,23 @@ impl Root {
 
     pub(super) fn video_fullscreen_layer(
         &self,
-        _window: &Window,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let fs = self.video_hub.borrow().fullscreen.clone()?;
-        let vw = self.viewport.0.max(320.0);
-        let vh = self.viewport.1.max(240.0);
+        let size = window.viewport_size();
+        let raw_w = f32::from(size.width);
+        let raw_h = f32::from(size.height);
+        let vw = if raw_w.is_finite() {
+            raw_w.max(320.0)
+        } else {
+            self.viewport.0.max(320.0)
+        };
+        let vh = if raw_h.is_finite() {
+            raw_h.max(240.0)
+        } else {
+            self.viewport.1.max(240.0)
+        };
         let player = self.render_media_player(
             PlayerSpec {
                 key: fs.key,
@@ -1773,6 +1785,26 @@ impl Root {
                             .rounded(px(crate::ui::theme_radius(9999.)))
                             .bg(play_circle_bg(false))
                             .hover(|style| style.bg(play_circle_bg(true)))
+                            .transition(
+                                Props::BACKGROUND,
+                                motion::css(150., Ease::EaseOut).full_motion(),
+                            )
+                            .paint_scale(
+                                motion::value(
+                                    motion::key(&("vp-init-play-scale", key_hash)),
+                                    if motion::hovered(motion::key(&("vp-init-play-hover", key_hash))) {
+                                        1.08
+                                    } else {
+                                        1.0
+                                    },
+                                    motion::css(160., Ease::Bezier(0.16, 1., 0.3, 1.)).full_motion(),
+                                ),
+                                gpui::point(0.5, 0.5),
+                            )
+                            .child(motion::hover_probe(motion::key(&(
+                                "vp-init-play-hover",
+                                key_hash,
+                            ))))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1987,6 +2019,11 @@ impl Root {
                     .border_1()
                     .border_color(color("--border-subtle"))
                     .shadow_sm()
+                    .popout(
+                        &format!("vp-actions-{key_hash}"),
+                        PopKind::Fade,
+                        PopSide::Bottom,
+                    )
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .children(items)
                     .into_any_element()
@@ -1996,8 +2033,13 @@ impl Root {
         };
 
         // Bottom 32px control bar + volume popout (`153440.js`, `122641.js`, `20504.js`, `423562.js`).
+        let controls_vis = motion::value(
+            motion::key(&("vp-controls-vis", key_hash)),
+            if controls_visible { 1.0 } else { 0.0 },
+            motion::css(180., Ease::EaseInOut).full_motion(),
+        );
         let (bottom_bar, volume_popout): (Option<AnyElement>, Option<AnyElement>) =
-            if controls_visible {
+            if controls_vis > 0.01 {
                 let play_icon = if tick_playing {
                     "clips_pause"
                 } else if tick_ended {
@@ -2026,6 +2068,10 @@ impl Root {
                         .cursor_pointer()
                         .text_color(control_tint())
                         .hover(|s| s.text_color(gpui::white()))
+                        .transition(
+                            Props::COLOR,
+                            motion::css(120., Ease::EaseOut).full_motion(),
+                        )
                         .child(control_icon(play_icon))
                         .on_click(cx.listener(move |_, _, _, cx| {
                             play_hub
@@ -2208,9 +2254,14 @@ impl Root {
                         let mut hub = move_hub.borrow_mut();
                         if let Some(entry) = hub.entries.get_mut(&move_key) {
                             let frac = fraction_of(event.position.x, entry.scrub_bounds) as f32;
+                            let changed = entry
+                                .scrub_hover
+                                .is_none_or(|prev| (prev - frac).abs() > 0.001);
                             entry.scrub_hover = Some(frac);
                             entry.last_interaction = Instant::now();
-                            cx.notify();
+                            if changed {
+                                cx.notify();
+                            }
                         }
                     }))
                     .on_mouse_down(
@@ -2244,6 +2295,10 @@ impl Root {
                     .cursor_pointer()
                     .text_color(control_tint())
                     .hover(|s| s.text_color(gpui::white()))
+                    .transition(
+                        Props::COLOR,
+                        motion::css(120., Ease::EaseOut).full_motion(),
+                    )
                     .child(icon(vol_icon, 20.0, "--interactive-text-active"))
                     .on_hover(cx.listener(move |_, inside: &bool, _, cx| {
                         let mut hub = vol_hover_hub.borrow_mut();
@@ -2294,6 +2349,10 @@ impl Root {
                             .cursor_pointer()
                             .text_color(control_tint())
                             .hover(|s| s.text_color(gpui::white()))
+                            .transition(
+                                Props::COLOR,
+                                motion::css(120., Ease::EaseOut).full_motion(),
+                            )
                             .child(icon(fs_icon, 18.0, "--interactive-text-active"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.toggle_video_fullscreen(fs_spec.clone(), window, cx);
@@ -2436,11 +2495,19 @@ impl Root {
                         }))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(|_, _, cx| cx.stop_propagation())
+                        .popout(
+                            &format!("vp-vol-{key_hash}"),
+                            PopKind::Scale,
+                            PopSide::Top,
+                        )
                         .child(pill)
                         .into_any_element()
                 });
 
-                let speed_btn = super::plugin_hooks::media_playback_speed::settings().map(|cfg| {
+                let speed_btn = (spec.width >= 220.0 || spec.is_fullscreen_view)
+                    .then(|| super::plugin_hooks::media_playback_speed::settings())
+                    .flatten()
+                    .map(|cfg| {
                     let rate =
                         super::plugin_hooks::media_playback_speed::speed_for(&key, cfg.video);
                     let label = super::plugin_hooks::media_playback_speed::format_rate(rate);
@@ -2494,10 +2561,11 @@ impl Root {
                     .id(("vp-bar", key_hash))
                     .parity("video-controls")
                     .absolute()
-                    .bottom_0()
+                    .bottom(px(-(1.0 - controls_vis) * 6.0))
                     .left_0()
                     .right_0()
                     .h(px(CONTROL_BAR_HEIGHT))
+                    .opacity(controls_vis)
                     .rounded_b(px(spec.radius))
                     .bg(control_bar_bg())
                     .flex()
@@ -2576,8 +2644,16 @@ impl Root {
                 }
             }))
             .on_mouse_move(cx.listener(move |_, _, _, cx| {
-                if let Some(entry) = move_hub.borrow_mut().entries.get_mut(&move_key) {
-                    entry.last_interaction = Instant::now();
+                let mut hub = move_hub.borrow_mut();
+                let should_notify = if let Some(entry) = hub.entries.get_mut(&move_key) {
+                    let now = Instant::now();
+                    let was_hidden = !controls_visible;
+                    entry.last_interaction = now;
+                    was_hidden
+                } else {
+                    false
+                };
+                if should_notify {
                     cx.notify();
                 }
             }))

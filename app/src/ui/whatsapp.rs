@@ -1,5 +1,6 @@
 //! Native WhatsApp view and store synchronization.
 
+use super::motion::{self, Ease, Props, Transitions as _};
 use super::{Root, color, editor_style, icon};
 use crate::editor::{Editor, EditorEvent};
 use crate::net::{Request, Update};
@@ -39,25 +40,46 @@ enum SwitchBadge {
     Dot,
 }
 
-fn render_switch_badge(badge: SwitchBadge) -> Option<AnyElement> {
-    match badge {
-        SwitchBadge::None => None,
-        SwitchBadge::Red(count) => Some(
+fn render_switch_badge(side: &'static str, badge: SwitchBadge) -> Option<AnyElement> {
+    let tag = match badge {
+        SwitchBadge::None => return None,
+        SwitchBadge::Red(n) => format!("red:{n}"),
+        SwitchBadge::Muted(n) => format!("muted:{n}"),
+        SwitchBadge::Dot => "dot".to_owned(),
+    };
+    let anim = motion::value_from(
+        motion::key(&("wa-switch-badge", side, tag)),
+        if motion::reduced() { 1. } else { 0. },
+        1.,
+        motion::css(180., Ease::Bezier(0.16, 1., 0.3, 1.)).full_motion(),
+    );
+    let scale = 0.72 + 0.28 * anim;
+    let elem = match badge {
+        SwitchBadge::None => return None,
+        SwitchBadge::Red(count) => {
             super::unread_badges::number(count, "--background-feedback-notification", None)
-                .into_any_element(),
-        ),
-        SwitchBadge::Muted(count) => Some(
-            super::unread_badges::number(count, "--background-mod-strong", None).into_any_element(),
-        ),
-        SwitchBadge::Dot => Some(
-            div()
-                .size(px(7.))
-                .flex_none()
-                .rounded(px(super::theme_radii().round_or(4.)))
-                .bg(color("--interactive-text-active"))
-                .into_any_element(),
-        ),
-    }
+                .into_any_element()
+        }
+        SwitchBadge::Muted(count) => {
+            super::unread_badges::number(count, "--background-mod-strong", None).into_any_element()
+        }
+        SwitchBadge::Dot => div()
+            .size(px(7.))
+            .flex_none()
+            .rounded(px(super::theme_radii().round_or(4.)))
+            .bg(color("--interactive-text-active"))
+            .into_any_element(),
+    };
+    Some(
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .opacity(anim)
+            .paint_scale(scale, gpui::point(0.5, 0.5))
+            .child(elem)
+            .into_any_element(),
+    )
 }
 
 fn wa_notification_body(message: &dc_whatsapp::model::WaMessage) -> String {
@@ -489,6 +511,10 @@ impl Root {
             .when(!active, |d| d.opacity(0.65))
             .when(active, |d| d.cursor_pointer()
                 .hover(|s| s.bg(color("--control-primary-background-hover")))
+                .transition(
+                    Props::BACKGROUND_COLOR,
+                    motion::css(150., Ease::EaseOut).full_motion(),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     if this.channel != Some(channel)
@@ -668,43 +694,111 @@ impl Root {
             return None;
         }
         let in_wa = self.whatsapp.mode == WaViewMode::WhatsApp;
-        let segment = |id: &'static str, active: bool| {
+        let t = if motion::reduced() {
+            if in_wa { 1. } else { 0. }
+        } else {
+            motion::spring_value(
+                motion::key("wa-mode-switch:pill"),
+                if in_wa { 1. } else { 0. },
+                motion::SpringConfig::new(440., 34.),
+            )
+            .clamp(0., 1.)
+        };
+        thread_local! {
+            static SEG_WIDTHS: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0., 0.)) };
+        }
+        let (w0, w1) = SEG_WIDTHS.with(std::cell::Cell::get);
+        let measured = w0 > 0. && w1 > 0.;
+        let pill_x = 3. + (w0 + 2.) * t;
+        let pill_w = w0 + (w1 - w0) * t;
+        let text_subtle = color("--text-subtle");
+        let text_strong = color("--text-strong");
+        let discord_color = motion::mix(text_strong, text_subtle, t);
+        let wa_color = motion::mix(text_subtle, text_strong, t);
+        let probe = |ix: usize| {
+            gpui::canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    let width = f32::from(bounds.size.width);
+                    if width > 0. {
+                        let changed = SEG_WIDTHS.with(|cell| {
+                            let (mut a, mut b) = cell.get();
+                            let prev = if ix == 0 { a } else { b };
+                            if ix == 0 {
+                                a = width;
+                            } else {
+                                b = width;
+                            }
+                            cell.set((a, b));
+                            (prev - width).abs() > 0.5
+                        });
+                        if changed {
+                            window.refresh();
+                        }
+                    }
+                },
+            )
+            .absolute()
+            .inset_0()
+        };
+        let compact = self.viewport.0 < 820.;
+        let seg_px = if compact { 7. } else { 12. };
+        let seg_text = if compact { 12. } else { 13. };
+        let segment = |id: &'static str, ix: usize, active: bool, fg: gpui::Rgba| {
             div()
                 .id(id)
+                .relative()
                 .flex_none()
                 .h(px(24.))
-                .px(px(12.))
+                .px(px(seg_px))
                 .rounded(px(super::theme_radius(6.)))
-                .border_1()
-                .border_color(if active {
-                    color("--border-subtle")
-                } else {
-                    gpui::rgba(0)
+                .when(!measured, |s| {
+                    s.border_1()
+                        .border_color(if active {
+                            color("--border-subtle")
+                        } else {
+                            gpui::rgba(0)
+                        })
+                        .when(active, |s| s.bg(color("--background-surface-highest")))
                 })
-                .when(active, |s| s.bg(color("--background-surface-highest")))
                 .flex()
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .text_size(px(13.))
+                .text_size(px(seg_text))
                 .line_height(px(16.))
                 .font_weight(FontWeight(500.))
-                .text_color(color(if active {
-                    "--text-strong"
-                } else {
-                    "--text-subtle"
-                }))
-                .when(!active, |s| s.hover(|h| h.text_color(color("--text-strong"))))
+                .text_color(fg)
+                .when(!active, |s| {
+                    s.hover(|h| h.text_color(text_strong)).transition(
+                        Props::BACKGROUND_COLOR,
+                        motion::css(140., Ease::EaseOut).full_motion(),
+                    )
+                })
+                .child(probe(ix))
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };
         let discord_badge = in_wa
-            .then(|| render_switch_badge(self.discord_switch_badge()))
+            .then(|| render_switch_badge("discord", self.discord_switch_badge()))
             .flatten();
         let wa_badge = (!in_wa)
-            .then(|| render_switch_badge(self.whatsapp_switch_badge()))
+            .then(|| render_switch_badge("whatsapp", self.whatsapp_switch_badge()))
             .flatten();
+        let pill = measured.then(|| {
+            div()
+                .absolute()
+                .left(px(pill_x))
+                .top(px(3.))
+                .w(px(pill_w))
+                .h(px(24.))
+                .rounded(px(super::theme_radius(6.)))
+                .border_1()
+                .border_color(color("--border-subtle"))
+                .bg(color("--background-surface-highest"))
+        });
         let switch = div()
             .id("wa-mode-switch")
+            .relative()
             .occlude()
             .flex_none()
             .flex()
@@ -715,8 +809,9 @@ impl Root {
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(super::settings::client_theme::solid("--background-base-lowest"))
+            .children(pill)
             .child(
-                segment("wa-mode-discord", !in_wa)
+                segment("wa-mode-discord", 0, !in_wa, discord_color)
                     .when(discord_badge.is_some(), |item| item.gap(px(5.)))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.set_whatsapp_view_mode(WaViewMode::Discord, cx);
@@ -725,7 +820,7 @@ impl Root {
                     .children(discord_badge),
             )
             .child(
-                segment("wa-mode-whatsapp", in_wa)
+                segment("wa-mode-whatsapp", 1, in_wa, wa_color)
                     .when(wa_badge.is_some(), |item| item.gap(px(5.)))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.set_whatsapp_view_mode(WaViewMode::WhatsApp, cx);
@@ -744,7 +839,7 @@ impl Root {
                 cx,
             )
             .occlude()
-            .mr(px(10.))
+            .mr(px(if compact { 4. } else { 10. }))
             .into_any_element(),
         )
     }

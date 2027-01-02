@@ -3,6 +3,7 @@
 //! builds the request) and `design/dom/modals/create-poll-darker-cozy.json`.
 
 use super::modal::{self, Tone};
+use super::motion::{self, Ease, PopKind, PopSide, Popout as _, Props, Transitions as _};
 use super::{Root, color, icon};
 use crate::editor::{Editor, EditorEvent};
 use crate::net::Request;
@@ -600,6 +601,10 @@ impl Root {
                 .when(!disabled, |this| {
                     this.cursor_pointer()
                         .hover(|this| this.bg(color("--background-mod-subtle")))
+                        .transition(
+                            Props::BACKGROUND_COLOR,
+                            motion::css(120., Ease::EaseOut).full_motion(),
+                        )
                 })
                 .text_size(px(14.))
                 .line_height(px(18.))
@@ -656,6 +661,7 @@ impl Root {
             .border_1()
             .border_color(color("--border-subtle"))
             .bg(color("--background-surface-high"))
+            .popout("composer-plus-menu", PopKind::Scale, PopSide::Top)
             .flex()
             .flex_col()
             .children(can_upload.then(|| {

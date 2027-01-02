@@ -602,6 +602,14 @@ pub(super) struct State {
     pub popout_render: bool,
     /// The popped-out window stays above the others (`popoutWindowAlwaysOnTop`).
     pub popout_on_top: bool,
+    /// Whether the bottom strip/mode last rendered (0 = grid, 1 = focus, 2 = activity) per main/popout view.
+    view_mode_last: [std::cell::Cell<Option<(u8, Id)>>; 2],
+    /// Bumped whenever the call view switches between Grid, Focus, Activity, or channels.
+    view_mode_gen: [std::cell::Cell<u64>; 2],
+    /// Last focused participant per main/popout view.
+    focus_tile_last: [std::cell::Cell<Option<(Id, TileKind)>>; 2],
+    /// Bumped whenever the focused participant changes (including Grid -> Focus).
+    focus_tile_gen: [std::cell::Cell<u64>; 2],
     /// The call the view was last built for (guild, channel), for what a tile looks up by its stream's key.
     pub shown_call: (Id, Id),
     /// The grid of the call this account is in, and that of one it looks at from outside (both can be on screen while
@@ -700,6 +708,10 @@ impl Default for State {
             pointer_in: false,
             end_shows: std::cell::Cell::new(EndButton::Call),
             controls_bottom: std::cell::Cell::new(0.),
+            view_mode_last: [std::cell::Cell::new(None), std::cell::Cell::new(None)],
+            view_mode_gen: [std::cell::Cell::new(0), std::cell::Cell::new(0)],
+            focus_tile_last: [std::cell::Cell::new(None), std::cell::Cell::new(None)],
+            focus_tile_gen: [std::cell::Cell::new(0), std::cell::Cell::new(0)],
             shown_call: (0, 0),
             grids: Default::default(),
             offscreen_cameras: HashSet::new(),
@@ -715,6 +727,19 @@ impl Default for State {
             background: Default::default(),
             hovered_controls: HashSet::new(),
         }
+    }
+}
+
+/// Updates mode/focus transition generations for the active view (main or popout).
+fn note_view_mode(vv: &State, mode: u8, channel: Id, focused_key: Option<(Id, TileKind)>) {
+    let slot = usize::from(vv.popout_render);
+    let prev_mode = vv.view_mode_last[slot].replace(Some((mode, channel)));
+    if prev_mode != Some((mode, channel)) {
+        vv.view_mode_gen[slot].set(vv.view_mode_gen[slot].get().wrapping_add(1));
+    }
+    let prev_focus = vv.focus_tile_last[slot].replace(focused_key);
+    if prev_focus != focused_key && focused_key.is_some() {
+        vv.focus_tile_gen[slot].set(vv.focus_tile_gen[slot].get().wrapping_add(1));
     }
 }
 
@@ -931,10 +956,17 @@ fn row_indent(width: f32, row_width: f32) -> f32 {
 
 /// The official grid for `count` tiles in a view `width` by `height` (module 511205 with 526369's 64px paddings).
 pub(super) fn grid_layout(count: usize, width: f32, height: f32) -> GridLayout {
-    let available_w = width - 16.;
-    let available_h = height - GRID_PAD * 2.;
-    let n = count as f32;
-    let start = (available_w / 25.).floor();
+    let width = if width.is_finite() { width } else { 1. };
+    let height = if height.is_finite() { height } else { 1. };
+    let available_w = (width - 16.).max(ASPECT);
+    let grid_pad = if height < 320. {
+        (height * 0.1).round().max(8.)
+    } else {
+        GRID_PAD
+    };
+    let available_h = (height - grid_pad * 2.).max(1.);
+    let n = count.max(1) as f32;
+    let start = (available_w / 25.).floor().max(1.);
     let tile = if count > 25 {
         lower_bound(start, available_w, |e| {
             let t = e / ASPECT;
@@ -946,6 +978,7 @@ pub(super) fn grid_layout(count: usize, width: f32, height: f32) -> GridLayout {
             columns_for(e, available_w) * (((available_h - t) / (TILE_GAP + t)).floor() + 1.) >= n
         }) - 1.
     };
+    let tile = tile.max(ASPECT);
     let columns = columns_for(tile, available_w).max(1.);
     let rows = (n / columns).ceil();
     let row_height = (tile / ASPECT).floor() + TILE_GAP;
@@ -954,9 +987,9 @@ pub(super) fn grid_layout(count: usize, width: f32, height: f32) -> GridLayout {
         columns: columns as usize,
         rows: rows as usize,
         tile_width: tile,
-        tile_height: tile / ASPECT,
-        pad_top: GRID_PAD + centre,
-        pad_bottom: GRID_PAD + centre - TILE_GAP,
+        tile_height: (tile / ASPECT).max(1.),
+        pad_top: grid_pad + centre,
+        pad_bottom: (grid_pad + centre - TILE_GAP).max(0.),
     }
 }
 
@@ -1882,6 +1915,39 @@ impl Root {
         )
     }
 
+    /// Updates mode/focus transition generations for the active view (main or popout).
+    fn note_call_view_mode(&self, mode: u8, channel: Id, focused_key: Option<(Id, TileKind)>) {
+        note_view_mode(&self.vv, mode, channel, focused_key);
+    }
+
+    fn mode_enter_t(&self, tag: &'static str, ms: f64) -> f32 {
+        if super::motion::reduced() {
+            return 1.;
+        }
+        let slot = usize::from(self.vv.popout_render);
+        let generation = self.vv.view_mode_gen[slot].get();
+        super::motion::value_from(
+            super::motion::key(&(tag, self.vv.popout_render, generation)),
+            0.,
+            1.,
+            super::motion::css(ms, super::motion::Ease::Bezier(0.16, 1., 0.3, 1.)).full_motion(),
+        )
+    }
+
+    fn focus_hero_t(&self) -> f32 {
+        if super::motion::reduced() {
+            return 1.;
+        }
+        let slot = usize::from(self.vv.popout_render);
+        let generation = self.vv.focus_tile_gen[slot].get();
+        super::motion::value_from(
+            super::motion::key(&("call-focus-hero", self.vv.popout_render, generation)),
+            0.,
+            1.,
+            super::motion::css(220., super::motion::Ease::Bezier(0.16, 1., 0.3, 1.)).full_motion(),
+        )
+    }
+
     /// Focus mode (module 699707): the tile large in the middle, a responsive strip of thumbnails above the
     /// bar. A click on the large tile, or Grid View, goes back to the grid.
     fn focus_body(
@@ -1974,8 +2040,18 @@ impl Root {
         if cameras.is_none() && !self.vv.outside {
             self.call_cameras.cancel();
         }
+        let strip_enter = self.mode_enter_t("call-focus-strip-enter", 240.);
+        let hero_t = self.focus_hero_t();
         let strip = (strip_t > 0.01)
-            .then(|| self.focus_strip(people, width, strip_top + (1. - strip_t) * 140., strip_t, cx))
+            .then(|| {
+                self.focus_strip(
+                    people,
+                    width,
+                    strip_top + (1. - strip_t) * 140. + (1. - strip_enter) * 32.,
+                    strip_t * strip_enter,
+                    cx,
+                )
+            })
             .flatten();
         div()
             .absolute()
@@ -1987,6 +2063,8 @@ impl Root {
                     .right_0()
                     .top(px(main_top))
                     .h(px((main_bottom - main_top).max(1.)))
+                    .opacity(0.25 + 0.75 * hero_t)
+                    .paint_scale(0.92 + 0.08 * hero_t, gpui::point(0.5, 0.5))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -2115,8 +2193,17 @@ impl Root {
         } else {
             VoiceAppSurfaceState::Loading
         });
+        let strip_enter = self.mode_enter_t("call-focus-strip-enter", 240.);
         let strip = (strip_t > 0.01)
-            .then(|| self.focus_strip(people, width, (height - 192.) + (1. - strip_t) * 140., strip_t, cx))
+            .then(|| {
+                self.focus_strip(
+                    people,
+                    width,
+                    (height - 192.) + (1. - strip_t) * 140. + (1. - strip_enter) * 32.,
+                    strip_t * strip_enter,
+                    cx,
+                )
+            })
             .flatten();
         div()
             .absolute()
@@ -2173,7 +2260,8 @@ impl Root {
         let closed_bottom = (closed_room + closed_h) / 2.;
         let closed_top = focus_toggle_top(false, closed_bottom, strip_top, height, closed_h);
         let toggle_top = closed_top + (open_top - closed_top) * strip_t;
-        Some(self.members_toggle_pill(toggle_top, strip_t, fade_t, cx))
+        let strip_enter = self.mode_enter_t("call-focus-strip-enter", 240.);
+        Some(self.members_toggle_pill(toggle_top + (1. - strip_enter) * 12., strip_t, fade_t * strip_enter, cx))
     }
 
     /// The pill under the focused activity: in every layout over 384px high (`et` of module 699707: `!Z && (!ee || K)`).
@@ -2195,7 +2283,8 @@ impl Root {
             super::activity_host::activity_stage_box(width, height, false, fills).toggle_top?;
         let strip_t = self.focus_strip_t(!self.vv.members_hidden);
         let top = closed_top + (open_top - closed_top) * strip_t;
-        Some(self.members_toggle_pill(top, strip_t, fade_t, cx))
+        let strip_enter = self.mode_enter_t("call-focus-strip-enter", 240.);
+        Some(self.members_toggle_pill(top + (1. - strip_enter) * 12., strip_t, fade_t * strip_enter, cx))
     }
 
     fn members_toggle_pill(
@@ -2291,10 +2380,7 @@ impl Root {
         if self.vv.popout_render {
             (0., 0.)
         } else if self.vv.fullscreen {
-            super::theme_layout().map_or((0., 0.), |l| {
-                let inset = vc_panel_inset(Some(l));
-                (l.gap + inset, l.gap + inset)
-            })
+            (0., 0.)
         } else if let Some(layout) = super::theme_layout() {
             let inset = vc_panel_inset(Some(layout));
             let title_h = if super::plugin_hooks::collapsible_ui::title_bar_collapsed() {
@@ -2381,34 +2467,22 @@ impl Root {
             return None;
         }
         self.watch_call_idle(cx);
-        let layout = super::theme_layout();
         let chat_target = guild != 0 && self.vv.chat_open.contains(&channel);
-        let inner_w = layout.map_or(width, |l| (width - 2. * l.gap).max(1.));
-        let (full_chat_room, full_chat_width) = voice_chat_layout(inner_w, true);
+        let (full_chat_room, full_chat_width) = voice_chat_layout(width, true);
         let chat_frame = super::motion::side_panel::step(
             super::motion::side_panel::Slot::VoiceChat,
             chat_target,
             full_chat_width,
         );
-        let chat = chat_frame.is_some();
-        let chat_progress = chat_frame.map_or(0., |f| f.progress);
-        let docked_possible = full_chat_room > 0.;
-        let chat_room = if docked_possible {
+        let chat_room = if full_chat_room > 0. {
             chat_frame.map_or(0., |f| f.width)
         } else {
             0.
         };
         let chat_width = chat_frame.map_or(0., |f| f.full_width);
-        // Keep fullscreen panel chrome steady instead of toggling margins on hover/idle.
-        let frame_layout = layout;
-        let docked = frame_layout.is_some() && chat && docked_possible;
-        let docked_layout = frame_layout.filter(|_| docked);
-        let pad = frame_layout.map_or(0., |l| l.gap);
-        let inset = vc_panel_inset(frame_layout);
-        let stage_width =
-            ((width - 2. * pad) - chat_room - if docked { pad * chat_progress } else { 0. } - 2. * inset)
-                .max(1.);
-        let stage_height = ((height - 2. * pad) - 2. * inset).max(1.);
+        // True fullscreen drops outer theme gaps, panel borders, and VC inner padding so video fills the viewport.
+        let stage_width = (width - chat_room).max(1.);
+        let stage_height = height.max(1.);
         let body = self
             .stage_fullscreen_body(guild, channel, stage_width, cx)
             .unwrap_or_else(|| self.call_view(guild, channel, stage_width, stage_height, cx));
@@ -2426,45 +2500,11 @@ impl Root {
                     this.voice_view_left(cx);
                 }
             }))
-            .bg(frame_layout.map_or_else(
-                || mid("--background-base-lowest"),
-                |_| super::color("--background-base-low"),
-            ))
+            .bg(mid("--background-base-lowest"))
             .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| {
                 this.voice_view_moved(cx);
-            }));
-        if let Some(layout) = frame_layout {
-            let stage = div()
-                .relative()
-                .flex_1()
-                .min_w(px(0.))
-                .min_h(px(0.))
-                .h_full()
-                .overflow_hidden()
-                .bg(mid("--background-base-lowest"))
-                .child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .bottom_0()
-                        .right(px(if docked_layout.is_some() { 0. } else { chat_room }))
-                        .child(body),
-                );
-            let panels = self.themed_voice_panels(
-                guild,
-                channel,
-                chat_frame,
-                chat_room,
-                chat_width,
-                docked_layout,
-                layout,
-                stage,
-                cx,
-            );
-            layer = layer.flex().flex_col().p(px(layout.gap)).child(panels);
-        } else {
-            layer = layer.child(
+            }))
+            .child(
                 div()
                     .absolute()
                     .top_0()
@@ -2473,18 +2513,17 @@ impl Root {
                     .right(px(chat_room))
                     .child(body),
             );
-            if let Some(frame) = chat_frame {
-                layer = layer.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .right(px(-(1. - frame.progress) * frame.full_width))
-                        .bottom_0()
-                        .w(px(frame.full_width))
-                        .opacity(frame.progress.clamp(0., 1.))
-                        .child(self.voice_chat_panel(guild, channel, chat_width, None, cx)),
-                );
-            }
+        if let Some(frame) = chat_frame {
+            layer = layer.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right(px(-(1. - frame.progress) * frame.full_width))
+                    .bottom_0()
+                    .w(px(frame.full_width))
+                    .opacity(frame.progress.clamp(0., 1.))
+                    .child(self.voice_chat_panel(guild, channel, chat_width, None, cx)),
+            );
         }
         // Under every dialog and popout (priority 1 and up): they open over the call in Full Screen too. Deferred at all
         // only to paint over the window's own content.
@@ -2753,6 +2792,18 @@ impl Root {
                 (tile.kind == TileKind::Stream).then_some(tile.user)
             }));
         }
+        // Track Grid (0) <-> Focus (1) <-> Activity (2) and focused participant swaps for smooth transitions.
+        if !outside {
+            let mode = if activity_stage {
+                2
+            } else if focused.is_some() {
+                1
+            } else {
+                0
+            };
+            let focused_key = focused.map(|i| (people[i].tile.user, people[i].tile.kind));
+            self.note_call_view_mode(mode, channel, focused_key);
+        }
         let members_toggle = if activity_stage {
             self.activity_members_toggle(&people, width, height, shown, cx)
         } else {
@@ -2866,9 +2917,16 @@ impl Root {
                 );
             }
             // Module 511205 draws the rows in a list with the thin scrollbar that fades (`thin_tqapBM fade_tqapBM`).
+            let grid_t = if outside {
+                1.
+            } else {
+                self.mode_enter_t("call-grid-enter", 220.)
+            };
             div()
                 .absolute()
                 .inset_0()
+                .opacity(grid_t)
+                .paint_scale(0.96 + 0.04 * grid_t, gpui::point(0.5, 0.5))
                 .child(
                     div()
                         .id("call-grid")
@@ -4079,7 +4137,9 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let width = layout.tile_width;
-        let small = width < 195.;
+        // Hide the verbose headline inside narrow tiles or short bottom focus-strip tiles (e.g. 199x112)
+        // so the top LIVE badge, Watch button, and bottom username never overlap.
+        let small = width < 205. || layout.tile_height < 160.;
         let art_height = if width < 400. {
             None
         } else if width < 1000. {
@@ -4909,28 +4969,49 @@ impl Root {
         // Leave enough space for the two side groups when the call
         // shares the window with a resizable sidebar or docked chat.
         let narrow = width < 720.;
-        let inset = if narrow { 8. } else { 16. };
-        let button_width = if narrow { 36. } else { 40. };
+        let ultra_narrow = width < 480.;
+        let inset = if ultra_narrow {
+            4.
+        } else if narrow {
+            8.
+        } else {
+            16.
+        };
+        let button_width = if ultra_narrow {
+            30.
+        } else if narrow {
+            36.
+        } else {
+            40.
+        };
         let muted = self.engine_mute();
         let soundboard_reason = self.soundboard_disabled();
         let tray = |id: &'static str, glyph: &'static str| {
-            div().id(id).size(px(24.)).cursor_pointer().child(icon(
-                glyph,
-                24.,
-                "--interactive-icon-default",
-            ))
+            div()
+                .id(id)
+                .size(px(if ultra_narrow { 20. } else { 24. }))
+                .cursor_pointer()
+                .child(icon(
+                    glyph,
+                    if ultra_narrow { 20. } else { 24. },
+                    "--interactive-icon-default",
+                ))
         };
         let primary_box = |id: &'static str| {
             div()
                 .id(id)
                 .w(px(button_width))
-                .h(px(40.))
+                .h(px(if ultra_narrow { 34. } else { 40. }))
                 .rounded(px(crate::ui::theme_radius(8.)))
                 .flex()
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
                 .hover(|style| style.bg(gpui::hsla(0., 0., 1., 0.1)))
+                .transition(
+                    super::motion::Props::BACKGROUND_COLOR,
+                    super::motion::css(120., super::motion::Ease::EaseOut).full_motion(),
+                )
         };
         let primary_tinted = |id: &'static str, glyph: &'static str, tint: &'static str| {
             primary_box(id).child(mid_icon(glyph, 20., tint))
@@ -5135,9 +5216,15 @@ impl Root {
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(px(if narrow { 4. } else { 8. }))
-                .h(px(50.))
-                .p(px(4.))
+                .gap(px(if ultra_narrow {
+                    2.
+                } else if narrow {
+                    4.
+                } else {
+                    8.
+                }))
+                .h(px(if ultra_narrow { 44. } else { 50. }))
+                .p(px(if ultra_narrow { 3. } else { 4. }))
                 .rounded(px(crate::ui::theme_radius(12.)))
                 .border_1()
                 .border_color(mid("--border-muted"))
@@ -5202,7 +5289,13 @@ impl Root {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(if narrow { 6. } else { 12. }))
+            .gap(px(if ultra_narrow {
+                4.
+            } else if narrow {
+                6.
+            } else {
+                12.
+            }))
             .child(section(vec![
                 mic.into_any_element(),
                 camera.into_any_element(),
@@ -5734,7 +5827,13 @@ impl Root {
                         .id("call-bar-right")
                         .flex()
                         .items_center()
-                        .gap(px(if narrow { 8. } else { 20. }))
+                        .gap(px(if ultra_narrow {
+                            6.
+                        } else if narrow {
+                            8.
+                        } else {
+                            20.
+                        }))
                         .capture_any_mouse_down(cx.listener(
                             |this, event: &gpui::MouseDownEvent, _, _| {
                                 this.vv.bar_press.set(Some(event.position));
@@ -6641,7 +6740,7 @@ impl Root {
 
     fn active_voice_chat_container_width(&self) -> f32 {
         if self.vv.fullscreen && self.call.is_some() {
-            self.viewport.0 - super::theme_layout().map_or(0., |l| 2. * l.gap)
+            self.viewport.0
         } else {
             self.call_column_width(0.)
         }
@@ -7258,6 +7357,49 @@ mod tests {
                 "{count} tiles"
             );
         }
+    }
+
+    #[test]
+    fn grid_layout_handles_tiny_viewports_without_negative_padding_or_zero_tiles() {
+        for (count, w, h) in [
+            (0, 1280., 720.),
+            (1, 320., 180.),
+            (4, 320., 180.),
+            (9, 200., 112.),
+            (1, 16., 16.),
+            (2, f32::NAN, 720.),
+            (2, 1280., f32::INFINITY),
+        ] {
+            let layout = grid_layout(count, w, h);
+            assert!(layout.tile_width >= 1. && layout.tile_width.is_finite(), "{count} {w}x{h} -> {layout:?}");
+            assert!(layout.tile_height >= 1. && layout.tile_height.is_finite(), "{count} {w}x{h} -> {layout:?}");
+            assert!(layout.columns >= 1, "{count} {w}x{h} -> {layout:?}");
+            assert!(layout.pad_top >= 0. && layout.pad_bottom >= 0., "{layout:?}");
+        }
+    }
+
+    #[test]
+    fn call_view_mode_and_focus_generations_drive_grid_and_focus_transitions() {
+        let vv = State::default();
+        note_view_mode(&vv, 0, 100, None);
+        let grid_gen = vv.view_mode_gen[0].get();
+        let focus_gen = vv.focus_tile_gen[0].get();
+        // Same mode/channel keeps generations steady (no re-trigger).
+        note_view_mode(&vv, 0, 100, None);
+        assert_eq!(vv.view_mode_gen[0].get(), grid_gen);
+        assert_eq!(vv.focus_tile_gen[0].get(), focus_gen);
+        // Grid -> Focus bumps both mode and focus generations.
+        note_view_mode(&vv, 1, 100, Some((1, TileKind::User)));
+        assert_eq!(vv.view_mode_gen[0].get(), grid_gen + 1);
+        assert_eq!(vv.focus_tile_gen[0].get(), focus_gen + 1);
+        // Focus A -> Focus B bumps focus generation only (bottom strip stays steady).
+        note_view_mode(&vv, 1, 100, Some((2, TileKind::User)));
+        assert_eq!(vv.view_mode_gen[0].get(), grid_gen + 1);
+        assert_eq!(vv.focus_tile_gen[0].get(), focus_gen + 2);
+        // Focus -> Grid bumps mode generation only.
+        note_view_mode(&vv, 0, 100, None);
+        assert_eq!(vv.view_mode_gen[0].get(), grid_gen + 2);
+        assert_eq!(vv.focus_tile_gen[0].get(), focus_gen + 2);
     }
 
     #[test]

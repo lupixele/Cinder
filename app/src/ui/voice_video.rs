@@ -1185,6 +1185,7 @@ impl Root {
             && !crate::plugin_on!("NeverPausePreviews");
         let overlay_keys = self.overlay_video_keys();
         let pause_all = !self.call_popped_out()
+            && !self.video_pip_floating()
             && overlay_keys.is_empty()
             && (main_window_iconic(self.video.main_hwnd)
                 || !super::memory_release::effective_shown()
@@ -1272,11 +1273,29 @@ impl Root {
         let mut holding: Vec<Key> = Vec::new();
         let mut root_changed = nv12_dropped;
         let mut popout_changed = false;
-        let target_window = self
-            .vv
-            .popout
-            .map(gpui::AnyWindowHandle::from)
-            .or(self.video.main_window);
+        let mut floating_changed = false;
+        let call_channel_visible = self
+            .call
+            .as_ref()
+            .is_some_and(|call| self.channel == Some(call.channel));
+        let main_visible = !main_window_iconic(self.video.main_hwnd);
+        let popout_handle = self.vv.popout.map(gpui::AnyWindowHandle::from);
+        let floating_handle = self.video_pip_floating_handle();
+        let main_target = if popout_handle.is_none()
+            && (floating_handle.is_none() || (call_channel_visible && main_visible))
+        {
+            self.video.main_window
+        } else {
+            None
+        };
+        let target_windows: [Option<gpui::AnyWindowHandle>; 2] = if let Some(popout) = popout_handle
+        {
+            [Some(popout), None]
+        } else if let Some(floating) = floating_handle {
+            [Some(floating), main_target]
+        } else {
+            [main_target, None]
+        };
         if !gpu_frames.is_empty() {
             for (key, seq, picture, colour) in gpu_frames {
                 let held = self.video.nv12.get(&key).map(|(shown, _)| *shown);
@@ -1324,21 +1343,23 @@ impl Root {
                 // The last drawn frame shows this source: the new picture goes in its place and that frame is
                 // presented again, with no redraw of the view around it. Target the call popout when popped out so
                 // the main window never starves it.
-                let presented = held.is_some()
-                    && target_window.is_some_and(|handle| {
-                        #[cfg(windows)]
-                        {
-                            gpui::AppContext::update_window(cx, handle, |_, window, _| {
-                                window.present_nv12(frame.clone())
-                            })
-                            .unwrap_or(false)
-                        }
-                        #[cfg(not(windows))]
-                        {
-                            let _ = (handle, &frame);
-                            false
-                        }
-                    });
+                let mut any_target = false;
+                let mut presented = true;
+                for handle in target_windows.into_iter().flatten() {
+                    any_target = true;
+                    #[cfg(windows)]
+                    let ok = gpui::AppContext::update_window(cx, handle, |_, window, _| {
+                        window.present_nv12(frame.clone())
+                    })
+                    .unwrap_or(false);
+                    #[cfg(not(windows))]
+                    let ok = {
+                        let _ = (handle, &frame);
+                        false
+                    };
+                    presented &= ok;
+                }
+                let presented = held.is_some() && any_target && presented;
                 if presented {
                     #[cfg(feature = "capture")]
                     if matches!(key.1, VideoSource::Stream(_)) {
@@ -1381,6 +1402,11 @@ impl Root {
                 self.video.health.borrow_mut().converted(key, true, now);
                 if self.call_popped_out() && held.is_some() && !needs_cpu {
                     popout_changed = true;
+                } else if self.video_pip_floating() && held.is_some() && !needs_cpu {
+                    floating_changed = true;
+                    if call_channel_visible {
+                        root_changed = true;
+                    }
                 } else {
                     root_changed = true;
                 }
@@ -1398,6 +1424,12 @@ impl Root {
             if let Some(popout) = self.vv.popout
                 && popout.update(cx, |_, _, cx| cx.notify()).is_err()
             {
+                cx.notify();
+            }
+            self.video_wake_frame(cx);
+        }
+        if floating_changed {
+            if !self.notify_floating_pip(cx) {
                 cx.notify();
             }
             self.video_wake_frame(cx);
@@ -1620,7 +1652,7 @@ impl Root {
         let scale = self.video.scale.get().max(1.);
         let shown = match shown {
             Shown::Overlay => Shown::Overlay,
-            _ if self.call_popped_out() => Shown::Whole,
+            _ if self.call_popped_out() || self.video_pip_floating() => Shown::Whole,
             Shown::Contain(w, h) => Shown::Contain(w * scale, h * scale),
             Shown::Cover(w, h) => Shown::Cover(w * scale, h * scale),
             Shown::Whole => Shown::Whole,
@@ -1679,6 +1711,7 @@ impl Root {
     /// covered; a popped-out call is never covered by what the main window shows.
     fn video_tile_covered(&self, key: &Key) -> bool {
         !self.call_popped_out()
+            && !self.video_pip_floating()
             && self.video.cover.get().is_some_and(|cover| {
                 self.video
                     .tile_bounds
@@ -1692,6 +1725,7 @@ impl Root {
     /// builds the current frame before its layout probes run).
     fn video_tile_covered_in_render(&self, key: &Key) -> bool {
         !self.call_popped_out()
+            && !self.video_pip_floating()
             && self.video.last_cover.get().is_some_and(|cover| {
                 self.video
                     .tile_bounds
@@ -1850,6 +1884,11 @@ impl Root {
         )
     }
 
+    /// Handle to the app's main window, if registered.
+    pub(super) fn main_window_handle(&self) -> Option<gpui::AnyWindowHandle> {
+        self.video.main_window
+    }
+
     /// Releases GPU textures cached for dropped NV12 surface ids on the main and call-popout windows. Deferred so
     /// callers running inside a window update do not collide with the active window borrow.
     fn release_nv12_surfaces(&self, surfaces: Vec<u64>, cx: &mut Context<Self>) {
@@ -1863,6 +1902,7 @@ impl Root {
                 .main_window
                 .into_iter()
                 .chain(self.vv.popout.map(gpui::AnyWindowHandle::from))
+                .chain(self.video_pip_floating_handle())
                 .collect();
             if handles.is_empty() {
                 return;
@@ -2223,6 +2263,7 @@ impl Root {
         controls.set_previews(self.stream_previews_on());
         let initial_local_preview = should_read_own_stream_preview(
             !self.call_popped_out()
+                && !self.video_pip_floating()
                 && self.overlay_video_keys().is_empty()
                 && main_window_iconic(self.video.main_hwnd),
             client_unfocused(cx) && pause_own_preview_unfocused(),
